@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Protocol, cast
@@ -13,6 +14,7 @@ from packages.shared.api_types import (
     AuthorizedProjectExtensionItem,
     ExtensionCatalogRecord,
     InstalledExtensionRecord,
+    InstalledSkillAssignmentInfo,
     InstallExtensionRequest,
     InstallExtensionResponse,
     ListAuthorizedProjectExtensionsResponse,
@@ -21,17 +23,20 @@ from packages.shared.api_types import (
     ListMarketplaceSourcesResponse,
     ListProjectExtensionAuthorizationsResponse,
     MarketplaceSourceRecord,
+    ProjectExtensionAssignment,
     ProjectExtensionAuthorizationRecord,
     ProjectExtensionAuthorizationRights,
     ProjectExtensionAuthorizationUpdateRequest,
-    ProjectExtensionAssignment,
     SetExtensionEnabledRequest,
     SetExtensionEnabledResponse,
     SyncMarketplaceSourceResponse,
     UnassignExtensionRequest,
+    UpdateExtensionAssignmentVersionRequest,
+    UpdateExtensionAssignmentVersionResponse,
 )
 from sqlalchemy import select
 
+from hive.config import load_group_config, load_project_config
 from hive.db.models import Agent, AgentChange, ExtensionAssignment, Project, ProjectExtensionAuthorization
 from hive.extensions.activation import sync_extension_managed_skills_for_project
 from hive.extensions.catalog import MarketplaceSourceType as CatalogMarketplaceSourceType
@@ -48,11 +53,15 @@ from hive.extensions.hub import (
 from hive.extensions.models import TrustTier
 from hive.extensions.policy import (
     ProjectExtensionAuthorizationRights as PolicyProjectExtensionAuthorizationRights,
+)
+from hive.extensions.policy import (
     extension_assignment_decision,
     normalize_project_extension_authorization_rights,
     project_extension_authorization_is_visible,
 )
+from hive.gateway.api.projects import _serialize_installed_skill_assignments
 from hive.policy import PolicyDecision, PolicyEffect
+from hive.skills.backfill import InstalledSkillBackfillService
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -101,6 +110,20 @@ class _AgentRow(Protocol):
     project_id: str
 
 
+class _AgentTargetRow(Protocol):
+    id: str
+    project_id: str
+    role: str
+    group_id: str | None
+
+
+@dataclass(frozen=True)
+class _ExtensionTargetContext:
+    target_agent_id: str
+    target_agent_role: Literal["keeper", "scout"]
+    group_id: str | None = None
+
+
 def _as_extension_assignment_row(row: ExtensionAssignment) -> _ExtensionAssignmentRow:
     return cast(_ExtensionAssignmentRow, row)
 
@@ -109,6 +132,10 @@ def _as_project_extension_authorization_row(
     row: ProjectExtensionAuthorization,
 ) -> _ProjectExtensionAuthorizationRow:
     return cast(_ProjectExtensionAuthorizationRow, row)
+
+
+def _as_agent_target_row(row: Agent) -> _AgentTargetRow:
+    return cast(_AgentTargetRow, row)
 
 
 def _serialize_marketplace_source_type(value: object) -> _MarketplaceSourceType:
@@ -199,9 +226,7 @@ async def update_project_extension_authorization(
         session=session,
         current_user=current_user,
         change_type="extension_authorization_update",
-        description=(
-            f"Updated extension authorization for {extension_id!r} in project {project.id!r}."
-        ),
+        description=(f"Updated extension authorization for {extension_id!r} in project {project.id!r}."),
         payload={
             "event_type": "extension_authorization_update",
             "project_id": project.id,
@@ -243,9 +268,7 @@ async def delete_project_extension_authorization(
         session=session,
         current_user=current_user,
         change_type="extension_authorization_revoke",
-        description=(
-            f"Revoked extension authorization for {extension_id!r} in project {project.id!r}."
-        ),
+        description=(f"Revoked extension authorization for {extension_id!r} in project {project.id!r}."),
         payload={
             "event_type": "extension_authorization_revoke",
             "project_id": project.id,
@@ -282,18 +305,10 @@ async def list_project_authorized_extensions(
     )
     assignments_by_extension: dict[str, list[ProjectExtensionAssignment]] = {}
     for assignment in assignments:
-        assignments_by_extension.setdefault(assignment.extension_id, []).append(
-            _serialize_assignment(assignment)
-        )
+        assignments_by_extension.setdefault(assignment.extension_id, []).append(_serialize_assignment(assignment))
 
-    catalog_lookup = {
-        item.extension_id: item
-        for item in service.list_catalog_entries()
-    }
-    installed_lookup = {
-        item.extension_id: item
-        for item in service.list_installed_extensions()
-    }
+    catalog_lookup = {item.extension_id: item for item in service.list_catalog_entries()}
+    installed_lookup = {item.extension_id: item for item in service.list_installed_extensions()}
     items: list[AuthorizedProjectExtensionItem] = []
     for row in visible_rows:
         catalog = catalog_lookup.get(row.extension_id)
@@ -303,9 +318,7 @@ async def list_project_authorized_extensions(
             AuthorizedProjectExtensionItem(
                 catalog=ExtensionCatalogRecord.model_validate(catalog.model_dump(mode="json")),
                 installed=(
-                    InstalledExtensionRecord.model_validate(
-                        installed_lookup[row.extension_id].model_dump(mode="json")
-                    )
+                    InstalledExtensionRecord.model_validate(installed_lookup[row.extension_id].model_dump(mode="json"))
                     if row.extension_id in installed_lookup
                     else None
                 ),
@@ -745,6 +758,245 @@ async def assign_extension(
     return _serialize_assignment(assignment)
 
 
+@router.post("/assign/version", response_model=UpdateExtensionAssignmentVersionResponse)
+async def update_extension_assignment_version(
+    request: UpdateExtensionAssignmentVersionRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    service: LocalExtensionMarketplaceService = Depends(get_extension_marketplace_service),
+    workspace: Path = Depends(get_workspace),
+) -> UpdateExtensionAssignmentVersionResponse:
+    await _get_project_for_user(request.project_id, current_user, session)
+    target = await _resolve_extension_assignment_target(
+        session=session,
+        project_id=request.project_id,
+        assignment_type=request.assignment_type,
+        agent_id=request.agent_id,
+    )
+
+    result = await session.execute(
+        select(ExtensionAssignment).where(
+            ExtensionAssignment.project_id == request.project_id,
+            ExtensionAssignment.extension_id == request.extension_id,
+            ExtensionAssignment.assignment_type == request.assignment_type,
+            ExtensionAssignment.agent_id == (request.agent_id or ""),
+            ExtensionAssignment.enabled.is_(True),
+        )
+    )
+    assignment = result.scalars().first()
+    if assignment is None:
+        raise HTTPException(
+            status_code=404,
+            detail=(
+                f"Extension {request.extension_id!r} is not assigned to the requested "
+                f"{request.assignment_type} target in project {request.project_id!r}."
+            ),
+        )
+
+    assignment_row = _as_extension_assignment_row(assignment)
+    installed = next(
+        (item for item in service.list_installed_extensions() if item.extension_id == request.extension_id),
+        None,
+    )
+    if installed is None:
+        decision = PolicyDecision.deny(
+            reason=(f"Extension {request.extension_id!r} must be installed before its assigned version can change."),
+            rule_id="extension.assignment.install_state",
+        )
+        await _write_extension_policy_gate_event(
+            session=session,
+            current_user=current_user,
+            action="update_version",
+            decision=decision,
+            payload={
+                "extension_id": request.extension_id,
+                "project_id": request.project_id,
+                "assignment_type": request.assignment_type,
+                "agent_id": request.agent_id,
+                "requested_version": request.target_version,
+                "current_version": assignment_row.version,
+            },
+        )
+        raise HTTPException(status_code=409, detail=decision.model_dump(mode="json"))
+
+    authorization_decision = await _require_pm_version_authorization(
+        session=session,
+        current_user=current_user,
+        project_id=request.project_id,
+        extension_id=request.extension_id,
+        current_version=assignment_row.version,
+        requested_version=request.target_version,
+        installed_version=installed.version,
+    )
+    if authorization_decision is not None:
+        await _write_extension_policy_gate_event(
+            session=session,
+            current_user=current_user,
+            action="update_version",
+            decision=authorization_decision,
+            payload={
+                "extension_id": request.extension_id,
+                "project_id": request.project_id,
+                "assignment_type": request.assignment_type,
+                "agent_id": request.agent_id,
+                "requested_version": request.target_version,
+                "current_version": assignment_row.version,
+                "installed_version": installed.version,
+            },
+        )
+        raise HTTPException(status_code=403, detail=authorization_decision.model_dump(mode="json"))
+
+    try:
+        manifest = service.get_installed_manifest(request.extension_id)
+    except (CatalogEntryNotFoundError, InstalledExtensionNotFoundError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    decision = extension_assignment_decision(
+        manifest,
+        record=installed,
+        requested_version=request.target_version,
+        assignment_type=request.assignment_type,
+    )
+    if not decision.allow:
+        await _write_extension_policy_gate_event(
+            session=session,
+            current_user=current_user,
+            action="update_version",
+            decision=decision,
+            payload={
+                "extension_id": request.extension_id,
+                "project_id": request.project_id,
+                "assignment_type": request.assignment_type,
+                "agent_id": request.agent_id,
+                "requested_version": request.target_version,
+                "current_version": assignment_row.version,
+                "installed_version": installed.version,
+            },
+        )
+        raise HTTPException(status_code=409, detail=decision.model_dump(mode="json"))
+
+    affected_local_copies = _list_extension_local_copies_for_target(
+        project_id=request.project_id,
+        workspace=workspace,
+        extension_id=request.extension_id,
+        target=target,
+    )
+    if (
+        request.target_version != assignment_row.version
+        and request.conflict_action is None
+        and any(item.local_state == "dirty" for item in affected_local_copies)
+    ):
+        return UpdateExtensionAssignmentVersionResponse(
+            project_id=request.project_id,
+            extension_id=request.extension_id,
+            assignment_type=request.assignment_type,
+            agent_id=request.agent_id,
+            target_agent_id=target.target_agent_id,
+            target_agent_role=target.target_agent_role,
+            group_id=target.group_id,
+            previous_version=assignment_row.version,
+            version=assignment_row.version,
+            installed_version=installed.version,
+            status="conflict",
+            message=(
+                f"Extension {request.extension_id!r} has dirty project-local copies on target "
+                f"{target.target_agent_id}. Review or confirm the version update before continuing."
+            ),
+            affected_local_copies=affected_local_copies,
+            supported_conflict_actions=["cancel", "overwrite"],
+        )
+
+    if assignment_row.version == request.target_version:
+        return UpdateExtensionAssignmentVersionResponse(
+            project_id=request.project_id,
+            extension_id=request.extension_id,
+            assignment_type=request.assignment_type,
+            agent_id=request.agent_id,
+            target_agent_id=target.target_agent_id,
+            target_agent_role=target.target_agent_role,
+            group_id=target.group_id,
+            previous_version=assignment_row.version,
+            version=assignment_row.version,
+            installed_version=installed.version,
+            status="already_at_version",
+            message=(
+                f"Extension {request.extension_id!r} is already pinned to version "
+                f"{assignment_row.version!r} for target {target.target_agent_id}."
+            ),
+            affected_local_copies=affected_local_copies,
+        )
+
+    previous_version = assignment_row.version
+    assignment_row.version = request.target_version
+    assignment_row.assigned_by = current_user["user_id"]
+    assignment_row.assigned_at = datetime.now(UTC).replace(tzinfo=None, microsecond=0)
+
+    activation_sync = _serialize_activation_sync_result(
+        await sync_extension_managed_skills_for_project(
+            session=session,
+            workspace=workspace,
+            service=service,
+            project_id=request.project_id,
+        )
+    )
+    refreshed_local_copies = _list_extension_local_copies_for_target(
+        project_id=request.project_id,
+        workspace=workspace,
+        extension_id=request.extension_id,
+        target=target,
+    )
+    await _write_extension_audit_event(
+        session=session,
+        current_user=current_user,
+        change_type="extension_version_update",
+        description=(
+            f"Updated extension {request.extension_id!r} from version {previous_version!r} "
+            f"to {request.target_version!r} for target {target.target_agent_id!r}."
+        ),
+        payload={
+            "event_type": "extension_version_update",
+            "project_id": request.project_id,
+            "extension_id": request.extension_id,
+            "assignment_type": request.assignment_type,
+            "agent_id": request.agent_id,
+            "target_agent_id": target.target_agent_id,
+            "target_agent_role": target.target_agent_role,
+            "group_id": target.group_id,
+            "previous_version": previous_version,
+            "version": request.target_version,
+            "installed_version": installed.version,
+            "conflict_action": request.conflict_action,
+            "affected_local_copies": [
+                {
+                    "name": item.name,
+                    "version": item.version,
+                    "local_path": item.local_path,
+                    "local_state": item.local_state,
+                }
+                for item in refreshed_local_copies
+            ],
+            "activation_sync": activation_sync,
+        },
+    )
+    return UpdateExtensionAssignmentVersionResponse(
+        project_id=request.project_id,
+        extension_id=request.extension_id,
+        assignment_type=request.assignment_type,
+        agent_id=request.agent_id,
+        target_agent_id=target.target_agent_id,
+        target_agent_role=target.target_agent_role,
+        group_id=target.group_id,
+        previous_version=previous_version,
+        version=request.target_version,
+        installed_version=installed.version,
+        status="updated",
+        message=(
+            f"Extension {request.extension_id!r} now uses version {request.target_version!r} "
+            f"for target {target.target_agent_id}."
+        ),
+        affected_local_copies=refreshed_local_copies,
+    )
+
+
 @router.post("/unassign", response_model=ProjectExtensionAssignment)
 async def unassign_extension(
     request: UnassignExtensionRequest,
@@ -871,10 +1123,12 @@ async def _list_project_extension_assignments(
     project_id: str,
 ) -> tuple[ExtensionAssignment, ...]:
     result = await session.execute(
-        select(ExtensionAssignment).where(
+        select(ExtensionAssignment)
+        .where(
             ExtensionAssignment.project_id == project_id,
             ExtensionAssignment.enabled.is_(True),
-        ).order_by(
+        )
+        .order_by(
             ExtensionAssignment.assignment_type.asc(),
             ExtensionAssignment.assigned_at.asc(),
             ExtensionAssignment.extension_id.asc(),
@@ -907,9 +1161,11 @@ async def _list_project_extension_authorization_rows(
     project_id: str,
 ) -> tuple[ProjectExtensionAuthorization, ...]:
     result = await session.execute(
-        select(ProjectExtensionAuthorization).where(
+        select(ProjectExtensionAuthorization)
+        .where(
             ProjectExtensionAuthorization.project_id == project_id,
-        ).order_by(
+        )
+        .order_by(
             ProjectExtensionAuthorization.extension_id.asc(),
             ProjectExtensionAuthorization.operator_user_id.asc(),
             ProjectExtensionAuthorization.updated_at.asc(),
@@ -1001,6 +1257,22 @@ def _serialize_project_extension_authorization(
     )
 
 
+def _authorization_rights_from_row(
+    authorization: ProjectExtensionAuthorization,
+) -> PolicyProjectExtensionAuthorizationRights:
+    row = _as_project_extension_authorization_row(authorization)
+    return normalize_project_extension_authorization_rights(
+        {
+            "can_assign": row.can_assign,
+            "can_edit_local_copy": row.can_edit_local_copy,
+            "can_pin_version": row.can_pin_version,
+            "can_upgrade_version": row.can_upgrade_version,
+            "can_override_source": row.can_override_source,
+            "can_promote_shared": row.can_promote_shared,
+        }
+    )
+
+
 def _to_policy_authorization_rights(
     rights: ProjectExtensionAuthorizationRights,
 ) -> PolicyProjectExtensionAuthorizationRights:
@@ -1021,16 +1293,7 @@ def _filter_visible_authorization_rows(
         auth_row = _as_project_extension_authorization_row(row)
         if role != "admin" and auth_row.operator_user_id not in {"", user_id}:
             continue
-        rights = normalize_project_extension_authorization_rights(
-            {
-                "can_assign": auth_row.can_assign,
-                "can_edit_local_copy": auth_row.can_edit_local_copy,
-                "can_pin_version": auth_row.can_pin_version,
-                "can_upgrade_version": auth_row.can_upgrade_version,
-                "can_override_source": auth_row.can_override_source,
-                "can_promote_shared": auth_row.can_promote_shared,
-            }
-        )
+        rights = _authorization_rights_from_row(row)
         if role != "admin" and not project_extension_authorization_is_visible(rights):
             continue
         visible.append(row)
@@ -1077,22 +1340,10 @@ async def _require_pm_assignment_authorization(
     )
     if authorization is None:
         return PolicyDecision.deny(
-            reason=(
-                f"PM assignment is blocked because extension {extension_id!r} is not authorized for this project."
-            ),
+            reason=(f"PM assignment is blocked because extension {extension_id!r} is not authorized for this project."),
             rule_id="extension.authorization.missing",
         )
-    row = _as_project_extension_authorization_row(authorization)
-    rights = normalize_project_extension_authorization_rights(
-        {
-            "can_assign": row.can_assign,
-            "can_edit_local_copy": row.can_edit_local_copy,
-            "can_pin_version": row.can_pin_version,
-            "can_upgrade_version": row.can_upgrade_version,
-            "can_override_source": row.can_override_source,
-            "can_promote_shared": row.can_promote_shared,
-        }
-    )
+    rights = _authorization_rights_from_row(authorization)
     if rights.can_assign:
         return None
     return PolicyDecision.deny(
@@ -1102,6 +1353,126 @@ async def _require_pm_assignment_authorization(
         ),
         rule_id="extension.authorization.assign_denied",
     )
+
+
+async def _require_pm_version_authorization(
+    *,
+    session: AsyncSession,
+    current_user: dict,
+    project_id: str,
+    extension_id: str,
+    current_version: str,
+    requested_version: str,
+    installed_version: str,
+) -> PolicyDecision | None:
+    if current_user.get("role") != "pm":
+        return None
+    authorization = await _resolve_project_extension_authorization_for_user(
+        session=session,
+        project_id=project_id,
+        extension_id=extension_id,
+        operator_user_id=str(current_user.get("user_id") or ""),
+    )
+    if authorization is None:
+        return PolicyDecision.deny(
+            reason=(
+                f"PM version changes are blocked because extension {extension_id!r} is not authorized for this project."
+            ),
+            rule_id="extension.authorization.missing",
+        )
+    rights = _authorization_rights_from_row(authorization)
+    if requested_version != installed_version and not rights.can_override_source:
+        return PolicyDecision.deny(
+            reason=(
+                f"PM version changes for extension {extension_id!r} may only target the currently installed "
+                f"version {installed_version!r}. Source override remains admin-only."
+            ),
+            rule_id="extension.authorization.source_override_denied",
+        )
+    if requested_version == current_version:
+        if rights.can_pin_version:
+            return None
+        return PolicyDecision.deny(
+            reason=(
+                f"PM version pinning is blocked because extension {extension_id!r} does not allow pin actions "
+                "under the current project authorization."
+            ),
+            rule_id="extension.authorization.pin_denied",
+        )
+    if rights.can_upgrade_version:
+        return None
+    return PolicyDecision.deny(
+        reason=(
+            f"PM upgrades are blocked because extension {extension_id!r} does not allow version upgrades "
+            "under the current project authorization."
+        ),
+        rule_id="extension.authorization.upgrade_denied",
+    )
+
+
+async def _resolve_extension_assignment_target(
+    *,
+    session: AsyncSession,
+    project_id: str,
+    assignment_type: Literal["project", "agent"],
+    agent_id: str | None,
+) -> _ExtensionTargetContext:
+    if assignment_type == "project":
+        return _ExtensionTargetContext(
+            target_agent_id=f"keeper:{project_id}",
+            target_agent_role="keeper",
+        )
+    if not agent_id:
+        raise HTTPException(status_code=400, detail="agent_id is required for agent assignments.")
+    agent = await _get_agent_for_project(agent_id=agent_id, project_id=project_id, session=session)
+    agent_row = _as_agent_target_row(agent)
+    if agent_row.role == "keeper":
+        return _ExtensionTargetContext(
+            target_agent_id=agent_row.id,
+            target_agent_role="keeper",
+        )
+    if agent_row.role != "scout":
+        raise HTTPException(
+            status_code=400,
+            detail="Extension assignment version updates are only supported for Keeper and Scout targets.",
+        )
+    return _ExtensionTargetContext(
+        target_agent_id=agent_row.id,
+        target_agent_role="scout",
+        group_id=agent_row.group_id,
+    )
+
+
+def _list_extension_local_copies_for_target(
+    *,
+    project_id: str,
+    workspace: Path,
+    extension_id: str,
+    target: _ExtensionTargetContext,
+) -> list[InstalledSkillAssignmentInfo]:
+    project_root = workspace / project_id
+    backfill_service = InstalledSkillBackfillService(project_root)
+    if target.target_agent_role == "keeper":
+        backfill_service.backfill_keeper_assignments()
+        raw_entries = load_project_config(project_id, workspace=workspace).get("keeper", {}).get("installed_skills", [])
+    else:
+        if not target.group_id:
+            return []
+        backfill_service.backfill_scout_assignments(
+            group_id=target.group_id,
+            target_agent_id=target.target_agent_id,
+        )
+        raw_entries = load_group_config(
+            project_id,
+            target.group_id,
+            workspace=workspace,
+        ).get("installed_skills", [])
+
+    assignments = _serialize_installed_skill_assignments(
+        raw_entries,
+        project_root=project_root,
+    )
+    return [item for item in assignments if extension_id in item.managed_by_extensions]
 
 
 async def _disable_extension_assignments(

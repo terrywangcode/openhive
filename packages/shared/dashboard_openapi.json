@@ -7972,6 +7972,184 @@
         "title": "UpdateChannelRequest",
         "type": "object"
       },
+      "UpdateExtensionAssignmentVersionRequest": {
+        "description": "Request to pin or upgrade one extension assignment for a project target.",
+        "properties": {
+          "agent_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "assignment_type": {
+            "enum": [
+              "agent",
+              "project"
+            ],
+            "title": "Assignment Type",
+            "type": "string"
+          },
+          "conflict_action": {
+            "anyOf": [
+              {
+                "enum": [
+                  "cancel",
+                  "overwrite"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conflict Action"
+          },
+          "extension_id": {
+            "maxLength": 120,
+            "minLength": 3,
+            "title": "Extension Id",
+            "type": "string"
+          },
+          "project_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Project Id",
+            "type": "string"
+          },
+          "target_version": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Target Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "assignment_type",
+          "extension_id",
+          "project_id",
+          "target_version"
+        ],
+        "title": "UpdateExtensionAssignmentVersionRequest",
+        "type": "object"
+      },
+      "UpdateExtensionAssignmentVersionResponse": {
+        "description": "Result of one extension-context project version pin or upgrade action.",
+        "properties": {
+          "affected_local_copies": {
+            "items": {
+              "$ref": "#/components/schemas/InstalledSkillAssignmentInfo"
+            },
+            "title": "Affected Local Copies",
+            "type": "array"
+          },
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "assignment_type": {
+            "enum": [
+              "agent",
+              "project"
+            ],
+            "title": "Assignment Type",
+            "type": "string"
+          },
+          "extension_id": {
+            "title": "Extension Id",
+            "type": "string"
+          },
+          "group_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
+          "installed_version": {
+            "title": "Installed Version",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "previous_version": {
+            "title": "Previous Version",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "already_at_version",
+              "conflict",
+              "updated"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "supported_conflict_actions": {
+            "items": {
+              "enum": [
+                "cancel",
+                "overwrite"
+              ],
+              "type": "string"
+            },
+            "title": "Supported Conflict Actions",
+            "type": "array"
+          },
+          "target_agent_id": {
+            "title": "Target Agent Id",
+            "type": "string"
+          },
+          "target_agent_role": {
+            "enum": [
+              "keeper",
+              "scout"
+            ],
+            "title": "Target Agent Role",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "assignment_type",
+          "extension_id",
+          "installed_version",
+          "message",
+          "previous_version",
+          "project_id",
+          "status",
+          "target_agent_id",
+          "target_agent_role",
+          "version"
+        ],
+        "title": "UpdateExtensionAssignmentVersionResponse",
+        "type": "object"
+      },
       "UpdateScoutRequest": {
         "description": "Request to update an existing Scout's configuration.\n\nAll fields optional \u2014 only provided fields are updated.\nChanging chat_id updates the routing key; the old config files on disk\nare kept at their original path (config_path is updated in the DB).",
         "properties": {
@@ -10422,6 +10600,47 @@
           }
         },
         "summary": "Assign Extension",
+        "tags": [
+          "extensions"
+        ]
+      }
+    },
+    "/api/extensions/assign/version": {
+      "post": {
+        "operationId": "update_extension_assignment_version_api_extensions_assign_version_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateExtensionAssignmentVersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateExtensionAssignmentVersionResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Extension Assignment Version",
         "tags": [
           "extensions"
         ]

@@ -21,6 +21,7 @@ const { apiMocks, MockApiError } = vi.hoisted(() => {
     apiMocks: {
       listProjectAuthorized: vi.fn(),
       assign: vi.fn(),
+      updateAssignmentVersion: vi.fn(),
       unassign: vi.fn(),
       getInstalledSkillContent: vi.fn(),
       updateInstalledSkillContent: vi.fn(),
@@ -34,6 +35,7 @@ vi.mock("@/lib/api", () => ({
   extensionsApi: {
     listProjectAuthorized: apiMocks.listProjectAuthorized,
     assign: apiMocks.assign,
+    updateAssignmentVersion: apiMocks.updateAssignmentVersion,
     unassign: apiMocks.unassign,
   },
   projectsApi: {
@@ -104,6 +106,7 @@ describe("ProjectExtensionOperationsSection", () => {
   beforeEach(() => {
     apiMocks.listProjectAuthorized.mockReset();
     apiMocks.assign.mockReset();
+    apiMocks.updateAssignmentVersion.mockReset();
     apiMocks.unassign.mockReset();
     apiMocks.getInstalledSkillContent.mockReset();
     apiMocks.updateInstalledSkillContent.mockReset();
@@ -194,6 +197,112 @@ describe("ProjectExtensionOperationsSection", () => {
     expect(screen.getByText("Project-local copies")).toBeInTheDocument();
     expect(screen.getByText("Local copy edits revoked")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Edit local copy" })).toBeDisabled();
+  });
+
+  it("updates an assigned extension to the installed version from extension context", async () => {
+    apiMocks.listProjectAuthorized.mockResolvedValue({
+      project_id: "proj-001",
+      total: 1,
+      items: [
+        {
+          catalog: {
+            extension_id: "skill_pack.document.reader",
+            extension_type: "skill_pack",
+            version: "1.2.0",
+            publisher: "openhive",
+            display_name: "Document Reader Skills",
+            description: "Read-only document skills.",
+            source_type: "built_in",
+            source_id: "builtin",
+            trust_tier: "first_party",
+            review_status: "first_party",
+            runtime: "builtin",
+            supported_channel_providers: ["feishu"],
+            capabilities_provided: [],
+            capabilities_required: [],
+            install_ref: "/mock/skill-pack-document-reader/extension.yaml",
+            docs_url: null,
+          },
+          installed: {
+            extension_id: "skill_pack.document.reader",
+            version: "1.2.0",
+            installed_from_source_id: "builtin",
+            installed_from_source_type: "built_in",
+            install_state: "installed",
+            enabled: true,
+            installed_at: "2025-06-01T08:00:00Z",
+            installed_by: "admin",
+            local_runtime_ref: null,
+            error: null,
+          },
+          authorization: {
+            project_id: "proj-001",
+            extension_id: "skill_pack.document.reader",
+            operator_user_id: null,
+            rights: {
+              can_assign: true,
+              can_edit_local_copy: true,
+              can_pin_version: true,
+              can_upgrade_version: true,
+              can_override_source: false,
+              can_promote_shared: false,
+            },
+            created_at: "2025-06-01T08:00:00Z",
+            updated_at: "2025-06-01T08:00:00Z",
+            updated_by: "admin",
+          },
+          assignments: [
+            {
+              project_id: "proj-001",
+              extension_id: "skill_pack.document.reader",
+              version: "0.9.0",
+              assignment_type: "agent",
+              agent_id: "scout:proj-001:grp1",
+              enabled: true,
+              assigned_at: "2025-06-01T08:30:00Z",
+              assigned_by: "pm-user",
+            },
+          ],
+        },
+      ],
+    });
+    apiMocks.updateAssignmentVersion.mockResolvedValue({
+      project_id: "proj-001",
+      extension_id: "skill_pack.document.reader",
+      assignment_type: "agent",
+      agent_id: "scout:proj-001:grp1",
+      target_agent_id: "scout:proj-001:grp1",
+      target_agent_role: "scout",
+      group_id: "oc_grp1",
+      previous_version: "0.9.0",
+      version: "1.2.0",
+      installed_version: "1.2.0",
+      status: "updated",
+      message: "updated",
+      affected_local_copies: [],
+      supported_conflict_actions: [],
+    });
+
+    renderWithProviders(
+      <ProjectExtensionOperationsSection projectId="proj-001" project={baseProject} />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Document Reader Skills")).toBeInTheDocument();
+    });
+    await userEvent.selectOptions(screen.getByLabelText("Target agent"), "scout:proj-001:grp1");
+    await userEvent.click(screen.getByRole("button", { name: "Update to installed version" }));
+
+    await waitFor(() => {
+      expect(apiMocks.updateAssignmentVersion).toHaveBeenCalledWith({
+        project_id: "proj-001",
+        extension_id: "skill_pack.document.reader",
+        target_version: "1.2.0",
+        assignment_type: "agent",
+        agent_id: "scout:proj-001:grp1",
+      });
+    });
+    expect(screen.getByText("Extension version updated for the selected target.")).toBeInTheDocument();
   });
 });
 

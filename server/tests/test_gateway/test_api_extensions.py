@@ -760,7 +760,9 @@ def test_update_project_extension_authorization_sets_default_pm_local_copy_right
         "can_override_source": False,
         "can_promote_shared": False,
     }
-    auth_rows = [call.args[0] for call in session.add.call_args_list if isinstance(call.args[0], ProjectExtensionAuthorization)]
+    auth_rows = [
+        call.args[0] for call in session.add.call_args_list if isinstance(call.args[0], ProjectExtensionAuthorization)
+    ]
     assert len(auth_rows) == 1
     assert auth_rows[0].can_edit_local_copy is True
     audit_rows = [call.args[0] for call in session.add.call_args_list if isinstance(call.args[0], AgentChange)]
@@ -770,7 +772,9 @@ def test_update_project_extension_authorization_sets_default_pm_local_copy_right
 
 def test_update_project_extension_authorization_requires_admin(tmp_path: Path) -> None:
     app, _service, session = _build_app(tmp_path, user_role="pm", user_id="ou_pm1")
-    session.get.side_effect = lambda model, row_id: _build_project(pm_user_id="ou_pm1") if row_id == "proj-001" else None
+    session.get.side_effect = lambda model, row_id: (
+        _build_project(pm_user_id="ou_pm1") if row_id == "proj-001" else None
+    )
 
     client = TestClient(app)
     response = client.put(
@@ -784,7 +788,9 @@ def test_update_project_extension_authorization_requires_admin(tmp_path: Path) -
 
 def test_list_project_extension_authorizations_requires_admin(tmp_path: Path) -> None:
     app, _service, session = _build_app(tmp_path, user_role="pm", user_id="ou_pm1")
-    session.get.side_effect = lambda model, row_id: _build_project(pm_user_id="ou_pm1") if row_id == "proj-001" else None
+    session.get.side_effect = lambda model, row_id: (
+        _build_project(pm_user_id="ou_pm1") if row_id == "proj-001" else None
+    )
 
     client = TestClient(app)
     response = client.get("/api/extensions/projects/proj-001/authorizations")
@@ -808,7 +814,9 @@ def test_list_project_authorized_extensions_filters_to_current_pm(tmp_path: Path
         installed_by="ou_admin",
     )
     service.set_enabled(extension_id="plugin.review", enabled=False)
-    session.get.side_effect = lambda model, row_id: _build_project(pm_user_id="ou_pm1") if row_id == "proj-001" else None
+    session.get.side_effect = lambda model, row_id: (
+        _build_project(pm_user_id="ou_pm1") if row_id == "proj-001" else None
+    )
 
     visible_auth = _build_project_extension_authorization(
         extension_id="plugin.alpha",
@@ -1161,6 +1169,347 @@ def test_assign_extension_requires_installed_extension_with_structured_policy_re
     assert "installed" in detail["reason"]
 
 
+def test_update_extension_assignment_version_allows_pm_upgrade_when_authorized(tmp_path: Path) -> None:
+    app, service, session = _build_app(tmp_path, user_role="pm", user_id="ou_pm1")
+    service.install_extension(
+        source_id="builtin",
+        extension_id="skill_pack.document.reader",
+        version="0.9.0",
+        installed_by="ou_admin",
+    )
+    builtin_root = next(source.root_path for source in service.list_sources() if source.source_id == "builtin")
+    _write_manifest(
+        builtin_root,
+        "skill-pack-document-reader",
+        _skill_pack_payload(
+            extension_id="skill_pack.document.reader",
+            display_name="Document Reader Skills",
+            skill_names=["document-reader-pdf", "document-reader-docx", "document-reader-xlsx"],
+            version="1.2.0",
+        ),
+        with_readme=True,
+    )
+    service.install_extension(
+        source_id="builtin",
+        extension_id="skill_pack.document.reader",
+        version="1.2.0",
+        installed_by="ou_admin",
+    )
+    service.set_enabled(extension_id="skill_pack.document.reader", enabled=True)
+    session.get.side_effect = lambda model, row_id: (
+        _build_project(pm_user_id="ou_pm1") if row_id == "proj-001" else None
+    )
+
+    assignment = ExtensionAssignment(
+        project_id="proj-001",
+        extension_id="skill_pack.document.reader",
+        version="0.9.0",
+        assignment_type="project",
+        agent_id="",
+        enabled=True,
+        assigned_at=datetime(2026, 4, 26, 11, 0, 0),
+        assigned_by="ou_pm1",
+    )
+    authorization = _build_project_extension_authorization(
+        extension_id="skill_pack.document.reader",
+        can_upgrade_version=True,
+        updated_by="ou_admin",
+    )
+    execute_count = {"value": 0}
+
+    async def _execute(*args, **kwargs):
+        del args, kwargs
+        execute_count["value"] += 1
+        if execute_count["value"] == 1:
+            return _scalar_result(assignment)
+        if execute_count["value"] == 2:
+            return _scalar_result(None)
+        if execute_count["value"] == 3:
+            return _scalar_result(authorization)
+        if execute_count["value"] == 4:
+            return _scalar_result_many([assignment])
+        return _scalar_result_many([])
+
+    session.execute.side_effect = _execute
+
+    client = TestClient(app)
+    response = client.post(
+        "/api/extensions/assign/version",
+        json={
+            "project_id": "proj-001",
+            "extension_id": "skill_pack.document.reader",
+            "target_version": "1.2.0",
+            "assignment_type": "project",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "updated"
+    assert payload["previous_version"] == "0.9.0"
+    assert payload["version"] == "1.2.0"
+    assert payload["target_agent_role"] == "keeper"
+    assert assignment.version == "1.2.0"
+    project_config = yaml.safe_load((tmp_path / "projects" / "proj-001" / "config.yaml").read_text(encoding="utf-8"))
+    managed_versions = {
+        entry["name"]: entry["managed_extension_versions"]["skill_pack.document.reader"]
+        for entry in project_config["keeper"]["installed_skills"]
+    }
+    assert managed_versions == {
+        "document-reader-docx": "1.2.0",
+        "document-reader-pdf": "1.2.0",
+        "document-reader-xlsx": "1.2.0",
+    }
+    audit_rows = [call.args[0] for call in session.add.call_args_list if isinstance(call.args[0], AgentChange)]
+    assert any(row.change_type == "extension_version_update" for row in audit_rows)
+
+
+def test_update_extension_assignment_version_denies_pm_when_upgrade_right_revoked(tmp_path: Path) -> None:
+    app, service, session = _build_app(tmp_path, user_role="pm", user_id="ou_pm1")
+    builtin_root = next(source.root_path for source in service.list_sources() if source.source_id == "builtin")
+    _write_manifest(
+        builtin_root,
+        "skill-pack-document-reader",
+        _skill_pack_payload(
+            extension_id="skill_pack.document.reader",
+            display_name="Document Reader Skills",
+            skill_names=["document-reader-pdf", "document-reader-docx", "document-reader-xlsx"],
+            version="1.2.0",
+        ),
+        with_readme=True,
+    )
+    service.install_extension(
+        source_id="builtin",
+        extension_id="skill_pack.document.reader",
+        version="1.2.0",
+        installed_by="ou_admin",
+    )
+    service.set_enabled(extension_id="skill_pack.document.reader", enabled=True)
+    session.get.side_effect = lambda model, row_id: (
+        _build_project(pm_user_id="ou_pm1") if row_id == "proj-001" else None
+    )
+
+    assignment = ExtensionAssignment(
+        project_id="proj-001",
+        extension_id="skill_pack.document.reader",
+        version="0.9.0",
+        assignment_type="project",
+        agent_id="",
+        enabled=True,
+        assigned_at=datetime(2026, 4, 26, 11, 0, 0),
+        assigned_by="ou_pm1",
+    )
+    authorization = _build_project_extension_authorization(
+        extension_id="skill_pack.document.reader",
+        can_upgrade_version=False,
+        updated_by="ou_admin",
+    )
+    execute_count = {"value": 0}
+
+    async def _execute(*args, **kwargs):
+        del args, kwargs
+        execute_count["value"] += 1
+        if execute_count["value"] == 1:
+            return _scalar_result(assignment)
+        if execute_count["value"] == 2:
+            return _scalar_result(None)
+        return _scalar_result(authorization)
+
+    session.execute.side_effect = _execute
+
+    client = TestClient(app)
+    response = client.post(
+        "/api/extensions/assign/version",
+        json={
+            "project_id": "proj-001",
+            "extension_id": "skill_pack.document.reader",
+            "target_version": "1.2.0",
+            "assignment_type": "project",
+        },
+    )
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["rule_id"] == "extension.authorization.upgrade_denied"
+    assert assignment.version == "0.9.0"
+
+
+def test_update_extension_assignment_version_denies_pm_when_pin_right_revoked(tmp_path: Path) -> None:
+    app, service, session = _build_app(tmp_path, user_role="pm", user_id="ou_pm1")
+    builtin_root = next(source.root_path for source in service.list_sources() if source.source_id == "builtin")
+    _write_manifest(
+        builtin_root,
+        "skill-pack-document-reader",
+        _skill_pack_payload(
+            extension_id="skill_pack.document.reader",
+            display_name="Document Reader Skills",
+            skill_names=["document-reader-pdf", "document-reader-docx", "document-reader-xlsx"],
+            version="1.2.0",
+        ),
+        with_readme=True,
+    )
+    service.install_extension(
+        source_id="builtin",
+        extension_id="skill_pack.document.reader",
+        version="1.2.0",
+        installed_by="ou_admin",
+    )
+    service.set_enabled(extension_id="skill_pack.document.reader", enabled=True)
+    session.get.side_effect = lambda model, row_id: (
+        _build_project(pm_user_id="ou_pm1") if row_id == "proj-001" else None
+    )
+
+    assignment = ExtensionAssignment(
+        project_id="proj-001",
+        extension_id="skill_pack.document.reader",
+        version="1.2.0",
+        assignment_type="project",
+        agent_id="",
+        enabled=True,
+        assigned_at=datetime(2026, 4, 26, 11, 0, 0),
+        assigned_by="ou_pm1",
+    )
+    authorization = _build_project_extension_authorization(
+        extension_id="skill_pack.document.reader",
+        can_pin_version=False,
+        updated_by="ou_admin",
+    )
+    execute_count = {"value": 0}
+
+    async def _execute(*args, **kwargs):
+        del args, kwargs
+        execute_count["value"] += 1
+        if execute_count["value"] == 1:
+            return _scalar_result(assignment)
+        if execute_count["value"] == 2:
+            return _scalar_result(None)
+        return _scalar_result(authorization)
+
+    session.execute.side_effect = _execute
+
+    client = TestClient(app)
+    response = client.post(
+        "/api/extensions/assign/version",
+        json={
+            "project_id": "proj-001",
+            "extension_id": "skill_pack.document.reader",
+            "target_version": "1.2.0",
+            "assignment_type": "project",
+        },
+    )
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["rule_id"] == "extension.authorization.pin_denied"
+
+
+def test_update_extension_assignment_version_returns_conflict_for_dirty_local_copy(tmp_path: Path) -> None:
+    app, service, session = _build_app(tmp_path, user_role="pm", user_id="ou_pm1")
+    service.install_extension(
+        source_id="builtin",
+        extension_id="skill_pack.document.reader",
+        version="0.9.0",
+        installed_by="ou_admin",
+    )
+    builtin_root = next(source.root_path for source in service.list_sources() if source.source_id == "builtin")
+    _write_manifest(
+        builtin_root,
+        "skill-pack-document-reader",
+        _skill_pack_payload(
+            extension_id="skill_pack.document.reader",
+            display_name="Document Reader Skills",
+            skill_names=["document-reader-pdf", "document-reader-docx", "document-reader-xlsx"],
+            version="1.2.0",
+        ),
+        with_readme=True,
+    )
+    service.install_extension(
+        source_id="builtin",
+        extension_id="skill_pack.document.reader",
+        version="1.2.0",
+        installed_by="ou_admin",
+    )
+    service.set_enabled(extension_id="skill_pack.document.reader", enabled=True)
+    session.get.side_effect = lambda model, row_id: (
+        _build_project(pm_user_id="ou_pm1") if row_id == "proj-001" else None
+    )
+
+    assignment = ExtensionAssignment(
+        project_id="proj-001",
+        extension_id="skill_pack.document.reader",
+        version="0.9.0",
+        assignment_type="project",
+        agent_id="",
+        enabled=True,
+        assigned_at=datetime(2026, 4, 26, 11, 0, 0),
+        assigned_by="ou_pm1",
+    )
+    authorization = _build_project_extension_authorization(
+        extension_id="skill_pack.document.reader",
+        updated_by="ou_admin",
+    )
+    local_dir = tmp_path / "projects" / "proj-001" / "agents" / "keeper__proj-001" / "skills" / "document-reader-pdf"
+    (local_dir / "scripts").mkdir(parents=True, exist_ok=True)
+    (local_dir / "SKILL.md").write_text("# Dirty copy\n", encoding="utf-8")
+    (local_dir / "scripts" / "run.py").write_text("print('dirty')\n", encoding="utf-8")
+    (tmp_path / "projects" / "proj-001" / "config.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "project": {"id": "proj-001"},
+                "keeper": {
+                    "installed_skills": [
+                        {
+                            "name": "document-reader-pdf",
+                            "version": "0.9.0",
+                            "source": "builtin",
+                            "template_name": "document-reader-pdf",
+                            "local_path": "agents/keeper__proj-001/skills/document-reader-pdf",
+                            "materialized_fingerprint": "expected-fingerprint",
+                            "install_mode": "catalog",
+                            "managed_assignment_source": "extension",
+                            "managed_assignment_type": "project",
+                            "managed_target_id": "proj-001",
+                            "managed_by_extensions": ["skill_pack.document.reader"],
+                            "managed_extension_versions": {"skill_pack.document.reader": "0.9.0"},
+                            "managed_resolution_paths": {"skill_pack.document.reader": ["skill_pack.document.reader"]},
+                        }
+                    ]
+                },
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    execute_count = {"value": 0}
+
+    async def _execute(*args, **kwargs):
+        del args, kwargs
+        execute_count["value"] += 1
+        if execute_count["value"] == 1:
+            return _scalar_result(assignment)
+        if execute_count["value"] == 2:
+            return _scalar_result(None)
+        return _scalar_result(authorization)
+
+    session.execute.side_effect = _execute
+
+    client = TestClient(app)
+    response = client.post(
+        "/api/extensions/assign/version",
+        json={
+            "project_id": "proj-001",
+            "extension_id": "skill_pack.document.reader",
+            "target_version": "1.2.0",
+            "assignment_type": "project",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["status"] == "conflict"
+    assert payload["supported_conflict_actions"] == ["cancel", "overwrite"]
+    assert payload["affected_local_copies"][0]["local_state"] == "dirty"
+    assert assignment.version == "0.9.0"
+
+
 def test_assign_document_skill_pack_materializes_keeper_skills(tmp_path: Path) -> None:
     app, service, session = _build_app(tmp_path)
     service.install_extension(
@@ -1315,11 +1664,7 @@ def test_unassign_document_skill_pack_from_agent_removes_only_target_scout_skill
     scout.group_id = "grp1"
 
     session.get.side_effect = lambda model, row_id: (
-        _build_project()
-        if row_id == "proj-001"
-        else scout
-        if row_id == "scout:proj-001:grp1"
-        else None
+        _build_project() if row_id == "proj-001" else scout if row_id == "scout:proj-001:grp1" else None
     )
 
     assignment = ExtensionAssignment(

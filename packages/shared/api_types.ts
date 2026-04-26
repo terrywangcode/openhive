@@ -1330,6 +1330,32 @@ export interface UpdateChannelRequest {
   label?: string | null;
 }
 
+export interface UpdateExtensionAssignmentVersionRequest {
+  agent_id?: string | null;
+  assignment_type: "agent" | "project";
+  conflict_action?: "cancel" | "overwrite" | null;
+  extension_id: string;
+  project_id: string;
+  target_version: string;
+}
+
+export interface UpdateExtensionAssignmentVersionResponse {
+  affected_local_copies?: InstalledSkillAssignmentInfo[];
+  agent_id?: string | null;
+  assignment_type: "agent" | "project";
+  extension_id: string;
+  group_id?: string | null;
+  installed_version: string;
+  message: string;
+  previous_version: string;
+  project_id: string;
+  status: "already_at_version" | "conflict" | "updated";
+  supported_conflict_actions?: ("cancel" | "overwrite")[];
+  target_agent_id: string;
+  target_agent_role: "keeper" | "scout";
+  version: string;
+}
+
 export interface UpdateScoutRequest {
   channel_id?: string | null;
   chat_id?: string | null;
@@ -1714,6 +1740,8 @@ export interface components {
     TrustTier: TrustTier;
     UnassignExtensionRequest: UnassignExtensionRequest;
     UpdateChannelRequest: UpdateChannelRequest;
+    UpdateExtensionAssignmentVersionRequest: UpdateExtensionAssignmentVersionRequest;
+    UpdateExtensionAssignmentVersionResponse: UpdateExtensionAssignmentVersionResponse;
     UpdateScoutRequest: UpdateScoutRequest;
     UpdateUserFeishuBindingRequest: UpdateUserFeishuBindingRequest;
     ValidationError: ValidationError;
@@ -1824,6 +1852,9 @@ export interface paths {
   };
   "/api/extensions/assign": {
     post: { requestBody: { content: { "application/json": AssignExtensionRequest } }; responses: { 200: { content: { "application/json": ProjectExtensionAssignment } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/extensions/assign/version": {
+    post: { requestBody: { content: { "application/json": UpdateExtensionAssignmentVersionRequest } }; responses: { 200: { content: { "application/json": UpdateExtensionAssignmentVersionResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/extensions/catalog": {
     get: { parameters: { query?: { type?: "blueprint" | "bundle" | "plugin" | "skill_pack" | null; source_type?: "built_in" | "community_registry" | "local_upload" | "private_registry" | null; trust_tier?: TrustTier | null; installed?: boolean | null; enabled?: boolean | null; q?: string | null; channel_provider?: string | null } }; responses: { 200: { content: { "application/json": ListExtensionCatalogResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };

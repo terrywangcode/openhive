@@ -44,6 +44,12 @@ type EditorDraft = {
   scriptContent: string;
 };
 
+type PendingVersionConflict = {
+  extensionId: string;
+  message: string;
+  targetVersion: string;
+};
+
 const EDITOR_TEXTAREA_CLASS =
   "min-h-[12rem] w-full rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3.5 py-3 font-mono text-xs leading-6 text-[var(--text-primary)] transition outline-none hover:border-[var(--border-strong)] focus:border-[var(--border-strong)] focus:bg-[#fbfbf9] focus:shadow-[0_0_0_3px_rgba(17,23,20,0.04)]";
 
@@ -68,6 +74,7 @@ export function ProjectExtensionOperationsSection({
     scriptContent: "",
   });
   const [notice, setNotice] = useState<string | null>(null);
+  const [pendingVersionConflict, setPendingVersionConflict] = useState<PendingVersionConflict | null>(null);
 
   const authorizedQuery = useQuery({
     queryKey: ["project-authorized-extensions", projectId],
@@ -116,11 +123,13 @@ export function ProjectExtensionOperationsSection({
       const derivedAssignments = selectedTargetAssignments.filter((assignment) => (
         (assignment.managed_by_extensions ?? []).includes(item.catalog.extension_id)
       ));
-      const assignedToSelectedTarget = (item.assignments ?? []).some((assignment) => assignmentMatchesTarget(assignment, selectedTarget));
+      const targetAssignment = (item.assignments ?? []).find((assignment) => assignmentMatchesTarget(assignment, selectedTarget)) ?? null;
+      const assignedToSelectedTarget = targetAssignment !== null;
       return {
         ...item,
         derivedAssignments,
         assignedToSelectedTarget,
+        targetAssignment,
       };
     }),
     [authorizedQuery.data?.items, selectedTarget, selectedTargetAssignments],
@@ -157,6 +166,7 @@ export function ProjectExtensionOperationsSection({
     }),
     onSuccess: async () => {
       setNotice(t("projectSettings.extensions.notice.assignSuccess"));
+      setPendingVersionConflict(null);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["project", projectId] }),
         queryClient.invalidateQueries({ queryKey: ["project-authorized-extensions", projectId] }),
@@ -174,6 +184,42 @@ export function ProjectExtensionOperationsSection({
     onSuccess: async () => {
       setNotice(t("projectSettings.extensions.notice.unassignSuccess"));
       setEditorSelection(null);
+      setPendingVersionConflict(null);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["project", projectId] }),
+        queryClient.invalidateQueries({ queryKey: ["project-authorized-extensions", projectId] }),
+      ]);
+    },
+  });
+
+  const updateVersionMutation = useMutation({
+    mutationFn: (payload: {
+      item: AuthorizedProjectExtensionItem;
+      conflictAction?: "cancel" | "overwrite";
+    }) => extensionsApi.updateAssignmentVersion({
+      project_id: projectId,
+      extension_id: payload.item.catalog.extension_id,
+      target_version: payload.item.installed?.version ?? payload.item.catalog.version,
+      assignment_type: selectedTarget?.role === "scout" ? "agent" : "project",
+      ...(selectedTarget?.role === "scout" ? { agent_id: selectedTarget.agentId } : {}),
+      ...(payload.conflictAction ? { conflict_action: payload.conflictAction } : {}),
+    }),
+    onSuccess: async (data) => {
+      if (data.status === "conflict") {
+        setNotice(null);
+        setPendingVersionConflict({
+          extensionId: data.extension_id,
+          message: data.message,
+          targetVersion: data.installed_version,
+        });
+        return;
+      }
+      setPendingVersionConflict(null);
+      setNotice(
+        data.status === "already_at_version"
+          ? t("projectSettings.extensions.notice.versionAlreadyPinned")
+          : t("projectSettings.extensions.notice.versionUpdated"),
+      );
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["project", projectId] }),
         queryClient.invalidateQueries({ queryKey: ["project-authorized-extensions", projectId] }),
@@ -194,6 +240,7 @@ export function ProjectExtensionOperationsSection({
     }),
     onSuccess: async (data) => {
       setNotice(t("projectSettings.extensions.notice.editorSaved"));
+      setPendingVersionConflict(null);
       setEditorDraft({
         key: buildEditorKey(data),
         skillMarkdown: data.skill_markdown,
@@ -244,6 +291,7 @@ export function ProjectExtensionOperationsSection({
       ) : null}
       <ErrorBanner error={assignMutation.error} fallback={t("projectSettings.extensions.failed")} />
       <ErrorBanner error={unassignMutation.error} fallback={t("projectSettings.extensions.failed")} />
+      <ErrorBanner error={updateVersionMutation.error} fallback={t("projectSettings.extensions.failed")} />
       <ErrorBanner error={updateEditorMutation.error} fallback={t("projectSettings.extensions.failed")} />
 
       <div className="grid gap-3 md:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
@@ -254,6 +302,7 @@ export function ProjectExtensionOperationsSection({
             setSelectedTargetAgentId(event.target.value);
             setEditorSelection(null);
             setNotice(null);
+            setPendingVersionConflict(null);
           }}
           options={targetOptions.map((target) => ({
             value: target.agentId,
@@ -290,6 +339,12 @@ export function ProjectExtensionOperationsSection({
             const targetReady = Boolean(selectedTarget);
             const installReady = Boolean(item.installed?.enabled);
             const derivedAssignments = item.derivedAssignments;
+            const targetAssignment = item.targetAssignment;
+            const assignedVersion = targetAssignment?.version ?? null;
+            const installedVersion = item.installed?.version ?? item.catalog.version;
+            const versionDrift = Boolean(assignedVersion && assignedVersion !== installedVersion);
+            const versionActionBlocked = versionDrift && !item.authorization.rights.can_upgrade_version;
+            const showVersionConflict = pendingVersionConflict?.extensionId === item.catalog.extension_id;
             return (
               <div
                 key={`${item.catalog.extension_id}:${selectedTarget?.agentId ?? "none"}`}
@@ -384,6 +439,85 @@ export function ProjectExtensionOperationsSection({
                   <p className="mt-3 text-xs leading-5 text-[var(--text-tertiary)]">
                     {t("projectSettings.extensions.assignBlocked")}
                   </p>
+                ) : null}
+
+                {item.assignedToSelectedTarget && assignedVersion ? (
+                  <div className="mt-4 rounded-[0.95rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <h4 className="text-sm font-semibold text-[var(--text-primary)]">
+                          {t("projectSettings.extensions.versionTitle")}
+                        </h4>
+                        <p className="mt-1 text-xs leading-5 text-[var(--text-secondary)]">
+                          {t("projectSettings.extensions.versionDescription")}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <Chip tone="neutral">
+                          {t("projectSettings.extensions.versionAssigned", { version: assignedVersion })}
+                        </Chip>
+                        <Chip tone={versionDrift ? "warning" : "success"}>
+                          {t("projectSettings.extensions.versionInstalled", { version: installedVersion })}
+                        </Chip>
+                      </div>
+                    </div>
+
+                    {versionDrift ? (
+                      <div className="mt-4 flex flex-wrap items-center gap-2">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={!installReady || versionActionBlocked || updateVersionMutation.isPending}
+                          onClick={() => {
+                            setNotice(null);
+                            setPendingVersionConflict(null);
+                            updateVersionMutation.mutate({ item });
+                          }}
+                        >
+                          {t("projectSettings.extensions.updateVersion")}
+                        </Button>
+                        {versionActionBlocked ? (
+                          <p className="text-xs leading-5 text-[var(--text-tertiary)]">
+                            {t("projectSettings.extensions.versionUpgradeBlocked")}
+                          </p>
+                        ) : (
+                          <p className="text-xs leading-5 text-[var(--text-tertiary)]">
+                            {t("projectSettings.extensions.versionUpgradeHint")}
+                          </p>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="mt-4 text-xs leading-5 text-[var(--text-tertiary)]">
+                        {t("projectSettings.extensions.versionPinned")}
+                      </p>
+                    )}
+
+                    {showVersionConflict ? (
+                      <div className="mt-4 rounded-[0.9rem] border border-amber-200 bg-amber-50 px-3 py-3 text-sm text-amber-900">
+                        <p>{pendingVersionConflict.message}</p>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => setPendingVersionConflict(null)}
+                          >
+                            {t("projectSettings.extensions.versionConflictCancel")}
+                          </Button>
+                          <Button
+                            size="sm"
+                            onClick={() => {
+                              setNotice(null);
+                              updateVersionMutation.mutate({ item, conflictAction: "overwrite" });
+                            }}
+                          >
+                            {t("projectSettings.extensions.versionConflictConfirm", {
+                              version: pendingVersionConflict.targetVersion,
+                            })}
+                          </Button>
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
                 ) : null}
 
                 {derivedAssignments.length > 0 ? (

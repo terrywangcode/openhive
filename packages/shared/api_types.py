@@ -1388,6 +1388,46 @@ class AssignExtensionRequest(BaseModel):
         return self
 
 
+class UpdateExtensionAssignmentVersionRequest(BaseModel):
+    """Request to pin or upgrade one extension assignment for a project target."""
+
+    project_id: str = Field(min_length=1, max_length=64)
+    extension_id: str = Field(min_length=3, max_length=120)
+    target_version: str = Field(min_length=1, max_length=64)
+    assignment_type: Literal["project", "agent"]
+    agent_id: str | None = Field(default=None, max_length=128)
+    conflict_action: Literal["cancel", "overwrite"] | None = None
+
+    @model_validator(mode="after")
+    def validate_target_shape(self) -> "UpdateExtensionAssignmentVersionRequest":
+        if self.assignment_type == "agent" and not self.agent_id:
+            raise ValueError("agent_id is required for agent assignments.")
+        if self.assignment_type != "agent" and self.agent_id is not None:
+            raise ValueError(
+                "agent_id must be omitted unless assignment_type is 'agent'."
+            )
+        return self
+
+
+class UpdateExtensionAssignmentVersionResponse(BaseModel):
+    """Result of one extension-context project version pin or upgrade action."""
+
+    project_id: str
+    extension_id: str
+    assignment_type: Literal["project", "agent"]
+    agent_id: str | None = None
+    target_agent_id: str
+    target_agent_role: Literal["keeper", "scout"]
+    group_id: str | None = None
+    previous_version: str
+    version: str
+    installed_version: str
+    status: Literal["updated", "already_at_version", "conflict"]
+    message: str
+    affected_local_copies: list[InstalledSkillAssignmentInfo] = Field(default_factory=list)
+    supported_conflict_actions: list[Literal["cancel", "overwrite"]] = Field(default_factory=list)
+
+
 class UnassignExtensionRequest(BaseModel):
     """Request to revoke one extension assignment from a project or agent."""
 

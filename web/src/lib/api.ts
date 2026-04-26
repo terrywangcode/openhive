@@ -100,6 +100,8 @@ import type {
   TraceDetail,
   TraceListItem,
   UnassignExtensionRequest,
+  UpdateExtensionAssignmentVersionRequest,
+  UpdateExtensionAssignmentVersionResponse,
   packages__shared__api_types__DevTaskApprovalRequest as DevTaskApprovalRequest,
   packages__shared__api_types__DevTaskArtifactContent as DevTaskArtifactContent,
   packages__shared__api_types__DevTaskArtifactInfo as DevTaskArtifactInfo,
@@ -792,6 +794,132 @@ function unassignMockStarterExtension(
           }
         : scout
     )),
+  };
+}
+
+function updateMockExtensionAssignmentVersion(
+  mocks: E2eMocks,
+  request: UpdateExtensionAssignmentVersionRequest,
+): UpdateExtensionAssignmentVersionResponse {
+  if (request.project_id !== mocks.mockProjectDetail.project_id) {
+    throw new ApiError(404, `Project '${request.project_id}' not found.`);
+  }
+
+  const installedVersion = mocks.mockInstalledExtensions.find(
+    (item) => item.extension_id === request.extension_id,
+  )?.version ?? request.target_version.trim();
+
+  const target = resolveMockSkillTarget(mocks.mockProjectDetail, {
+    target_agent_id: request.assignment_type === "agent" ? request.agent_id ?? null : null,
+  });
+  if (!target) {
+    throw new ApiError(404, "Target agent not found.");
+  }
+  const extensionAssignments = target.role === "keeper"
+    ? getMockKeeperExtensionAssignments(mocks.mockProjectDetail)
+    : getMockScoutExtensionAssignments(mocks.mockProjectDetail, target.scoutIndex ?? 0);
+  const currentAssignment = extensionAssignments.find((item) => item.extension_id === request.extension_id);
+  if (!currentAssignment) {
+    throw new ApiError(404, `Extension '${request.extension_id}' is not assigned to the selected target.`);
+  }
+
+  const currentSkillAssignments = target.role === "keeper"
+    ? getMockKeeperAssignments(mocks.mockProjectDetail)
+    : getMockScoutAssignments(mocks.mockProjectDetail, target.scoutIndex ?? 0);
+  const affectedLocalCopies = currentSkillAssignments.filter((item) => (
+    (item.managed_by_extensions ?? []).includes(request.extension_id)
+  ));
+  if (
+    request.target_version.trim() !== currentAssignment.version
+    && request.conflict_action == null
+    && affectedLocalCopies.some((item) => item.local_state === "dirty")
+  ) {
+    return {
+      project_id: request.project_id,
+      extension_id: request.extension_id,
+      assignment_type: request.assignment_type,
+      agent_id: request.agent_id ?? null,
+      target_agent_id: target.agentId,
+      target_agent_role: target.role,
+      group_id: target.role === "scout" ? target.groupId : null,
+      previous_version: currentAssignment.version,
+      version: currentAssignment.version,
+      installed_version: installedVersion,
+      status: "conflict",
+      message: `Extension '${request.extension_id}' has dirty project-local copies on target ${target.agentId}. Review or confirm the version update before continuing.`,
+      affected_local_copies: affectedLocalCopies,
+      supported_conflict_actions: ["cancel", "overwrite"],
+    };
+  }
+
+  if (request.target_version.trim() === currentAssignment.version) {
+    return {
+      project_id: request.project_id,
+      extension_id: request.extension_id,
+      assignment_type: request.assignment_type,
+      agent_id: request.agent_id ?? null,
+      target_agent_id: target.agentId,
+      target_agent_role: target.role,
+      group_id: target.role === "scout" ? target.groupId : null,
+      previous_version: currentAssignment.version,
+      version: currentAssignment.version,
+      installed_version: installedVersion,
+      status: "already_at_version",
+      message: `Extension '${request.extension_id}' is already pinned to version '${currentAssignment.version}' for target ${target.agentId}.`,
+      affected_local_copies: affectedLocalCopies,
+      supported_conflict_actions: [],
+    };
+  }
+
+  const nextExtensionAssignment: ProjectExtensionAssignment = {
+    ...currentAssignment,
+    version: request.target_version.trim(),
+    assigned_by: mocks.mockUser.username,
+    assigned_at: "2025-06-01T08:30:00Z",
+  };
+  const nextExtensionAssignments = upsertMockExtensionAssignment(extensionAssignments, nextExtensionAssignment);
+  const nextSkillAssignments = currentSkillAssignments.map((item) => (
+    (item.managed_by_extensions ?? []).includes(request.extension_id)
+      ? { ...item, version: request.target_version.trim() }
+      : item
+  ));
+  replaceMockTargetAssignments(mocks, target, nextSkillAssignments);
+  if (target.role === "keeper") {
+    mocks.mockProjectDetail = {
+      ...mocks.mockProjectDetail,
+      keeper_extension_assignments: nextExtensionAssignments,
+    };
+  } else {
+    mocks.mockProjectDetail = {
+      ...mocks.mockProjectDetail,
+      scouts: mocks.mockProjectDetail.scouts.map((scout, index) => (
+        index === target.scoutIndex
+          ? {
+              ...scout,
+              extension_assignments: nextExtensionAssignments,
+            }
+          : scout
+      )),
+    };
+  }
+
+  return {
+    project_id: request.project_id,
+    extension_id: request.extension_id,
+    assignment_type: request.assignment_type,
+    agent_id: request.agent_id ?? null,
+    target_agent_id: target.agentId,
+    target_agent_role: target.role,
+    group_id: target.role === "scout" ? target.groupId : null,
+    previous_version: currentAssignment.version,
+    version: request.target_version.trim(),
+    installed_version: installedVersion,
+    status: "updated",
+    message: `Extension '${request.extension_id}' now uses version '${request.target_version.trim()}' for target ${target.agentId}.`,
+    affected_local_copies: nextSkillAssignments.filter((item) => (
+      (item.managed_by_extensions ?? []).includes(request.extension_id)
+    )),
+    supported_conflict_actions: [],
   };
 }
 
@@ -2071,6 +2199,18 @@ async function resolveE2eMock<T>(
     } as T;
   }
 
+  if (path === "/api/extensions/assign/version" && method === "POST") {
+    const body = options?.body && typeof options.body === "string"
+      ? JSON.parse(options.body) as UpdateExtensionAssignmentVersionRequest
+      : null;
+    if (!body) {
+      return reject(400, "Missing version update payload");
+    }
+    const response = updateMockExtensionAssignmentVersion(mocks, body);
+    notifyE2eMocksChanged();
+    return response as T;
+  }
+
   if (path === "/api/extensions/unassign" && method === "POST") {
     const body = options?.body && typeof options.body === "string"
       ? JSON.parse(options.body) as UnassignExtensionRequest
@@ -2595,6 +2735,11 @@ export const extensionsApi = {
 
   assign: (data: AssignExtensionRequest): Promise<ProjectExtensionAssignment> =>
     apiClient.POST("/api/extensions/assign", { body: data }),
+
+  updateAssignmentVersion: (
+    data: UpdateExtensionAssignmentVersionRequest,
+  ): Promise<UpdateExtensionAssignmentVersionResponse> =>
+    apiClient.POST("/api/extensions/assign/version", { body: data }),
 
   unassign: (data: UnassignExtensionRequest): Promise<ProjectExtensionAssignment> =>
     apiClient.POST("/api/extensions/unassign", { body: data }),
