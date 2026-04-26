@@ -1188,6 +1188,40 @@
         "title": "AssignExtensionRequest",
         "type": "object"
       },
+      "AuthorizedProjectExtensionItem": {
+        "description": "One PM-visible project extension with authorization, install, and assignment context.",
+        "properties": {
+          "assignments": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectExtensionAssignment"
+            },
+            "title": "Assignments",
+            "type": "array"
+          },
+          "authorization": {
+            "$ref": "#/components/schemas/ProjectExtensionAuthorizationRecord"
+          },
+          "catalog": {
+            "$ref": "#/components/schemas/ExtensionCatalogRecord"
+          },
+          "installed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InstalledExtensionRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "authorization",
+          "catalog"
+        ],
+        "title": "AuthorizedProjectExtensionItem",
+        "type": "object"
+      },
       "AuthorizedUser": {
         "description": "Platform authorized user.",
         "properties": {
@@ -3600,6 +3634,32 @@
         "title": "KeeperPairingCodeInfo",
         "type": "object"
       },
+      "ListAuthorizedProjectExtensionsResponse": {
+        "description": "Project-scoped list of extensions visible to the current operator.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AuthorizedProjectExtensionItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project_id",
+          "total"
+        ],
+        "title": "ListAuthorizedProjectExtensionsResponse",
+        "type": "object"
+      },
       "ListCapabilityBundlesResponse": {
         "description": "Capability bundle listing for future dashboard assignment flows.",
         "properties": {
@@ -3664,6 +3724,27 @@
           }
         },
         "title": "ListMarketplaceSourcesResponse",
+        "type": "object"
+      },
+      "ListProjectExtensionAuthorizationsResponse": {
+        "description": "Project-scoped extension authorization listing.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ProjectExtensionAuthorizationRecord"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total"
+        ],
+        "title": "ListProjectExtensionAuthorizationsResponse",
         "type": "object"
       },
       "LocalChatRoomDetail": {
@@ -4969,6 +5050,116 @@
           "version"
         ],
         "title": "ProjectExtensionAssignment",
+        "type": "object"
+      },
+      "ProjectExtensionAuthorizationRecord": {
+        "description": "Stored authorization row for one project extension and optional PM subject.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "extension_id": {
+            "title": "Extension Id",
+            "type": "string"
+          },
+          "operator_user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operator User Id"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "rights": {
+            "$ref": "#/components/schemas/ProjectExtensionAuthorizationRights"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "updated_by": {
+            "title": "Updated By",
+            "type": "string"
+          }
+        },
+        "required": [
+          "created_at",
+          "extension_id",
+          "project_id",
+          "rights",
+          "updated_at",
+          "updated_by"
+        ],
+        "title": "ProjectExtensionAuthorizationRecord",
+        "type": "object"
+      },
+      "ProjectExtensionAuthorizationRights": {
+        "description": "PM-facing rights for one authorized extension inside a project.",
+        "properties": {
+          "can_assign": {
+            "default": true,
+            "title": "Can Assign",
+            "type": "boolean"
+          },
+          "can_edit_local_copy": {
+            "default": true,
+            "title": "Can Edit Local Copy",
+            "type": "boolean"
+          },
+          "can_override_source": {
+            "default": false,
+            "title": "Can Override Source",
+            "type": "boolean"
+          },
+          "can_pin_version": {
+            "default": true,
+            "title": "Can Pin Version",
+            "type": "boolean"
+          },
+          "can_promote_shared": {
+            "default": false,
+            "title": "Can Promote Shared",
+            "type": "boolean"
+          },
+          "can_upgrade_version": {
+            "default": true,
+            "title": "Can Upgrade Version",
+            "type": "boolean"
+          }
+        },
+        "title": "ProjectExtensionAuthorizationRights",
+        "type": "object"
+      },
+      "ProjectExtensionAuthorizationUpdateRequest": {
+        "description": "Admin payload to create or replace one project-scoped extension authorization.",
+        "properties": {
+          "operator_user_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operator User Id"
+          },
+          "rights": {
+            "$ref": "#/components/schemas/ProjectExtensionAuthorizationRights"
+          }
+        },
+        "title": "ProjectExtensionAuthorizationUpdateRequest",
         "type": "object"
       },
       "ProjectInstalledSkillContentInfo": {
@@ -10443,6 +10634,216 @@
           }
         },
         "summary": "List Installed Extensions",
+        "tags": [
+          "extensions"
+        ]
+      }
+    },
+    "/api/extensions/projects/{project_id}/authorizations": {
+      "get": {
+        "operationId": "list_project_extension_authorizations_api_extensions_projects__project_id__authorizations_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListProjectExtensionAuthorizationsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Project Extension Authorizations",
+        "tags": [
+          "extensions"
+        ]
+      }
+    },
+    "/api/extensions/projects/{project_id}/authorizations/{extension_id}": {
+      "delete": {
+        "operationId": "delete_project_extension_authorization_api_extensions_projects__project_id__authorizations__extension_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "extension_id",
+            "required": true,
+            "schema": {
+              "title": "Extension Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "operator_user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Operator User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectExtensionAuthorizationRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Project Extension Authorization",
+        "tags": [
+          "extensions"
+        ]
+      },
+      "put": {
+        "operationId": "update_project_extension_authorization_api_extensions_projects__project_id__authorizations__extension_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "extension_id",
+            "required": true,
+            "schema": {
+              "title": "Extension Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectExtensionAuthorizationUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectExtensionAuthorizationRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Project Extension Authorization",
+        "tags": [
+          "extensions"
+        ]
+      }
+    },
+    "/api/extensions/projects/{project_id}/authorized": {
+      "get": {
+        "operationId": "list_project_authorized_extensions_api_extensions_projects__project_id__authorized_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListAuthorizedProjectExtensionsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Project Authorized Extensions",
         "tags": [
           "extensions"
         ]

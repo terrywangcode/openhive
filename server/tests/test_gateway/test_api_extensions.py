@@ -11,7 +11,7 @@ import yaml
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from hive.db.models import AgentChange, ExtensionAssignment
+from hive.db.models import AgentChange, ExtensionAssignment, ProjectExtensionAuthorization
 from hive.extensions.catalog import MarketplaceSourceRecord, MarketplaceSourceType
 from hive.extensions.hub import LocalExtensionMarketplaceService
 from hive.extensions.state import InstalledExtensionStateStore, MarketplaceSourceStateStore
@@ -323,6 +323,36 @@ def _build_agent(*, project_id: str = "proj-001", agent_id: str = "keeper:proj-0
     agent.id = agent_id
     agent.project_id = project_id
     return agent
+
+
+def _build_project_extension_authorization(
+    *,
+    project_id: str = "proj-001",
+    extension_id: str = "plugin.alpha",
+    operator_user_id: str = "",
+    updated_by: str = "ou_admin",
+    can_assign: bool = True,
+    can_edit_local_copy: bool = True,
+    can_pin_version: bool = True,
+    can_upgrade_version: bool = True,
+    can_override_source: bool = False,
+    can_promote_shared: bool = False,
+) -> ProjectExtensionAuthorization:
+    return ProjectExtensionAuthorization(
+        id=1,
+        project_id=project_id,
+        extension_id=extension_id,
+        operator_user_id=operator_user_id,
+        can_assign=can_assign,
+        can_edit_local_copy=can_edit_local_copy,
+        can_pin_version=can_pin_version,
+        can_upgrade_version=can_upgrade_version,
+        can_override_source=can_override_source,
+        can_promote_shared=can_promote_shared,
+        created_at=datetime(2026, 4, 26, 9, 0, 0),
+        updated_at=datetime(2026, 4, 26, 9, 5, 0),
+        updated_by=updated_by,
+    )
 
 
 class _FakeSyncClient:
@@ -703,6 +733,137 @@ def test_remove_extension_marks_record_removed_and_disables_assignments(tmp_path
     audit_row = session.add.call_args.args[0]
     assert audit_row.change_type == "extension_remove"
     assert "plugin.alpha" in audit_row.description
+
+
+def test_update_project_extension_authorization_sets_default_pm_local_copy_rights(tmp_path: Path) -> None:
+    app, _service, session = _build_app(tmp_path)
+    session.get.side_effect = lambda model, row_id: _build_project() if row_id == "proj-001" else None
+    session.execute.return_value = _scalar_result(None)
+    session.flush = AsyncMock()
+
+    client = TestClient(app)
+    response = client.put(
+        "/api/extensions/projects/proj-001/authorizations/plugin.alpha",
+        json={"rights": {"can_assign": True}},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["project_id"] == "proj-001"
+    assert payload["extension_id"] == "plugin.alpha"
+    assert payload["operator_user_id"] is None
+    assert payload["rights"] == {
+        "can_assign": True,
+        "can_edit_local_copy": True,
+        "can_pin_version": True,
+        "can_upgrade_version": True,
+        "can_override_source": False,
+        "can_promote_shared": False,
+    }
+    auth_rows = [call.args[0] for call in session.add.call_args_list if isinstance(call.args[0], ProjectExtensionAuthorization)]
+    assert len(auth_rows) == 1
+    assert auth_rows[0].can_edit_local_copy is True
+    audit_rows = [call.args[0] for call in session.add.call_args_list if isinstance(call.args[0], AgentChange)]
+    assert any(row.change_type == "extension_authorization_update" for row in audit_rows)
+    session.commit.assert_awaited_once()
+
+
+def test_update_project_extension_authorization_requires_admin(tmp_path: Path) -> None:
+    app, _service, session = _build_app(tmp_path, user_role="pm", user_id="ou_pm1")
+    session.get.side_effect = lambda model, row_id: _build_project(pm_user_id="ou_pm1") if row_id == "proj-001" else None
+
+    client = TestClient(app)
+    response = client.put(
+        "/api/extensions/projects/proj-001/authorizations/plugin.alpha",
+        json={"rights": {"can_assign": True}},
+    )
+
+    assert response.status_code == 403
+    assert "Only admins" in response.json()["detail"]
+
+
+def test_list_project_extension_authorizations_requires_admin(tmp_path: Path) -> None:
+    app, _service, session = _build_app(tmp_path, user_role="pm", user_id="ou_pm1")
+    session.get.side_effect = lambda model, row_id: _build_project(pm_user_id="ou_pm1") if row_id == "proj-001" else None
+
+    client = TestClient(app)
+    response = client.get("/api/extensions/projects/proj-001/authorizations")
+
+    assert response.status_code == 403
+
+
+def test_list_project_authorized_extensions_filters_to_current_pm(tmp_path: Path) -> None:
+    app, service, session = _build_app(tmp_path, user_role="pm", user_id="ou_pm1")
+    service.install_extension(
+        source_id="builtin",
+        extension_id="plugin.alpha",
+        version="1.0.0",
+        installed_by="ou_admin",
+    )
+    service.set_enabled(extension_id="plugin.alpha", enabled=True)
+    service.install_extension(
+        source_id="private",
+        extension_id="plugin.review",
+        version="1.0.0",
+        installed_by="ou_admin",
+    )
+    service.set_enabled(extension_id="plugin.review", enabled=False)
+    session.get.side_effect = lambda model, row_id: _build_project(pm_user_id="ou_pm1") if row_id == "proj-001" else None
+
+    visible_auth = _build_project_extension_authorization(
+        extension_id="plugin.alpha",
+        can_assign=True,
+    )
+    hidden_auth = _build_project_extension_authorization(
+        extension_id="plugin.review",
+        operator_user_id="ou_other_pm",
+    )
+    assignment = ExtensionAssignment(
+        project_id="proj-001",
+        extension_id="plugin.alpha",
+        version="1.0.0",
+        assignment_type="project",
+        agent_id="",
+        enabled=True,
+        assigned_at=datetime(2026, 4, 26, 10, 0, 0),
+        assigned_by="ou_admin",
+    )
+    session.execute.side_effect = [
+        _scalar_result_many([visible_auth, hidden_auth]),
+        _scalar_result_many([assignment]),
+    ]
+
+    client = TestClient(app)
+    response = client.get("/api/extensions/projects/proj-001/authorized")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["project_id"] == "proj-001"
+    assert payload["total"] == 1
+    assert payload["items"][0]["catalog"]["extension_id"] == "plugin.alpha"
+    assert payload["items"][0]["installed"]["enabled"] is True
+    assert payload["items"][0]["authorization"]["rights"]["can_edit_local_copy"] is True
+    assert payload["items"][0]["assignments"][0]["extension_id"] == "plugin.alpha"
+
+
+def test_delete_project_extension_authorization_returns_removed_record(tmp_path: Path) -> None:
+    app, _service, session = _build_app(tmp_path)
+    session.get.side_effect = lambda model, row_id: _build_project() if row_id == "proj-001" else None
+    authorization = _build_project_extension_authorization(extension_id="plugin.alpha")
+    session.execute.return_value = _scalar_result(authorization)
+    session.delete = AsyncMock()
+    session.flush = AsyncMock()
+
+    client = TestClient(app)
+    response = client.delete("/api/extensions/projects/proj-001/authorizations/plugin.alpha")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["extension_id"] == "plugin.alpha"
+    assert payload["rights"]["can_upgrade_version"] is True
+    session.delete.assert_awaited_once_with(authorization)
+    audit_rows = [call.args[0] for call in session.add.call_args_list if isinstance(call.args[0], AgentChange)]
+    assert any(row.change_type == "extension_authorization_revoke" for row in audit_rows)
 
 
 def test_assign_extension_to_project(tmp_path: Path) -> None:

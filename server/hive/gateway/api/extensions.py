@@ -10,14 +10,20 @@ from typing import TYPE_CHECKING, Literal, Protocol, cast
 from fastapi import APIRouter, Depends, HTTPException, Query
 from packages.shared.api_types import (
     AssignExtensionRequest,
+    AuthorizedProjectExtensionItem,
     ExtensionCatalogRecord,
     InstalledExtensionRecord,
     InstallExtensionRequest,
     InstallExtensionResponse,
+    ListAuthorizedProjectExtensionsResponse,
     ListExtensionCatalogResponse,
     ListInstalledExtensionsResponse,
     ListMarketplaceSourcesResponse,
+    ListProjectExtensionAuthorizationsResponse,
     MarketplaceSourceRecord,
+    ProjectExtensionAuthorizationRecord,
+    ProjectExtensionAuthorizationRights,
+    ProjectExtensionAuthorizationUpdateRequest,
     ProjectExtensionAssignment,
     SetExtensionEnabledRequest,
     SetExtensionEnabledResponse,
@@ -26,7 +32,7 @@ from packages.shared.api_types import (
 )
 from sqlalchemy import select
 
-from hive.db.models import Agent, AgentChange, ExtensionAssignment, Project
+from hive.db.models import Agent, AgentChange, ExtensionAssignment, Project, ProjectExtensionAuthorization
 from hive.extensions.activation import sync_extension_managed_skills_for_project
 from hive.extensions.catalog import MarketplaceSourceType as CatalogMarketplaceSourceType
 from hive.extensions.hub import (
@@ -40,7 +46,12 @@ from hive.extensions.hub import (
     MarketplaceSourceSyncError,
 )
 from hive.extensions.models import TrustTier
-from hive.extensions.policy import extension_assignment_decision
+from hive.extensions.policy import (
+    ProjectExtensionAuthorizationRights as PolicyProjectExtensionAuthorizationRights,
+    extension_assignment_decision,
+    normalize_project_extension_authorization_rights,
+    project_extension_authorization_is_visible,
+)
 from hive.policy import PolicyDecision, PolicyEffect
 
 if TYPE_CHECKING:
@@ -70,12 +81,34 @@ class _ExtensionAssignmentRow(Protocol):
     assigned_by: str
 
 
+class _ProjectExtensionAuthorizationRow(Protocol):
+    id: int
+    project_id: str
+    extension_id: str
+    operator_user_id: str
+    can_assign: bool
+    can_edit_local_copy: bool
+    can_pin_version: bool
+    can_upgrade_version: bool
+    can_override_source: bool
+    can_promote_shared: bool
+    created_at: datetime
+    updated_at: datetime
+    updated_by: str
+
+
 class _AgentRow(Protocol):
     project_id: str
 
 
 def _as_extension_assignment_row(row: ExtensionAssignment) -> _ExtensionAssignmentRow:
     return cast(_ExtensionAssignmentRow, row)
+
+
+def _as_project_extension_authorization_row(
+    row: ProjectExtensionAuthorization,
+) -> _ProjectExtensionAuthorizationRow:
+    return cast(_ProjectExtensionAuthorizationRow, row)
 
 
 def _serialize_marketplace_source_type(value: object) -> _MarketplaceSourceType:
@@ -114,6 +147,178 @@ async def get_db_session() -> AsyncSession:
 def get_workspace() -> Path:
     """Get the runtime workspace root."""
     raise NotImplementedError("Must be overridden by main.py")
+
+
+@router.get(
+    "/projects/{project_id}/authorizations",
+    response_model=ListProjectExtensionAuthorizationsResponse,
+)
+async def list_project_extension_authorizations(
+    project_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> ListProjectExtensionAuthorizationsResponse:
+    await _get_project_for_user(project_id, current_user, session)
+    _require_admin_user(current_user)
+    rows = await _list_project_extension_authorization_rows(
+        session=session,
+        project_id=project_id,
+    )
+    items = [_serialize_project_extension_authorization(row) for row in rows]
+    return ListProjectExtensionAuthorizationsResponse(items=items, total=len(items))
+
+
+@router.put(
+    "/projects/{project_id}/authorizations/{extension_id}",
+    response_model=ProjectExtensionAuthorizationRecord,
+)
+async def update_project_extension_authorization(
+    project_id: str,
+    extension_id: str,
+    request: ProjectExtensionAuthorizationUpdateRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    service: LocalExtensionMarketplaceService = Depends(get_extension_marketplace_service),
+) -> ProjectExtensionAuthorizationRecord:
+    project = await _get_project_for_user(project_id, current_user, session)
+    _require_admin_user(current_user)
+    catalog_entry = _find_catalog_extension_entry(service=service, extension_id=extension_id)
+    if catalog_entry is None:
+        raise HTTPException(status_code=404, detail=f"Extension {extension_id!r} was not found in the local catalog.")
+
+    authorization = await _upsert_project_extension_authorization(
+        session=session,
+        project_id=project_id,
+        extension_id=extension_id,
+        operator_user_id=request.operator_user_id,
+        rights=_to_policy_authorization_rights(request.rights),
+        updated_by=current_user["user_id"],
+    )
+    serialized = _serialize_project_extension_authorization(authorization)
+    await _write_extension_audit_event(
+        session=session,
+        current_user=current_user,
+        change_type="extension_authorization_update",
+        description=(
+            f"Updated extension authorization for {extension_id!r} in project {project.id!r}."
+        ),
+        payload={
+            "event_type": "extension_authorization_update",
+            "project_id": project.id,
+            "extension_id": extension_id,
+            "operator_user_id": serialized.operator_user_id,
+            "rights": serialized.rights.model_dump(mode="json"),
+            "catalog_version": catalog_entry.version,
+        },
+    )
+    return serialized
+
+
+@router.delete(
+    "/projects/{project_id}/authorizations/{extension_id}",
+    response_model=ProjectExtensionAuthorizationRecord,
+)
+async def delete_project_extension_authorization(
+    project_id: str,
+    extension_id: str,
+    operator_user_id: str | None = Query(default=None),
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> ProjectExtensionAuthorizationRecord:
+    project = await _get_project_for_user(project_id, current_user, session)
+    _require_admin_user(current_user)
+    authorization = await _get_project_extension_authorization(
+        session=session,
+        project_id=project_id,
+        extension_id=extension_id,
+        operator_user_id=operator_user_id,
+    )
+    if authorization is None:
+        raise HTTPException(status_code=404, detail="Project extension authorization not found")
+
+    serialized = _serialize_project_extension_authorization(authorization)
+    await session.delete(authorization)
+    await session.flush()
+    await _write_extension_audit_event(
+        session=session,
+        current_user=current_user,
+        change_type="extension_authorization_revoke",
+        description=(
+            f"Revoked extension authorization for {extension_id!r} in project {project.id!r}."
+        ),
+        payload={
+            "event_type": "extension_authorization_revoke",
+            "project_id": project.id,
+            "extension_id": extension_id,
+            "operator_user_id": serialized.operator_user_id,
+            "rights": serialized.rights.model_dump(mode="json"),
+        },
+    )
+    return serialized
+
+
+@router.get(
+    "/projects/{project_id}/authorized",
+    response_model=ListAuthorizedProjectExtensionsResponse,
+)
+async def list_project_authorized_extensions(
+    project_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    service: LocalExtensionMarketplaceService = Depends(get_extension_marketplace_service),
+) -> ListAuthorizedProjectExtensionsResponse:
+    await _get_project_for_user(project_id, current_user, session)
+    rows = await _list_project_extension_authorization_rows(
+        session=session,
+        project_id=project_id,
+    )
+    visible_rows = _filter_visible_authorization_rows(
+        rows=rows,
+        current_user=current_user,
+    )
+    assignments = await _list_project_extension_assignments(
+        session=session,
+        project_id=project_id,
+    )
+    assignments_by_extension: dict[str, list[ProjectExtensionAssignment]] = {}
+    for assignment in assignments:
+        assignments_by_extension.setdefault(assignment.extension_id, []).append(
+            _serialize_assignment(assignment)
+        )
+
+    catalog_lookup = {
+        item.extension_id: item
+        for item in service.list_catalog_entries()
+    }
+    installed_lookup = {
+        item.extension_id: item
+        for item in service.list_installed_extensions()
+    }
+    items: list[AuthorizedProjectExtensionItem] = []
+    for row in visible_rows:
+        catalog = catalog_lookup.get(row.extension_id)
+        if catalog is None:
+            continue
+        items.append(
+            AuthorizedProjectExtensionItem(
+                catalog=ExtensionCatalogRecord.model_validate(catalog.model_dump(mode="json")),
+                installed=(
+                    InstalledExtensionRecord.model_validate(
+                        installed_lookup[row.extension_id].model_dump(mode="json")
+                    )
+                    if row.extension_id in installed_lookup
+                    else None
+                ),
+                authorization=_serialize_project_extension_authorization(row),
+                assignments=assignments_by_extension.get(row.extension_id, []),
+            )
+        )
+
+    return ListAuthorizedProjectExtensionsResponse(
+        project_id=project_id,
+        items=items,
+        total=len(items),
+    )
 
 
 @router.get("/catalog", response_model=ListExtensionCatalogResponse)
@@ -606,6 +811,19 @@ async def _get_agent_for_project(
     return agent
 
 
+def _require_admin_user(current_user: dict) -> None:
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Only admins may manage project extension authorizations")
+
+
+def _find_catalog_extension_entry(
+    *,
+    service: LocalExtensionMarketplaceService,
+    extension_id: str,
+):
+    return next((item for item in service.list_catalog_entries() if item.extension_id == extension_id), None)
+
+
 async def _get_extension_assignment(
     *,
     session: AsyncSession,
@@ -626,6 +844,106 @@ async def _get_extension_assignment(
     return result.scalars().first()
 
 
+async def _list_project_extension_assignments(
+    *,
+    session: AsyncSession,
+    project_id: str,
+) -> tuple[ExtensionAssignment, ...]:
+    result = await session.execute(
+        select(ExtensionAssignment).where(
+            ExtensionAssignment.project_id == project_id,
+            ExtensionAssignment.enabled.is_(True),
+        ).order_by(
+            ExtensionAssignment.assignment_type.asc(),
+            ExtensionAssignment.assigned_at.asc(),
+            ExtensionAssignment.extension_id.asc(),
+        )
+    )
+    return tuple(result.scalars().all())
+
+
+async def _get_project_extension_authorization(
+    *,
+    session: AsyncSession,
+    project_id: str,
+    extension_id: str,
+    operator_user_id: str | None,
+) -> ProjectExtensionAuthorization | None:
+    normalized_operator_user_id = operator_user_id or ""
+    result = await session.execute(
+        select(ProjectExtensionAuthorization).where(
+            ProjectExtensionAuthorization.project_id == project_id,
+            ProjectExtensionAuthorization.extension_id == extension_id,
+            ProjectExtensionAuthorization.operator_user_id == normalized_operator_user_id,
+        )
+    )
+    return result.scalars().first()
+
+
+async def _list_project_extension_authorization_rows(
+    *,
+    session: AsyncSession,
+    project_id: str,
+) -> tuple[ProjectExtensionAuthorization, ...]:
+    result = await session.execute(
+        select(ProjectExtensionAuthorization).where(
+            ProjectExtensionAuthorization.project_id == project_id,
+        ).order_by(
+            ProjectExtensionAuthorization.extension_id.asc(),
+            ProjectExtensionAuthorization.operator_user_id.asc(),
+            ProjectExtensionAuthorization.updated_at.asc(),
+        )
+    )
+    return tuple(result.scalars().all())
+
+
+async def _upsert_project_extension_authorization(
+    *,
+    session: AsyncSession,
+    project_id: str,
+    extension_id: str,
+    operator_user_id: str | None,
+    rights: PolicyProjectExtensionAuthorizationRights,
+    updated_by: str,
+) -> ProjectExtensionAuthorization:
+    authorization = await _get_project_extension_authorization(
+        session=session,
+        project_id=project_id,
+        extension_id=extension_id,
+        operator_user_id=operator_user_id,
+    )
+    normalized_operator_user_id = operator_user_id or ""
+    updated_at = datetime.now(UTC).replace(tzinfo=None, microsecond=0)
+    if authorization is None:
+        authorization = ProjectExtensionAuthorization(
+            project_id=project_id,
+            extension_id=extension_id,
+            operator_user_id=normalized_operator_user_id,
+            can_assign=rights.can_assign,
+            can_edit_local_copy=rights.can_edit_local_copy,
+            can_pin_version=rights.can_pin_version,
+            can_upgrade_version=rights.can_upgrade_version,
+            can_override_source=rights.can_override_source,
+            can_promote_shared=rights.can_promote_shared,
+            created_at=updated_at,
+            updated_at=updated_at,
+            updated_by=updated_by,
+        )
+        session.add(authorization)
+    else:
+        row = _as_project_extension_authorization_row(authorization)
+        row.can_assign = rights.can_assign
+        row.can_edit_local_copy = rights.can_edit_local_copy
+        row.can_pin_version = rights.can_pin_version
+        row.can_upgrade_version = rights.can_upgrade_version
+        row.can_override_source = rights.can_override_source
+        row.can_promote_shared = rights.can_promote_shared
+        row.updated_by = updated_by
+        row.updated_at = updated_at
+    await session.flush()
+    return authorization
+
+
 def _serialize_assignment(assignment: ExtensionAssignment) -> ProjectExtensionAssignment:
     assignment_row = _as_extension_assignment_row(assignment)
     return ProjectExtensionAssignment(
@@ -638,6 +956,64 @@ def _serialize_assignment(assignment: ExtensionAssignment) -> ProjectExtensionAs
         assigned_at=assignment_row.assigned_at,
         assigned_by=assignment_row.assigned_by,
     )
+
+
+def _serialize_project_extension_authorization(
+    authorization: ProjectExtensionAuthorization,
+) -> ProjectExtensionAuthorizationRecord:
+    row = _as_project_extension_authorization_row(authorization)
+    return ProjectExtensionAuthorizationRecord(
+        project_id=row.project_id,
+        extension_id=row.extension_id,
+        operator_user_id=row.operator_user_id or None,
+        rights=ProjectExtensionAuthorizationRights(
+            can_assign=row.can_assign,
+            can_edit_local_copy=row.can_edit_local_copy,
+            can_pin_version=row.can_pin_version,
+            can_upgrade_version=row.can_upgrade_version,
+            can_override_source=row.can_override_source,
+            can_promote_shared=row.can_promote_shared,
+        ),
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+        updated_by=row.updated_by,
+    )
+
+
+def _to_policy_authorization_rights(
+    rights: ProjectExtensionAuthorizationRights,
+) -> PolicyProjectExtensionAuthorizationRights:
+    return normalize_project_extension_authorization_rights(
+        rights.model_dump(mode="json"),
+    )
+
+
+def _filter_visible_authorization_rows(
+    *,
+    rows: tuple[ProjectExtensionAuthorization, ...],
+    current_user: dict,
+) -> tuple[ProjectExtensionAuthorization, ...]:
+    user_id = str(current_user.get("user_id") or "")
+    role = current_user.get("role")
+    visible: list[ProjectExtensionAuthorization] = []
+    for row in rows:
+        auth_row = _as_project_extension_authorization_row(row)
+        if role != "admin" and auth_row.operator_user_id not in {"", user_id}:
+            continue
+        rights = normalize_project_extension_authorization_rights(
+            {
+                "can_assign": auth_row.can_assign,
+                "can_edit_local_copy": auth_row.can_edit_local_copy,
+                "can_pin_version": auth_row.can_pin_version,
+                "can_upgrade_version": auth_row.can_upgrade_version,
+                "can_override_source": auth_row.can_override_source,
+                "can_promote_shared": auth_row.can_promote_shared,
+            }
+        )
+        if role != "admin" and not project_extension_authorization_is_visible(rights):
+            continue
+        visible.append(row)
+    return tuple(visible)
 
 
 async def _disable_extension_assignments(

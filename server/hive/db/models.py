@@ -431,6 +431,43 @@ class ExtensionAssignment(Base):
     )
 
 
+class ProjectExtensionAuthorization(Base):
+    __tablename__ = "project_extension_authorizations"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
+    extension_id = Column(String(120), nullable=False)
+    operator_user_id = Column(String(128), nullable=False, default="")
+    can_assign = Column(Boolean, nullable=False, default=True)
+    can_edit_local_copy = Column(Boolean, nullable=False, default=True)
+    can_pin_version = Column(Boolean, nullable=False, default=True)
+    can_upgrade_version = Column(Boolean, nullable=False, default=True)
+    can_override_source = Column(Boolean, nullable=False, default=False)
+    can_promote_shared = Column(Boolean, nullable=False, default=False)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+    updated_by = Column(String(128), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "project_id",
+            "extension_id",
+            "operator_user_id",
+            name="uq_project_extension_authorizations_scope",
+        ),
+        Index(
+            "idx_project_extension_authorizations_project_updated",
+            "project_id",
+            "updated_at",
+        ),
+        Index(
+            "idx_project_extension_authorizations_operator_updated",
+            "operator_user_id",
+            "updated_at",
+        ),
+    )
+
+
 class CapabilityBundleAssignment(Base):
     __tablename__ = "capability_bundle_assignments"
 

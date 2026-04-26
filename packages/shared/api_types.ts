@@ -206,6 +206,13 @@ export interface AssignExtensionRequest {
   version: string;
 }
 
+export interface AuthorizedProjectExtensionItem {
+  assignments?: ProjectExtensionAssignment[];
+  authorization: ProjectExtensionAuthorizationRecord;
+  catalog: ExtensionCatalogRecord;
+  installed?: InstalledExtensionRecord | null;
+}
+
 export interface AuthorizedUser {
   activation_expires_at?: string | null;
   created_at: string;
@@ -605,6 +612,12 @@ export interface KeeperPairingCodeInfo {
   status: "active" | "expired" | "used";
 }
 
+export interface ListAuthorizedProjectExtensionsResponse {
+  items?: AuthorizedProjectExtensionItem[];
+  project_id: string;
+  total: number;
+}
+
 export interface ListCapabilityBundlesResponse {
   items?: CapabilityBundleRecord[];
   total?: number;
@@ -621,6 +634,11 @@ export interface ListInstalledExtensionsResponse {
 
 export interface ListMarketplaceSourcesResponse {
   items?: MarketplaceSourceRecord[];
+}
+
+export interface ListProjectExtensionAuthorizationsResponse {
+  items?: ProjectExtensionAuthorizationRecord[];
+  total: number;
 }
 
 export interface LocalChatRoomDetail {
@@ -850,6 +868,30 @@ export interface ProjectExtensionAssignment {
   extension_id: string;
   project_id: string;
   version: string;
+}
+
+export interface ProjectExtensionAuthorizationRecord {
+  created_at: string;
+  extension_id: string;
+  operator_user_id?: string | null;
+  project_id: string;
+  rights: ProjectExtensionAuthorizationRights;
+  updated_at: string;
+  updated_by: string;
+}
+
+export interface ProjectExtensionAuthorizationRights {
+  can_assign?: boolean;
+  can_edit_local_copy?: boolean;
+  can_override_source?: boolean;
+  can_pin_version?: boolean;
+  can_promote_shared?: boolean;
+  can_upgrade_version?: boolean;
+}
+
+export interface ProjectExtensionAuthorizationUpdateRequest {
+  operator_user_id?: string | null;
+  rights?: ProjectExtensionAuthorizationRights;
 }
 
 export interface ProjectInstalledSkillContentInfo {
@@ -1534,6 +1576,7 @@ export interface components {
     ArchiveOrphanedProjectsResponse: ArchiveOrphanedProjectsResponse;
     AssignCapabilityBundleRequest: AssignCapabilityBundleRequest;
     AssignExtensionRequest: AssignExtensionRequest;
+    AuthorizedProjectExtensionItem: AuthorizedProjectExtensionItem;
     AuthorizedUser: AuthorizedUser;
     BindExistingAccountRequest: BindExistingAccountRequest;
     BindExistingAccountResponse: BindExistingAccountResponse;
@@ -1586,10 +1629,12 @@ export interface components {
     JsonMap: JsonMap;
     JsonValue: JsonValue;
     KeeperPairingCodeInfo: KeeperPairingCodeInfo;
+    ListAuthorizedProjectExtensionsResponse: ListAuthorizedProjectExtensionsResponse;
     ListCapabilityBundlesResponse: ListCapabilityBundlesResponse;
     ListExtensionCatalogResponse: ListExtensionCatalogResponse;
     ListInstalledExtensionsResponse: ListInstalledExtensionsResponse;
     ListMarketplaceSourcesResponse: ListMarketplaceSourcesResponse;
+    ListProjectExtensionAuthorizationsResponse: ListProjectExtensionAuthorizationsResponse;
     LocalChatRoomDetail: LocalChatRoomDetail;
     LocalChatRoomSummary: LocalChatRoomSummary;
     LoginRequest: LoginRequest;
@@ -1617,6 +1662,9 @@ export interface components {
     ProjectCapabilityBundleAssignment: ProjectCapabilityBundleAssignment;
     ProjectDetail: ProjectDetail;
     ProjectExtensionAssignment: ProjectExtensionAssignment;
+    ProjectExtensionAuthorizationRecord: ProjectExtensionAuthorizationRecord;
+    ProjectExtensionAuthorizationRights: ProjectExtensionAuthorizationRights;
+    ProjectExtensionAuthorizationUpdateRequest: ProjectExtensionAuthorizationUpdateRequest;
     ProjectInstalledSkillContentInfo: ProjectInstalledSkillContentInfo;
     ProjectInstalledSkillContentUpdateRequest: ProjectInstalledSkillContentUpdateRequest;
     ProjectSkillActorGrantInfo: ProjectSkillActorGrantInfo;
@@ -1784,6 +1832,16 @@ export interface paths {
   };
   "/api/extensions/installed": {
     get: { responses: { 200: { content: { "application/json": ListInstalledExtensionsResponse } } } };
+  };
+  "/api/extensions/projects/{project_id}/authorizations": {
+    get: { parameters: { path: { project_id: string } }; responses: { 200: { content: { "application/json": ListProjectExtensionAuthorizationsResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/extensions/projects/{project_id}/authorizations/{extension_id}": {
+    delete: { parameters: { path: { project_id: string; extension_id: string }; query?: { operator_user_id?: string | null } }; responses: { 200: { content: { "application/json": ProjectExtensionAuthorizationRecord } }; 422: { content: { "application/json": HTTPValidationError } } } };
+    put: { parameters: { path: { project_id: string; extension_id: string } }; requestBody: { content: { "application/json": ProjectExtensionAuthorizationUpdateRequest } }; responses: { 200: { content: { "application/json": ProjectExtensionAuthorizationRecord } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/extensions/projects/{project_id}/authorized": {
+    get: { parameters: { path: { project_id: string } }; responses: { 200: { content: { "application/json": ListAuthorizedProjectExtensionsResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/extensions/sources": {
     get: { responses: { 200: { content: { "application/json": ListMarketplaceSourcesResponse } } } };
