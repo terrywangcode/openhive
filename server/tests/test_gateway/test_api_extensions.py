@@ -227,6 +227,15 @@ def _build_service(tmp_path: Path) -> LocalExtensionMarketplaceService:
     )
     _write_manifest(
         builtin_root,
+        "plugin-live-search",
+        _plugin_payload(
+            extension_id="plugin.live.search",
+            display_name="Governed Live Search",
+        ),
+        with_readme=True,
+    )
+    _write_manifest(
+        builtin_root,
         "skill-pack-document-reader",
         _skill_pack_payload(
             extension_id="skill_pack.document.reader",
@@ -445,11 +454,12 @@ def test_list_extension_catalog_filters_by_channel_provider(tmp_path: Path) -> N
 
     assert response.status_code == 200
     data = response.json()
-    assert data["total"] == 8
+    assert data["total"] == 9
     assert {
         "plugin.alpha",
         "plugin.beta",
         "plugin.governed.browser",
+        "plugin.live.search",
         "plugin.remote",
         "plugin.review",
     }.issubset({item["extension_id"] for item in data["items"]})
@@ -469,6 +479,7 @@ def test_list_extension_catalog_filters_by_channel_provider(tmp_path: Path) -> N
         "plugin.alpha",
         "plugin.beta",
         "plugin.governed.browser",
+        "plugin.live.search",
         "plugin.remote",
         "plugin.review",
     }.issubset({item["extension_id"] for item in data["items"]})

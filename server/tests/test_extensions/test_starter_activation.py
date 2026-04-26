@@ -87,6 +87,7 @@ async def test_starter_builtin_catalog_includes_document_and_presentation_entrie
     catalog_ids = {item.extension_id for item in service.list_catalog_entries()}
 
     assert "plugin.governed.browser" in catalog_ids
+    assert "plugin.live.search" in catalog_ids
     assert "skill_pack.document.reader" in catalog_ids
     assert "bundle.document.assistant" in catalog_ids
     assert "blueprint.document.assistant" in catalog_ids

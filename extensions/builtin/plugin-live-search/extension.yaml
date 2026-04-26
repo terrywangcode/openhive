@@ -1,0 +1,25 @@
+extension:
+  extension_id: plugin.live.search
+  extension_type: plugin
+  version: 0.9.0
+  publisher: openhive
+  display_name: Governed Live Search
+  description: >-
+    Optional built-in capability pack that exposes the first-class governed
+    search_live tool for source-backed live web retrieval. Current proof
+    includes deterministic fixture coverage plus provider-backed Tavily proof;
+    packaging alone does not broaden provider or scope claims.
+  runtime: builtin
+  abi_version: 1
+  trust_tier: first_party
+  capabilities_provided:
+    - web.search.live
+  capabilities_required: []
+  recipe_ids: []
+  supported_channel_providers:
+    - web_local
+    - feishu
+  default_enabled: false
+  required_secret_classes: []
+  network_mode_hint: restricted
+  dependencies: []

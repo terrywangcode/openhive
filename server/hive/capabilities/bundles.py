@@ -101,6 +101,15 @@ BUILTIN_CAPABILITY_BUNDLES: tuple[CapabilityBundleSpec, ...] = (
         suggested_extension_ids=("plugin.governed.browser",),
     ),
     CapabilityBundleSpec(
+        bundle_id="bundle.live.search",
+        display_name="Live Search",
+        description=(
+            "Run governed source-backed live web searches through the first-class search tool surface."
+        ),
+        capability_ids=("web.search.live",),
+        suggested_extension_ids=("plugin.live.search",),
+    ),
+    CapabilityBundleSpec(
         bundle_id="bundle.document_reader",
         display_name="Document Reader",
         description="Read and summarize local PDF, DOCX, and XLSX files through governed starter skills.",

@@ -242,6 +242,7 @@ def test_repo_builtin_catalog_includes_shipped_first_party_bundle_families() -> 
 
     ids = {item.extension_id for item in result.items}
     assert "plugin.governed.browser" in ids
+    assert "plugin.live.search" in ids
     assert "skill_pack.excel.analysis" in ids
     assert "bundle.excel.analysis" in ids
     assert "blueprint.excel.analysis" in ids
@@ -249,7 +250,12 @@ def test_repo_builtin_catalog_includes_shipped_first_party_bundle_families() -> 
     assert "bundle.prompt.eval" in ids
     assert "blueprint.prompt.eval" in ids
 
-    for extension_id in ("plugin.governed.browser", "bundle.excel.analysis", "bundle.prompt.eval"):
+    for extension_id in (
+        "plugin.governed.browser",
+        "plugin.live.search",
+        "bundle.excel.analysis",
+        "bundle.prompt.eval",
+    ):
         bundle = next(item for item in result.items if item.extension_id == extension_id)
         assert bundle.source_id == "builtin"
         assert bundle.docs_url is not None

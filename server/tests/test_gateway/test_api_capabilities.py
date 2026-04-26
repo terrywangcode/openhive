@@ -113,6 +113,7 @@ def test_list_capability_bundles_returns_builtin_specs() -> None:
     assert response.status_code == 200
     payload = response.json()
     assert payload["total"] >= 4
+    assert any(item["bundle_id"] == "bundle.live.search" for item in payload["items"])
     assert any(item["bundle_id"] == "bundle.excel_analysis" for item in payload["items"])
     assert any(item["bundle_id"] == "bundle.prompt.eval" for item in payload["items"])
 

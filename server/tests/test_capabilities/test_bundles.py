@@ -38,6 +38,7 @@ def test_builtin_bundle_registry_contains_expected_named_bundles() -> None:
     ids = BUILTIN_CAPABILITY_BUNDLE_REGISTRY.ids()
 
     assert "bundle.web.browser" in ids
+    assert "bundle.live.search" in ids
     assert "bundle.excel_analysis" in ids
     assert "bundle.presentation_authoring" in ids
     assert "bundle.prompt.eval" in ids
@@ -46,6 +47,10 @@ def test_builtin_bundle_registry_contains_expected_named_bundles() -> None:
     governed_browser = BUILTIN_CAPABILITY_BUNDLE_REGISTRY.resolve("bundle.web.browser")
     assert "web.browser.page.read" in governed_browser.capability_ids
     assert "plugin.governed.browser" in governed_browser.suggested_extension_ids
+
+    live_search = BUILTIN_CAPABILITY_BUNDLE_REGISTRY.resolve("bundle.live.search")
+    assert live_search.capability_ids == ("web.search.live",)
+    assert "plugin.live.search" in live_search.suggested_extension_ids
 
     excel_analysis = BUILTIN_CAPABILITY_BUNDLE_REGISTRY.resolve("bundle.excel_analysis")
     assert "workspace.task.manage" in excel_analysis.capability_ids
