@@ -218,6 +218,15 @@ def _build_service(tmp_path: Path) -> LocalExtensionMarketplaceService:
     )
     _write_manifest(
         builtin_root,
+        "plugin-governed-browser",
+        _plugin_payload(
+            extension_id="plugin.governed.browser",
+            display_name="Governed Browser Tools",
+        ),
+        with_readme=True,
+    )
+    _write_manifest(
+        builtin_root,
         "skill-pack-document-reader",
         _skill_pack_payload(
             extension_id="skill_pack.document.reader",
@@ -436,10 +445,11 @@ def test_list_extension_catalog_filters_by_channel_provider(tmp_path: Path) -> N
 
     assert response.status_code == 200
     data = response.json()
-    assert data["total"] == 7
+    assert data["total"] == 8
     assert {
         "plugin.alpha",
         "plugin.beta",
+        "plugin.governed.browser",
         "plugin.remote",
         "plugin.review",
     }.issubset({item["extension_id"] for item in data["items"]})
@@ -458,6 +468,7 @@ def test_list_extension_catalog_filters_by_channel_provider(tmp_path: Path) -> N
     assert {
         "plugin.alpha",
         "plugin.beta",
+        "plugin.governed.browser",
         "plugin.remote",
         "plugin.review",
     }.issubset({item["extension_id"] for item in data["items"]})

@@ -1,0 +1,26 @@
+extension:
+  extension_id: plugin.governed.browser
+  extension_type: plugin
+  version: 0.9.0
+  publisher: openhive
+  display_name: Governed Browser Tools
+  description: >-
+    Exposes the first-class governed browser tool family for bounded browser
+    sessions, snapshots, waits, and interactions. Current proof is limited to
+    deterministic local fixture automation, not unrestricted external browsing.
+  runtime: builtin
+  abi_version: 1
+  trust_tier: first_party
+  capabilities_provided:
+    - web.browser.session.manage
+    - web.browser.page.read
+    - web.browser.page.interact
+  capabilities_required: []
+  recipe_ids: []
+  supported_channel_providers:
+    - web_local
+    - feishu
+  default_enabled: false
+  required_secret_classes: []
+  network_mode_hint: restricted
+  dependencies: []

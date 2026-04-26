@@ -66,6 +66,28 @@ class _StarterExtensionSpec:
 
 _STARTER_EXTENSION_SPECS: tuple[_StarterExtensionSpec, ...] = (
     _StarterExtensionSpec(
+        bundle_id="bundle.web.browser",
+        extension_ids=("plugin.governed.browser",),
+        activation_mode="enabled_extensions",
+        query_terms=(
+            "governed browser",
+            "browser session",
+            "browser",
+            "web page",
+            "website",
+            "click button",
+            "click link",
+            "navigate page",
+            "navigate website",
+            "inspect page",
+            "inspect website",
+            "website automation",
+            "github",
+            "github.com",
+            "bing",
+        ),
+    ),
+    _StarterExtensionSpec(
         bundle_id=_DOCUMENT_STARTER_BUNDLE_ID,
         extension_ids=(
             "bundle.document.assistant",

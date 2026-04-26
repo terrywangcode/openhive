@@ -87,6 +87,20 @@ class CapabilityBundleRegistry:
 
 BUILTIN_CAPABILITY_BUNDLES: tuple[CapabilityBundleSpec, ...] = (
     CapabilityBundleSpec(
+        bundle_id="bundle.web.browser",
+        display_name="Governed Browser",
+        description=(
+            "Open governed browser sessions, inspect rendered pages, and perform bounded interactions "
+            "through the first-class browser tool surface."
+        ),
+        capability_ids=(
+            "web.browser.session.manage",
+            "web.browser.page.read",
+            "web.browser.page.interact",
+        ),
+        suggested_extension_ids=("plugin.governed.browser",),
+    ),
+    CapabilityBundleSpec(
         bundle_id="bundle.document_reader",
         display_name="Document Reader",
         description="Read and summarize local PDF, DOCX, and XLSX files through governed starter skills.",

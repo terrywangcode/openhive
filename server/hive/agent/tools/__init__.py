@@ -1,10 +1,9 @@
-"""Tool module — base class, registry, and role-specific tool implementations."""
+"""Tool module — base class, registry, and built-in tool bootstrap."""
 
-# Import all tool modules so their @register_tool decorators execute and
-# populate TOOL_REGISTRY before any ToolRegistry is instantiated.
-from hive.agent.tools import browser_tools as _bt  # noqa: F401
-from hive.agent.tools import keeper_tools as _kt  # noqa: F401
-from hive.agent.tools import queen_tools as _qt  # noqa: F401
-from hive.agent.tools import scout_tools as _st  # noqa: F401
-from hive.agent.tools import search_tools as _srt  # noqa: F401
-from hive.agent.tools import system_tools as _syt  # noqa: F401
+from hive.agent.tools.bootstrap import load_default_tool_modules
+
+# Import the shipped tool modules so their @register_tool decorators execute
+# before any ToolRegistry is instantiated. Optional built-in capability packs
+# still register as first-class tools; this split keeps their packaging intent
+# explicit instead of treating them as monolithic runtime core.
+load_default_tool_modules()

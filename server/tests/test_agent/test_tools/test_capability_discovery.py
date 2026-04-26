@@ -215,6 +215,44 @@ async def test_discover_capabilities_recommends_presentation_starter_before_acti
 
 
 @pytest.mark.asyncio
+async def test_discover_capabilities_recommends_browser_starter_before_activation(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    _use_tmp_runtime_workspace(tmp_path, monkeypatch)
+    _link_builtin_skills(tmp_path)
+
+    registry = ToolRegistry(
+        tool_names=["query_data"],
+        scope=_keeper_scope(),
+        skills=[],
+    )
+    registry._validator.validate = MagicMock(return_value=(True, ""))
+    registry._before_tool_call = AsyncMock(return_value=None)
+    registry._after_tool_call = AsyncMock(return_value=None)
+
+    results = await registry.execute_envelopes(
+        [
+            _call(
+                "discover_capabilities",
+                "disc_browser_1",
+                query="Use a governed browser session to navigate github.com and click a link on the website.",
+                kind="skills",
+            )
+        ]
+    )
+
+    payload = json.loads(results[0].content)
+
+    assert payload["matched_skills"] == []
+    assert payload["recommended_assignment_type"] == "project"
+    assert payload["activation_state"] == "not_installed"
+    assert [item["extension_id"] for item in payload["matched_extensions"]] == [
+        "plugin.governed.browser",
+    ]
+
+
+@pytest.mark.asyncio
 async def test_discover_capabilities_marks_presentation_starter_active_after_enable(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -249,6 +287,52 @@ async def test_discover_capabilities_marks_presentation_starter_active_after_ena
                 "discover_capabilities",
                 "disc_pptx_2",
                 query="Create a slide deck in PPTX format for the PM review.",
+                kind="skills",
+            )
+        ]
+    )
+
+    payload = json.loads(results[0].content)
+
+    assert payload["activation_state"] == "active"
+    assert payload["matched_extensions"] == []
+
+
+@pytest.mark.asyncio
+async def test_discover_capabilities_marks_browser_starter_active_after_enable(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    _use_tmp_runtime_workspace(tmp_path, monkeypatch)
+    _link_builtin_skills(tmp_path)
+    (tmp_path / "projects" / "proj_caps").mkdir(parents=True, exist_ok=True)
+
+    from hive.extensions.hub import build_local_extension_marketplace_service
+
+    service = build_local_extension_marketplace_service(tmp_path / "projects")
+    service.install_extension(
+        source_id="builtin",
+        extension_id="plugin.governed.browser",
+        version="0.9.0",
+        installed_by="ou_admin",
+    )
+    service.set_enabled(extension_id="plugin.governed.browser", enabled=True)
+
+    registry = ToolRegistry(
+        tool_names=["query_data"],
+        scope=_keeper_scope(),
+        skills=[],
+    )
+    registry._validator.validate = MagicMock(return_value=(True, ""))
+    registry._before_tool_call = AsyncMock(return_value=None)
+    registry._after_tool_call = AsyncMock(return_value=None)
+
+    results = await registry.execute_envelopes(
+        [
+            _call(
+                "discover_capabilities",
+                "disc_browser_2",
+                query="Use a governed browser session for website automation and inspect github.com.",
                 kind="skills",
             )
         ]

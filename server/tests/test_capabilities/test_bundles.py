@@ -37,10 +37,15 @@ def test_bundle_registry_rejects_unknown_capability_ids() -> None:
 def test_builtin_bundle_registry_contains_expected_named_bundles() -> None:
     ids = BUILTIN_CAPABILITY_BUNDLE_REGISTRY.ids()
 
+    assert "bundle.web.browser" in ids
     assert "bundle.excel_analysis" in ids
     assert "bundle.presentation_authoring" in ids
     assert "bundle.prompt.eval" in ids
     assert "bundle.platform.operations" in ids
+
+    governed_browser = BUILTIN_CAPABILITY_BUNDLE_REGISTRY.resolve("bundle.web.browser")
+    assert "web.browser.page.read" in governed_browser.capability_ids
+    assert "plugin.governed.browser" in governed_browser.suggested_extension_ids
 
     excel_analysis = BUILTIN_CAPABILITY_BUNDLE_REGISTRY.resolve("bundle.excel_analysis")
     assert "workspace.task.manage" in excel_analysis.capability_ids

@@ -206,6 +206,9 @@ OpenHive should ship with:
 
 Recommended first-party bundles:
 
+- Governed Browser Tools (`plugin.governed.browser`) for the first-class
+  browser tool family, kept as a built-in extension surface rather than a
+  business-specific core feature
 - Excel Analysis Bundle
 - Prompt Eval Bundle
 - Trend Monitor Bundle
