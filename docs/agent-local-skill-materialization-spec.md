@@ -25,8 +25,9 @@ Status note:
   - Longer-lived lifecycle and release-proof coverage still need more runtime
     evidence.
 - Desired outcome:
-  - Admin manages install authority for PMs.
-  - PM installs a skill to a target agent, not to a role-specific config slot.
+  - Admin manages project extension authorization for PMs.
+  - PM uses extensions as the project-facing abstraction, while installed skills remain the runtime activation lane.
+  - PM assigns extension-managed runtime skills to a target agent, not to a role-specific config slot.
   - Installation materializes a working copy into the target agent runtime
     workspace.
   - Builtin and promoted project-local skills remain templates, not mutable
@@ -88,6 +89,14 @@ Major item classification:
     post-install mutation flows remain centered on template lanes
 - spike:
   - decide the minimum viable conflict-resolution model for local-copy upgrades
+
+Implementation note:
+
+- The PM-primary dashboard flow now lives under project extension operations
+  and uses project-scoped extension authorization plus extension-managed local
+  copy provenance.
+- Direct skill install, upgrade, and remove APIs remain compatibility lanes for
+  admin or internal use; PM must go through extension authorization.
 
 ## 3. OpenHive Surfaces Affected
 

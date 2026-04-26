@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from hive.capabilities.bundles import CapabilityBundleSpec
 from hive.capabilities.registry import BUILTIN_CAPABILITY_REGISTRY
 from hive.extensions.catalog import InstalledExtensionRecord, InstallState, MarketplaceSourceType
@@ -13,6 +15,73 @@ from hive.extensions.models import (
     unwrap_extension_manifest,
 )
 from hive.policy import PolicyDecision
+
+
+@dataclass(frozen=True)
+class ProjectExtensionAuthorizationRights:
+    """Project-scoped PM-facing rights for one authorized extension."""
+
+    can_assign: bool = True
+    can_edit_local_copy: bool = True
+    can_pin_version: bool = True
+    can_upgrade_version: bool = True
+    can_override_source: bool = False
+    can_promote_shared: bool = False
+
+
+DEFAULT_PROJECT_EXTENSION_AUTHORIZATION_RIGHTS = ProjectExtensionAuthorizationRights()
+
+
+def normalize_project_extension_authorization_rights(
+    raw: object | None = None,
+) -> ProjectExtensionAuthorizationRights:
+    """Return explicit authorization rights, falling back to conservative defaults."""
+    rights = DEFAULT_PROJECT_EXTENSION_AUTHORIZATION_RIGHTS
+    if not isinstance(raw, dict):
+        return rights
+
+    def _resolve_flag(field_name: str, default: bool) -> bool:
+        value = raw.get(field_name)
+        return value if isinstance(value, bool) else default
+
+    return ProjectExtensionAuthorizationRights(
+        can_assign=_resolve_flag("can_assign", rights.can_assign),
+        can_edit_local_copy=_resolve_flag("can_edit_local_copy", rights.can_edit_local_copy),
+        can_pin_version=_resolve_flag("can_pin_version", rights.can_pin_version),
+        can_upgrade_version=_resolve_flag("can_upgrade_version", rights.can_upgrade_version),
+        can_override_source=_resolve_flag("can_override_source", rights.can_override_source),
+        can_promote_shared=_resolve_flag("can_promote_shared", rights.can_promote_shared),
+    )
+
+
+def project_extension_authorization_rights_payload(
+    rights: ProjectExtensionAuthorizationRights,
+) -> dict[str, bool]:
+    """Serialize authorization rights into a stable audit- and config-friendly dict."""
+    return {
+        "can_assign": rights.can_assign,
+        "can_edit_local_copy": rights.can_edit_local_copy,
+        "can_pin_version": rights.can_pin_version,
+        "can_upgrade_version": rights.can_upgrade_version,
+        "can_override_source": rights.can_override_source,
+        "can_promote_shared": rights.can_promote_shared,
+    }
+
+
+def project_extension_authorization_is_visible(
+    rights: ProjectExtensionAuthorizationRights,
+) -> bool:
+    """Return whether an authorization row should surface in PM-facing listings."""
+    return any(
+        (
+            rights.can_assign,
+            rights.can_edit_local_copy,
+            rights.can_pin_version,
+            rights.can_upgrade_version,
+            rights.can_override_source,
+            rights.can_promote_shared,
+        )
+    )
 
 
 def extension_installation_decision(

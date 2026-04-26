@@ -46,6 +46,7 @@ Current proof taxonomy:
 - fixture-backed frontend regression
   - `web/e2e/**`
   - real browser + production dashboard build, but API responses are intercepted with fixtures
+  - includes PM extension-first project operations coverage in `web/e2e/project-extension-operations.spec.ts`
 - hermetic backend acceptance
   - `server/tests/test_acceptance/**`
   - real runtime orchestration inside a deterministic harness, but selected external I/O is scripted or mocked
@@ -247,24 +248,23 @@ run data and `agent_changes`.
 | 6 | `install_skill(group_id, "data-cleaner", source="project-local")` | Scout config stores pinned `{name, version, source}` assignment |
 | 7 | Scout calls `run_skill("data-cleaner", ...)` | New skill executes successfully using the pinned assignment |
 
-### Scenario 7 — Agent-local install ownership and conflict flow
+### Scenario 7 — Extension-first PM assignment and project-local customization
 
-**Story**: PM installs a skill to one concrete agent, receives local-copy
-metadata, then resolves a reinstall or upgrade conflict without losing runtime
-ownership semantics.
+**Story**: Admin authorizes one extension for a project, PM assigns it to one
+concrete target agent, then edits the derived project-local copy without using
+the raw skill-governance page.
 
 | Step | Agent action | Assertions |
 |------|-------------|------------|
-| 1 | Admin grants PM one allowlisted skill for one target-agent role | Project skill policy reflects fail-closed default plus explicit grant |
-| 2 | PM installs the skill to one concrete Keeper or Scout target | API response includes `target_agent_id`, `template_name`, `local_path`, and `local_state=clean` |
-| 3 | Runtime executes the installed skill | Execution resolves the materialized local copy, not the shared template |
-| 4 | PM edits the installed local copy | Edit API/dashboard persists `SKILL.md` and `scripts/run.py`, keeps template unchanged, and marks the local copy dirty |
-| 5 | Keeper proposes a governed installed-skill edit and PM approves it | The proposal targets the installed local copy, approval applies it there, and runtime picks up the approved local change |
-| 6 | PM repeats install or upgrade against the edited copy | API returns typed conflict metadata instead of silently replacing the local copy |
-| 7 | PM chooses overwrite or rename | Selected action is applied deterministically and audited |
-| 8 | PM removes the assignment | Runtime capability is revoked and the local working copy is removed or marked unavailable according to the configured retention behavior |
-| 9 | Runtime or project detail reads one legacy installed assignment with no `local_path` yet | The system lazy-backfills a deterministic agent-local copy when the template is still available, persists `local_path` / `materialized_fingerprint`, and keeps the runtime working |
-| 10 | Runtime or project detail reads one legacy installed assignment whose exact historical template is no longer available | The system preserves the legacy assignment without a silent overwrite, reports no local copy yet, and still allows upgrade/remove to move that assignment onto the new lane |
+| 1 | Admin authorizes one extension for the project | Authorization record is distinct from install state and concrete assignment rows, with default `can_edit_local_copy=true`, `can_pin_version=true`, and `can_upgrade_version=true` |
+| 2 | PM opens project settings | PM sees only authorized extensions in `project-extension-operations`; raw skill governance is not the main PM surface |
+| 3 | PM assigns the extension to one concrete Keeper or Scout target | Assignment uses concrete `target_agent_id` semantics and materializes extension-managed installed-skill copies |
+| 4 | Project detail/runtime reads the assignment | Derived installed copies expose `managed_by_extensions`, `local_path`, and `local_state` so extension context can open the local editor |
+| 5 | PM edits the installed local copy from extension context | Edit API/dashboard persists `SKILL.md` and `scripts/run.py`, keeps the shared template unchanged, and marks the local copy dirty |
+| 6 | Admin revokes `can_edit_local_copy` and PM retries | Dashboard disables the edit action and backend rejects the edit if attempted directly |
+| 7 | PM unassigns the extension | Runtime capability is revoked and the assignment disappears from the PM extension surface without mutating shared templates |
+| 8 | Runtime or project detail reads one legacy installed assignment with no `local_path` yet | The system lazy-backfills a deterministic agent-local copy when the template is still available, persists `local_path` / `materialized_fingerprint`, and keeps the runtime working |
+| 9 | Runtime or project detail reads one legacy installed assignment whose exact historical template is no longer available | The system preserves the legacy assignment without a silent overwrite, reports no local copy yet, and still allows admin compatibility operations to move that assignment onto the new lane |
 
 **Error variant**: Tamper `scripts/run.py` after evaluation → `promote_draft`
 raises `ProjectSkillPromotionConflictError` (fingerprint mismatch).

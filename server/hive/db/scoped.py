@@ -29,6 +29,7 @@ from hive.db.models import (
     DevTask,
     DevTaskEvent,
     ExtensionAssignment,
+    ProjectExtensionAuthorization,
     Group,
     InviteCode,
     LlmUsage,
@@ -65,6 +66,7 @@ _TABLE_MAP: dict[str, Any] = {
     "dev_task_events": DevTaskEvent,
     "capability_bundle_assignments": CapabilityBundleAssignment,
     "extension_assignments": ExtensionAssignment,
+    "project_extension_authorizations": ProjectExtensionAuthorization,
     "llm_usage": LlmUsage,
     "memory_chunks": MemoryChunk,
     "platform_authorized_users": PlatformAuthorizedUser,
@@ -90,6 +92,7 @@ _PROJECT_SCOPED = {
     "memory_chunks",
     "capability_bundle_assignments",
     "extension_assignments",
+    "project_extension_authorizations",
 }
 
 # Tables that are additionally scoped by group_id (Scout-level isolation)
