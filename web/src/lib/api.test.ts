@@ -175,7 +175,9 @@ describe("typed DELETE facade calls", () => {
   it("assigns starter extension skills to a scout in e2e mock mode", async () => {
     document.cookie = "session_token=mock-session-token; path=/";
     const baselineMocks = getE2eMocks();
-    expect(baselineMocks).not.toBeNull();
+    if (!baselineMocks) {
+      throw new Error("Expected baseline E2E mocks for the mock session cookie");
+    }
     window.__OPENHIVE_E2E_MOCKS__ = structuredClone(baselineMocks);
     document.cookie = "session_token=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
 
