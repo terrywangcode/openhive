@@ -113,6 +113,7 @@ from hive.db.models import (
     Group,
     Project,
     ProjectChannel,
+    ProjectExtensionAuthorization,
     PromptTestResult,
     SignalQueue,
 )
@@ -143,6 +144,7 @@ from hive.db.queries import (
 )
 from hive.db.scoped import ScopedDB
 from hive.errors import ConfigError, NotFoundError
+from hive.extensions.policy import normalize_project_extension_authorization_rights
 from hive.governance.change_control import GovernedChangeService
 from hive.governance.post_run_review import (
     DurableFactCandidateGovernanceService,
@@ -315,11 +317,29 @@ class _ExtensionAssignmentRow(Protocol):
     assigned_by: str
 
 
+class _ProjectExtensionAuthorizationRow(Protocol):
+    project_id: str
+    extension_id: str
+    operator_user_id: str
+    can_assign: bool
+    can_edit_local_copy: bool
+    can_pin_version: bool
+    can_upgrade_version: bool
+    can_override_source: bool
+    can_promote_shared: bool
+
+
 @dataclass(frozen=True)
 class _SkillMutationTarget:
     agent_id: str
     role: Literal["keeper", "scout"]
     group_id: str | None = None
+
+
+@dataclass(frozen=True)
+class _InstalledSkillMutationContext:
+    assignment: InstalledSkillAssignmentInfo
+    managed_extension_ids: tuple[str, ...] = ()
 
 
 class _KeeperPairingCodeRow(Protocol):
@@ -938,6 +958,12 @@ def _serialize_optional_json_map(value: object) -> JsonMap | None:
 
 def _as_extension_assignment_row(row: ExtensionAssignment) -> _ExtensionAssignmentRow:
     return cast(_ExtensionAssignmentRow, row)
+
+
+def _as_project_extension_authorization_row(
+    row: ProjectExtensionAuthorization,
+) -> _ProjectExtensionAuthorizationRow:
+    return cast(_ProjectExtensionAuthorizationRow, row)
 
 
 def _serialize_extension_assignment_type(value: object) -> _ExtensionAssignmentType:
@@ -2289,6 +2315,50 @@ def _write_project_skill_policy_audit_event(
     )
 
 
+def _read_installed_skill_mutation_context(
+    *,
+    project_id: str,
+    workspace: Path,
+    target: _SkillMutationTarget,
+    skill_name: str,
+    group_id: str | None = None,
+) -> _InstalledSkillMutationContext | None:
+    """Return one installed assignment plus extension-management provenance."""
+    project_root = workspace / project_id
+    backfill_service = InstalledSkillBackfillService(project_root)
+    if target.role == "keeper":
+        backfill_service.backfill_keeper_assignments()
+        config = load_project_config(project_id, workspace=workspace)
+        raw_entries = config.get("keeper", {}).get("installed_skills", [])
+    else:
+        effective_group_id = target.group_id or group_id
+        if not effective_group_id:
+            return None
+        backfill_service.backfill_scout_assignments(
+            group_id=effective_group_id,
+            target_agent_id=target.agent_id,
+        )
+        config = load_group_config(project_id, effective_group_id, workspace=workspace)
+        raw_entries = config.get("installed_skills", [])
+
+    if not isinstance(raw_entries, list):
+        return None
+
+    serialized_items = _serialize_installed_skill_assignments(
+        raw_entries,
+        project_root=project_root,
+    )
+    for raw_entry, assignment in zip(raw_entries, serialized_items, strict=False):
+        if assignment.name != skill_name:
+            continue
+        managed_extension_ids = _extract_managed_extension_ids(raw_entry)
+        return _InstalledSkillMutationContext(
+            assignment=assignment,
+            managed_extension_ids=managed_extension_ids,
+        )
+    return None
+
+
 def _read_installed_skill_assignment(
     *,
     project_id: str,
@@ -2298,26 +2368,27 @@ def _read_installed_skill_assignment(
     group_id: str | None = None,
 ) -> InstalledSkillAssignmentInfo | None:
     """Return the normalized installed assignment for one target agent."""
-    project_root = workspace / project_id
-    backfill_service = InstalledSkillBackfillService(project_root)
-    if target.role == "keeper":
-        entries = [record.assignment for record in backfill_service.backfill_keeper_assignments().records]
-    else:
-        effective_group_id = target.group_id or group_id
-        if not effective_group_id:
-            return None
-        entries = [
-            record.assignment
-            for record in backfill_service.backfill_scout_assignments(
-                group_id=effective_group_id,
-                target_agent_id=target.agent_id,
-            ).records
-        ]
+    context = _read_installed_skill_mutation_context(
+        project_id=project_id,
+        workspace=workspace,
+        target=target,
+        skill_name=skill_name,
+        group_id=group_id,
+    )
+    return context.assignment if context is not None else None
 
-    for assignment in _serialize_installed_skill_assignments(entries, project_root=project_root):
-        if assignment.name == skill_name:
-            return assignment
-    return None
+
+def _extract_managed_extension_ids(raw_entry: object) -> tuple[str, ...]:
+    if not isinstance(raw_entry, dict):
+        return ()
+    raw_extensions = raw_entry.get("managed_by_extensions")
+    if not isinstance(raw_extensions, list):
+        return ()
+    return tuple(
+        item
+        for item in raw_extensions
+        if isinstance(item, str) and item
+    )
 
 
 def _require_editable_materialized_skill_assignment(
@@ -2328,13 +2399,14 @@ def _require_editable_materialized_skill_assignment(
     skill_name: str,
 ) -> InstalledSkillAssignmentInfo:
     """Return one installed assignment only when its local copy is editable."""
-    assignment = _read_installed_skill_assignment(
+    context = _read_installed_skill_mutation_context(
         project_id=project_id,
         workspace=workspace,
         target=target,
         skill_name=skill_name,
         group_id=target.group_id,
     )
+    assignment = context.assignment if context is not None else None
     if assignment is None:
         raise HTTPException(
             status_code=404,
@@ -2494,6 +2566,101 @@ def _require_override_mode_for_direct_admin_mutation(
             status_code=400,
             detail="Admins may mutate installed skills only through explicit override mode.",
         )
+
+
+async def _resolve_project_extension_authorization_for_user(
+    *,
+    session: AsyncSession,
+    project_id: str,
+    extension_id: str,
+    operator_user_id: str,
+) -> ProjectExtensionAuthorization | None:
+    result = await session.execute(
+        select(ProjectExtensionAuthorization).where(
+            ProjectExtensionAuthorization.project_id == project_id,
+            ProjectExtensionAuthorization.extension_id == extension_id,
+            ProjectExtensionAuthorization.operator_user_id == operator_user_id,
+        )
+    )
+    specific = result.scalars().first()
+    if specific is not None:
+        return specific
+
+    result = await session.execute(
+        select(ProjectExtensionAuthorization).where(
+            ProjectExtensionAuthorization.project_id == project_id,
+            ProjectExtensionAuthorization.extension_id == extension_id,
+            ProjectExtensionAuthorization.operator_user_id == "",
+        )
+    )
+    return result.scalars().first()
+
+
+async def _require_pm_extension_edit_right(
+    *,
+    session: AsyncSession,
+    current_user: dict,
+    project_id: str,
+    skill_name: str,
+    target_agent_id: str,
+    context: _InstalledSkillMutationContext,
+) -> None:
+    actor_role = cast(Literal["pm", "admin", "system"], current_user.get("role") or "pm")
+    if actor_role != "pm":
+        return
+    if not context.managed_extension_ids:
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                f"PMs may edit installed local copies only for extension-managed assignments. "
+                f"Skill '{skill_name}' on target agent {target_agent_id} is not linked to an authorized extension."
+            ),
+        )
+
+    blocked_extensions: list[str] = []
+    operator_user_id = str(current_user.get("user_id") or "")
+    for extension_id in context.managed_extension_ids:
+        authorization = await _resolve_project_extension_authorization_for_user(
+            session=session,
+            project_id=project_id,
+            extension_id=extension_id,
+            operator_user_id=operator_user_id,
+        )
+        if authorization is None:
+            blocked_extensions.append(extension_id)
+            continue
+        rights = normalize_project_extension_authorization_rights(
+            {
+                "can_assign": _as_project_extension_authorization_row(authorization).can_assign,
+                "can_edit_local_copy": _as_project_extension_authorization_row(authorization).can_edit_local_copy,
+                "can_pin_version": _as_project_extension_authorization_row(authorization).can_pin_version,
+                "can_upgrade_version": _as_project_extension_authorization_row(authorization).can_upgrade_version,
+                "can_override_source": _as_project_extension_authorization_row(authorization).can_override_source,
+                "can_promote_shared": _as_project_extension_authorization_row(authorization).can_promote_shared,
+            }
+        )
+        if not rights.can_edit_local_copy:
+            blocked_extensions.append(extension_id)
+
+    if blocked_extensions:
+        blocked_list = ", ".join(sorted(dict.fromkeys(blocked_extensions)))
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                f"PM edit access is denied for installed skill '{skill_name}' on target agent {target_agent_id}. "
+                f"Missing project extension edit rights: {blocked_list}."
+            ),
+        )
+
+
+def _reject_pm_direct_skill_mutation(action: str) -> None:
+    raise HTTPException(
+        status_code=403,
+        detail=(
+            f"PMs may not use the direct skill {action} compatibility lane. "
+            "Use an authorized extension assignment flow instead."
+        ),
+    )
 
 
 # ============================================================================
@@ -4805,6 +4972,8 @@ async def install_project_skill(
 
     project = await _get_project_for_user(project_id, current_user, session)
     actor_role = cast(Literal["pm", "admin", "system"], current_user.get("role") or "pm")
+    if actor_role == "pm":
+        _reject_pm_direct_skill_mutation("install")
     _require_override_mode_for_direct_admin_mutation(
         actor_role=actor_role,
         install_mode=request.install_mode,
@@ -4954,6 +5123,8 @@ async def upgrade_project_skill(
 
     project = await _get_project_for_user(project_id, current_user, session)
     actor_role = cast(Literal["pm", "admin", "system"], current_user.get("role") or "pm")
+    if actor_role == "pm":
+        _reject_pm_direct_skill_mutation("upgrade")
     _require_override_mode_for_direct_admin_mutation(
         actor_role=actor_role,
         install_mode=request.install_mode,
@@ -5106,6 +5277,8 @@ async def remove_project_skill(
 
     project = await _get_project_for_user(project_id, current_user, session)
     actor_role = cast(Literal["pm", "admin", "system"], current_user.get("role") or "pm")
+    if actor_role == "pm":
+        _reject_pm_direct_skill_mutation("remove")
     _require_override_mode_for_direct_admin_mutation(
         actor_role=actor_role,
         install_mode=request.install_mode,
@@ -5269,6 +5442,26 @@ async def get_installed_skill_content(
         legacy_target_agent_role=None,
         legacy_group_id=None,
     )
+    context = _read_installed_skill_mutation_context(
+        project_id=project_id,
+        workspace=workspace,
+        target=target,
+        skill_name=skill_name,
+        group_id=target.group_id,
+    )
+    if context is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Installed skill '{skill_name}' was not found on target agent {target.agent_id}.",
+        )
+    await _require_pm_extension_edit_right(
+        session=session,
+        current_user=current_user,
+        project_id=project_id,
+        skill_name=skill_name,
+        target_agent_id=target.agent_id,
+        context=context,
+    )
     assignment = _require_editable_materialized_skill_assignment(
         project_id=project_id,
         workspace=workspace,
@@ -5340,6 +5533,26 @@ async def update_installed_skill_content(
         target_agent_id=request.target_agent_id,
         legacy_target_agent_role=None,
         legacy_group_id=None,
+    )
+    context = _read_installed_skill_mutation_context(
+        project_id=project_id,
+        workspace=workspace,
+        target=target,
+        skill_name=skill_name,
+        group_id=target.group_id,
+    )
+    if context is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Installed skill '{skill_name}' was not found on target agent {target.agent_id}.",
+        )
+    await _require_pm_extension_edit_right(
+        session=session,
+        current_user=current_user,
+        project_id=project_id,
+        skill_name=skill_name,
+        target_agent_id=target.agent_id,
+        context=context,
     )
     assignment = _require_editable_materialized_skill_assignment(
         project_id=project_id,

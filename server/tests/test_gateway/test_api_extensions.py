@@ -1026,6 +1026,91 @@ def test_assign_extension_rejects_pm_without_project_access(tmp_path: Path) -> N
     assert response.status_code == 403
 
 
+def test_assign_extension_rejects_pm_without_project_authorization(tmp_path: Path) -> None:
+    app, service, session = _build_app(tmp_path, user_role="pm", user_id="ou_pm1")
+    service.install_extension(
+        source_id="builtin",
+        extension_id="plugin.alpha",
+        version="1.0.0",
+        installed_by="ou_admin",
+    )
+    service.set_enabled(extension_id="plugin.alpha", enabled=True)
+
+    def _get(model, row_id):
+        if row_id == "proj-001":
+            return _build_project(pm_user_id="ou_pm1")
+        return None
+
+    session.get.side_effect = _get
+    session.execute.return_value = _scalar_result(None)
+
+    client = TestClient(app)
+    response = client.post(
+        "/api/extensions/assign",
+        json={
+            "project_id": "proj-001",
+            "extension_id": "plugin.alpha",
+            "version": "1.0.0",
+            "assignment_type": "project",
+        },
+    )
+
+    assert response.status_code == 403
+    detail = response.json()["detail"]
+    assert detail["rule_id"] == "extension.authorization.missing"
+    audit_rows = [call.args[0] for call in session.add.call_args_list if isinstance(call.args[0], AgentChange)]
+    assert any(row.change_type == "extension_policy_gate" for row in audit_rows)
+
+
+def test_assign_extension_allows_pm_with_project_authorization(tmp_path: Path) -> None:
+    app, service, session = _build_app(tmp_path, user_role="pm", user_id="ou_pm1")
+    service.install_extension(
+        source_id="builtin",
+        extension_id="plugin.alpha",
+        version="1.0.0",
+        installed_by="ou_admin",
+    )
+    service.set_enabled(extension_id="plugin.alpha", enabled=True)
+
+    def _get(model, row_id):
+        if row_id == "proj-001":
+            return _build_project(pm_user_id="ou_pm1")
+        return None
+
+    session.get.side_effect = _get
+    authorization = _build_project_extension_authorization(
+        extension_id="plugin.alpha",
+        operator_user_id="",
+        can_assign=True,
+    )
+    execute_count = {"value": 0}
+
+    async def _execute(*args, **kwargs):
+        del args, kwargs
+        execute_count["value"] += 1
+        if execute_count["value"] == 1:
+            return _scalar_result(authorization)
+        if execute_count["value"] == 2:
+            return _scalar_result(None)
+        return _scalar_result_many([])
+
+    session.execute.side_effect = _execute
+
+    client = TestClient(app)
+    response = client.post(
+        "/api/extensions/assign",
+        json={
+            "project_id": "proj-001",
+            "extension_id": "plugin.alpha",
+            "version": "1.0.0",
+            "assignment_type": "project",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.json()["extension_id"] == "plugin.alpha"
+
+
 def test_assign_extension_requires_enabled_extension(tmp_path: Path) -> None:
     app, service, session = _build_app(tmp_path)
     service.install_extension(

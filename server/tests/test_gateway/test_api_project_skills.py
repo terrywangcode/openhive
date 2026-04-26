@@ -28,10 +28,16 @@ def _make_project(id: str = "proj1", pm_user_id: str = "ou_pm1") -> MagicMock:
     return project
 
 
-def _build_app(*, workspace: Path, session: AsyncMock) -> TestClient:
+def _build_app(
+    *,
+    workspace: Path,
+    session: AsyncMock,
+    user_id: str = "ou_pm1",
+    role: str = "pm",
+) -> TestClient:
     app = FastAPI()
     app.include_router(router)
-    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": user_id, "role": role}
     app.dependency_overrides[get_db_session] = _async_gen(session)
     app.dependency_overrides[get_workspace] = lambda: workspace
     return TestClient(app)
@@ -42,6 +48,14 @@ def _async_gen(session: AsyncMock):
         yield session
 
     return dep
+
+
+def _scalar_result(item):
+    result = MagicMock()
+    scalars = MagicMock()
+    scalars.first.return_value = item
+    result.scalars.return_value = scalars
+    return result
 
 
 def _draft_payload(*, name: str, network_access: bool = False, script: str = 'print("ok")\n') -> dict[str, str]:
@@ -286,6 +300,8 @@ def test_get_installed_skill_content_returns_materialized_files(tmp_path: Path) 
                             "local_path": "agents/keeper__proj1/skills/project-planner",
                             "materialized_fingerprint": "baseline-fingerprint",
                             "install_mode": "override",
+                            "managed_assignment_source": "extension",
+                            "managed_by_extensions": ["plugin.alpha"],
                         }
                     ]
                 },
@@ -296,6 +312,22 @@ def test_get_installed_skill_content_returns_materialized_files(tmp_path: Path) 
     )
 
     session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result(None),
+        _scalar_result(
+            MagicMock(
+                project_id="proj1",
+                extension_id="plugin.alpha",
+                operator_user_id="",
+                can_assign=True,
+                can_edit_local_copy=True,
+                can_pin_version=True,
+                can_upgrade_version=True,
+                can_override_source=False,
+                can_promote_shared=False,
+            )
+        ),
+    ]
     client = _build_app(workspace=workspace, session=session)
 
     with patch.object(
@@ -359,6 +391,8 @@ def test_update_installed_skill_content_marks_copy_dirty_and_audits(tmp_path: Pa
                         "local_path": "agents/scout__proj1__oc_grp1/skills/intent-classifier",
                         "materialized_fingerprint": "baseline-fingerprint",
                         "install_mode": "catalog",
+                        "managed_assignment_source": "extension",
+                        "managed_by_extensions": ["plugin.alpha"],
                     }
                 ],
             },
@@ -370,6 +404,22 @@ def test_update_installed_skill_content_marks_copy_dirty_and_audits(tmp_path: Pa
     session = AsyncMock()
     session.add = MagicMock()
     session.commit = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result(None),
+        _scalar_result(
+            MagicMock(
+                project_id="proj1",
+                extension_id="plugin.alpha",
+                operator_user_id="",
+                can_assign=True,
+                can_edit_local_copy=True,
+                can_pin_version=True,
+                can_upgrade_version=True,
+                can_override_source=False,
+                can_promote_shared=False,
+            )
+        ),
+    ]
     client = _build_app(workspace=workspace, session=session)
 
     with patch.object(
@@ -414,6 +464,102 @@ def test_update_installed_skill_content_marks_copy_dirty_and_audits(tmp_path: Pa
     assert "skill_assignment_edit" in audit_row.diff_content
 
 
+def test_update_installed_skill_content_rejects_pm_without_extension_edit_right(tmp_path: Path) -> None:
+    import yaml
+
+    workspace = tmp_path / "projects"
+    workspace.mkdir()
+    project_dir = workspace / "proj1"
+    group_dir = project_dir / "groups" / "oc_grp1"
+    group_dir.mkdir(parents=True)
+    materialized_dir = project_dir / "agents" / "scout__proj1__oc_grp1" / "skills" / "intent-classifier"
+    (materialized_dir / "scripts").mkdir(parents=True, exist_ok=True)
+    (materialized_dir / "SKILL.md").write_text(
+        "---\nname: intent-classifier\nversion: 1.0.0\n---\n",
+        encoding="utf-8",
+    )
+    (materialized_dir / "scripts" / "run.py").write_text(
+        'print("before edit")\n',
+        encoding="utf-8",
+    )
+    (project_dir / "config.yaml").write_text(
+        yaml.dump({"project": {"id": "proj1", "name": "Project 1"}}, sort_keys=False),
+        encoding="utf-8",
+    )
+    (group_dir / "config.yaml").write_text(
+        yaml.dump(
+            {
+                "group": {"id": "oc_grp1", "name": "Group 1", "type": "client"},
+                "scout": {"role": "assistant"},
+                "installed_skills": [
+                    {
+                        "name": "intent-classifier",
+                        "template_name": "intent-classifier",
+                        "version": "1.0.0",
+                        "source": "project-local",
+                        "local_path": "agents/scout__proj1__oc_grp1/skills/intent-classifier",
+                        "materialized_fingerprint": "baseline-fingerprint",
+                        "install_mode": "catalog",
+                        "managed_assignment_source": "extension",
+                        "managed_by_extensions": ["plugin.alpha"],
+                    }
+                ],
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+
+    session = AsyncMock()
+    session.add = MagicMock()
+    session.commit = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result(None),
+        _scalar_result(
+            MagicMock(
+                project_id="proj1",
+                extension_id="plugin.alpha",
+                operator_user_id="",
+                can_assign=True,
+                can_edit_local_copy=False,
+                can_pin_version=True,
+                can_upgrade_version=True,
+                can_override_source=False,
+                can_promote_shared=False,
+            )
+        ),
+    ]
+    client = _build_app(workspace=workspace, session=session)
+
+    with patch.object(
+        projects_api,
+        "_get_project_for_user",
+        AsyncMock(return_value=_make_project()),
+    ), patch.object(
+        projects_api,
+        "_get_agent_for_project",
+        AsyncMock(
+            return_value=MagicMock(
+                id="scout:proj1:oc_grp1",
+                role="scout",
+                group_id="oc_grp1",
+                deleted_at=None,
+            )
+        ),
+    ):
+        response = client.put(
+            "/api/projects/proj1/skills/installed/intent-classifier/content",
+            json={
+                "target_agent_id": "scout:proj1:oc_grp1",
+                "skill_markdown": "---\nname: intent-classifier\nversion: 1.0.0\n---\n",
+                "script_content": 'print("after edit")\n',
+            },
+        )
+
+    assert response.status_code == 403
+    assert "Missing project extension edit rights" in response.json()["detail"]
+
+
 def test_get_installed_skill_content_rejects_assignment_without_local_copy(tmp_path: Path) -> None:
     import yaml
 
@@ -441,7 +587,7 @@ def test_get_installed_skill_content_rejects_assignment_without_local_copy(tmp_p
     )
 
     session = AsyncMock()
-    client = _build_app(workspace=workspace, session=session)
+    client = _build_app(workspace=workspace, session=session, user_id="ou_admin", role="admin")
 
     with patch.object(
         projects_api,

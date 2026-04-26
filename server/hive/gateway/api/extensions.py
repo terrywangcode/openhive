@@ -609,6 +609,27 @@ async def assign_extension(
             project_id=request.project_id,
             session=session,
         )
+    authorization_decision = await _require_pm_assignment_authorization(
+        session=session,
+        current_user=current_user,
+        project_id=request.project_id,
+        extension_id=request.extension_id,
+    )
+    if authorization_decision is not None:
+        await _write_extension_policy_gate_event(
+            session=session,
+            current_user=current_user,
+            action="assign",
+            decision=authorization_decision,
+            payload={
+                "extension_id": request.extension_id,
+                "version": request.version,
+                "assignment_type": request.assignment_type,
+                "project_id": request.project_id,
+                "agent_id": request.agent_id,
+            },
+        )
+        raise HTTPException(status_code=403, detail=authorization_decision.model_dump(mode="json"))
 
     installed = next(
         (item for item in service.list_installed_extensions() if item.extension_id == request.extension_id),
@@ -1014,6 +1035,73 @@ def _filter_visible_authorization_rows(
             continue
         visible.append(row)
     return tuple(visible)
+
+
+async def _resolve_project_extension_authorization_for_user(
+    *,
+    session: AsyncSession,
+    project_id: str,
+    extension_id: str,
+    operator_user_id: str,
+) -> ProjectExtensionAuthorization | None:
+    specific = await _get_project_extension_authorization(
+        session=session,
+        project_id=project_id,
+        extension_id=extension_id,
+        operator_user_id=operator_user_id,
+    )
+    if specific is not None:
+        return specific
+    return await _get_project_extension_authorization(
+        session=session,
+        project_id=project_id,
+        extension_id=extension_id,
+        operator_user_id=None,
+    )
+
+
+async def _require_pm_assignment_authorization(
+    *,
+    session: AsyncSession,
+    current_user: dict,
+    project_id: str,
+    extension_id: str,
+) -> PolicyDecision | None:
+    if current_user.get("role") != "pm":
+        return None
+    authorization = await _resolve_project_extension_authorization_for_user(
+        session=session,
+        project_id=project_id,
+        extension_id=extension_id,
+        operator_user_id=str(current_user.get("user_id") or ""),
+    )
+    if authorization is None:
+        return PolicyDecision.deny(
+            reason=(
+                f"PM assignment is blocked because extension {extension_id!r} is not authorized for this project."
+            ),
+            rule_id="extension.authorization.missing",
+        )
+    row = _as_project_extension_authorization_row(authorization)
+    rights = normalize_project_extension_authorization_rights(
+        {
+            "can_assign": row.can_assign,
+            "can_edit_local_copy": row.can_edit_local_copy,
+            "can_pin_version": row.can_pin_version,
+            "can_upgrade_version": row.can_upgrade_version,
+            "can_override_source": row.can_override_source,
+            "can_promote_shared": row.can_promote_shared,
+        }
+    )
+    if rights.can_assign:
+        return None
+    return PolicyDecision.deny(
+        reason=(
+            f"PM assignment is blocked because extension {extension_id!r} is not assignable under the "
+            "current project authorization."
+        ),
+        rule_id="extension.authorization.assign_denied",
+    )
 
 
 async def _disable_extension_assignments(

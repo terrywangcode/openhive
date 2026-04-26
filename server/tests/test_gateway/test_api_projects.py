@@ -2336,7 +2336,7 @@ def test_install_project_skill_installs_scout_assignment(tmp_path: Path):
 
     app = FastAPI()
     app.include_router(router)
-    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_admin", "role": "admin"}
     app.dependency_overrides[get_db_session] = _async_gen(session)
     app.dependency_overrides[get_workspace] = lambda: tmp_path
 
@@ -2358,6 +2358,8 @@ def test_install_project_skill_installs_scout_assignment(tmp_path: Path):
                         "target_agent_id": "scout:proj1:oc_grp1",
                         "skill_name": "intent-classifier",
                         "source": "project-local",
+                        "install_mode": "override",
+                        "override_reason": "Admin compatibility lane coverage",
                     },
                 )
 
@@ -2378,7 +2380,7 @@ def test_install_project_skill_installs_scout_assignment(tmp_path: Path):
     assert saved["installed_skills"][0]["local_path"] == body["local_path"]
 
 
-def test_install_project_skill_rejects_policy_denial(tmp_path: Path):
+def test_pm_direct_skill_install_route_requires_extension_flow(tmp_path: Path):
     import yaml
 
     project_dir = tmp_path / "proj1"
@@ -2450,11 +2452,8 @@ def test_install_project_skill_rejects_policy_denial(tmp_path: Path):
             },
         )
 
-    assert resp.status_code == 400
-    assert "Policy denied" in resp.json()["detail"]
-    session.commit.assert_awaited_once()
-    audit_row = session.add.call_args[0][0]
-    assert audit_row.status == "rejected"
+    assert resp.status_code == 403
+    assert "direct skill install compatibility lane" in resp.json()["detail"]
 
 
 def test_upgrade_project_skill_upgrades_keeper_assignment(tmp_path: Path):
@@ -2498,7 +2497,7 @@ def test_upgrade_project_skill_upgrades_keeper_assignment(tmp_path: Path):
 
     app = FastAPI()
     app.include_router(router)
-    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_admin", "role": "admin"}
     app.dependency_overrides[get_db_session] = _async_gen(session)
     app.dependency_overrides[get_workspace] = lambda: tmp_path
 
@@ -2515,6 +2514,8 @@ def test_upgrade_project_skill_upgrades_keeper_assignment(tmp_path: Path):
                     "target_agent_role": "keeper",
                     "skill_name": "project-planner",
                     "target_version": "2.0.0",
+                    "install_mode": "override",
+                    "override_reason": "Admin compatibility lane coverage",
                 },
             )
 
@@ -2531,6 +2532,51 @@ def test_upgrade_project_skill_upgrades_keeper_assignment(tmp_path: Path):
     session.commit.assert_awaited_once()
     audit_row = session.add.call_args[0][0]
     assert audit_row.status == "applied"
+
+
+def test_pm_direct_skill_upgrade_route_requires_extension_flow(tmp_path: Path):
+    import yaml
+
+    project_dir = tmp_path / "proj1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "config.yaml").write_text(
+        yaml.dump(
+            {
+                "project": {"id": "proj1", "name": "Project 1"},
+                "keeper": {"installed_skills": [{"name": "project-planner", "version": "1.0.0"}]},
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+
+    session = AsyncMock()
+    session.add = MagicMock()
+    session.commit = AsyncMock()
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: tmp_path
+
+    with patch.object(
+        projects_api,
+        "_get_project_for_user",
+        AsyncMock(return_value=_make_project(id="proj1", pm_user_id="ou_pm1")),
+    ):
+        client = TestClient(app)
+        resp = client.post(
+            "/api/projects/proj1/skills/upgrade",
+            json={
+                "target_agent_role": "keeper",
+                "skill_name": "project-planner",
+                "target_version": "2.0.0",
+            },
+        )
+
+    assert resp.status_code == 403
+    assert "direct skill upgrade compatibility lane" in resp.json()["detail"]
 
 
 def test_upgrade_project_skill_upgrades_scout_assignment(tmp_path: Path):
@@ -2585,7 +2631,7 @@ def test_upgrade_project_skill_upgrades_scout_assignment(tmp_path: Path):
 
     app = FastAPI()
     app.include_router(router)
-    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_admin", "role": "admin"}
     app.dependency_overrides[get_db_session] = _async_gen(session)
     app.dependency_overrides[get_workspace] = lambda: tmp_path
 
@@ -2607,6 +2653,8 @@ def test_upgrade_project_skill_upgrades_scout_assignment(tmp_path: Path):
                         "target_agent_id": "scout:proj1:oc_grp1",
                         "skill_name": "intent-classifier",
                         "target_version": "1.2.0",
+                        "install_mode": "override",
+                        "override_reason": "Admin compatibility lane coverage",
                     },
                 )
 
@@ -2685,7 +2733,7 @@ def test_remove_project_skill_removes_keeper_assignment(tmp_path: Path):
     assert audit_row.status == "applied"
 
 
-def test_remove_project_skill_returns_not_installed_when_missing(tmp_path: Path):
+def test_pm_direct_skill_remove_route_requires_extension_flow(tmp_path: Path):
     import yaml
 
     project_dir = tmp_path / "proj1"
@@ -2732,10 +2780,8 @@ def test_remove_project_skill_returns_not_installed_when_missing(tmp_path: Path)
             },
         )
 
-    assert resp.status_code == 200
-    assert resp.json()["status"] == "not_installed"
-    audit_row = session.add.call_args[0][0]
-    assert audit_row.status == "rejected"
+    assert resp.status_code == 403
+    assert "direct skill remove compatibility lane" in resp.json()["detail"]
 
 
 @pytest.mark.asyncio
