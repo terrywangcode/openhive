@@ -160,7 +160,7 @@
 - next reachable slice: `OH-BGAP-05 slice1 live-search contract and capability skeleton`
 
 ## OH-BGAP-05
-- status: in_progress
+- status: closed
 - completed slices:
   - `slice1-live-search-contract-and-capability-skeleton`
     - proof level: `tested`
@@ -206,7 +206,30 @@
       - `evals/samples/benchmark-sources/gaia-live-search-tool-use.jsonl`
       - `scripts/evals/run_live_benchmark.py`
       - `server/tests/test_runtime/test_eval_harness.py`
-- next reachable slice: `OH-BGAP-05 slice4 provider-backed proof and docs`
+  - `slice4-provider-backed-proof-and-docs`
+    - proof level: `live_proven`
+    - commands:
+      - `cd server && .venv/bin/python -m pytest tests/test_search/test_tavily_backend.py tests/test_runtime/test_eval_harness.py -q`
+      - `cd server && .venv/bin/python -m ruff check hive/search/backends/tavily.py tests/test_search/test_tavily_backend.py tests/test_runtime/test_eval_harness.py ../scripts/evals/run_live_benchmark.py`
+      - `env HIVE_WORKSPACE=/Users/terrywong/Downloads/vibe_coding/openhive/.artifacts/runtime-bgap05-proof-clean-8087 HIVE_LIVE_SEARCH_PROVIDER=tavily TAVILY_API_KEY="$(cat /tmp/tavily_key)" .venv/bin/python -m uvicorn hive.main:app --port 8087 --log-level info`
+      - `curl -sS http://127.0.0.1:8087/healthz`
+      - `curl -sS -c /Users/terrywong/Downloads/vibe_coding/openhive/.artifacts/logs/bgap05-8087-cookie.txt -H 'Content-Type: application/json' -d '{"username":"admin","password":"admin123"}' http://127.0.0.1:8087/api/auth/login`
+      - `curl -sS -b /Users/terrywong/Downloads/vibe_coding/openhive/.artifacts/logs/bgap05-8087-cookie.txt -H 'Content-Type: application/json' -d '{"project_name":"BGAP05 Search Proof Clean 8087","keywords":["benchmark","search","tavily","clean"]}' http://127.0.0.1:8087/api/projects`
+      - `cd /Users/terrywong/Downloads/vibe_coding/openhive/server && .venv/bin/python ../scripts/evals/run_live_benchmark.py --benchmark gaia --source /Users/terrywong/Downloads/vibe_coding/openhive/.artifacts/evals/benchmark-sources/gaia-live-search-provider-proof.jsonl --profile /Users/terrywong/Downloads/vibe_coding/openhive/evals/profiles/gaia.local-chat.tool-contract.exact.template.json --pack-id gaia-live-search-provider-proof --project-id bgap05_search_proof_clean_8087 --api-base-url http://127.0.0.1:8087 --label bgap05-search-provider-proof-clean --meta workstream=bgap05`
+    - artifact paths:
+      - `evals/profiles/gaia.local-chat.tool-contract.exact.template.json`
+      - `server/hive/search/backends/tavily.py`
+      - `server/tests/test_search/test_tavily_backend.py`
+      - `server/tests/test_runtime/test_eval_harness.py`
+      - `evals/samples/README.md`
+      - `docs/issue-drafts/benchmark-surface-gap-closure-tickets.md`
+      - `.artifacts/evals/benchmark-sources/gaia-live-search-provider-proof.jsonl`
+      - `.artifacts/logs/bgap05-8087-cookie.txt`
+      - `.artifacts/evals/gaia-live-search-provider-proof/20260426T050538.016753+0000-gaia-live-search-provider-proof-bgap05-search-provider-proof-clean`
+      - `.artifacts/evals/gaia-live-search-provider-proof/20260426T050538.016753+0000-gaia-live-search-provider-proof-bgap05-search-provider-proof-clean/platform-health.json`
+      - `.artifacts/evals/external_cases/gaia/gaia-live-search-provider-proof-domain/output.json`
+      - `.artifacts/evals/external_cases/gaia/gaia-live-search-provider-proof-domain/result.json`
+- next reachable slice: `none; OH-BGAP-03 and OH-BGAP-05 are both closed to their current truthful proof boundaries`
 
 ## OH-KPPTX-04-contract
 - status: closed

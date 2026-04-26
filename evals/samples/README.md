@@ -105,17 +105,22 @@ Artifact-workflow benchmark slices should stay grounded in the current
 sandbox-backed execution path. This repo now ships real local HTML inspection,
 local workspace search, local PPTX-reading benchmark paths through
 Scout/Keeper builtin skills, a governed first-class local browser tool path for
-deterministic Keeper browser automation, and sandbox-backed PPTX generation
-through the artifact-workflow lane. The governed browser proof remains
-intentionally narrow: it covers deterministic local fixture automation, not
-unrestricted external browsing. Live web-search is still a separate gap for
-Scout/Keeper, and Scout/Keeper still do not have a first-class PPTX-generation
-tool, so those broader internet-facing or agent-surface benchmark ideas remain
-intentionally deferred until the product surface exists. Fresh governed browser
-proof now lives at:
+deterministic Keeper browser automation, a governed first-class `search_live`
+path for Scout with deterministic fixture coverage plus provider-backed Tavily
+proof, and sandbox-backed PPTX generation through the artifact-workflow lane.
+The governed browser proof remains intentionally narrow: it covers
+deterministic local fixture automation, not unrestricted external browsing.
+Scout/Keeper still do not have a first-class PPTX-generation tool, so that
+broader agent-surface benchmark idea remains intentionally deferred until the
+product surface exists. Fresh governed browser proof now lives at:
 
 - `.artifacts/evals/keeper-web-browser-tool-use/20260426T011518.190926+0000-keeper-web-browser-tool-use-bgap03-browser-local-proof-clean`
 - `.artifacts/evals/keeper-web-browser-tool-use/20260426T011518.190926+0000-keeper-web-browser-tool-use-bgap03-browser-local-proof-clean/platform-health.json`
+
+Fresh provider-backed live-search proof now lives at:
+
+- `.artifacts/evals/gaia-live-search-provider-proof/20260426T050538.016753+0000-gaia-live-search-provider-proof-bgap05-search-provider-proof-clean`
+- `.artifacts/evals/gaia-live-search-provider-proof/20260426T050538.016753+0000-gaia-live-search-provider-proof-bgap05-search-provider-proof-clean/platform-health.json`
 
 The current gap-closure planning docs live under:
 

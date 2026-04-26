@@ -1104,6 +1104,18 @@ def test_keeper_web_exact_tool_contract_profile_uses_exact_mode() -> None:
     assert judge["command"][-1] == "exact"
 
 
+def test_gaia_exact_tool_contract_profile_uses_exact_mode() -> None:
+    repo_root = Path(__file__).resolve().parents[3]
+    profile = json.loads(
+        (
+            repo_root / "evals" / "profiles" / "gaia.local-chat.tool-contract.exact.template.json"
+        ).read_text(encoding="utf-8")
+    )
+
+    judge = profile["judge"]
+    assert judge["command"][-1] == "exact"
+
+
 def test_keeper_browser_benchmark_source_requires_real_browser_tool_sequence() -> None:
     repo_root = Path(__file__).resolve().parents[3]
     rows = [

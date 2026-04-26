@@ -49,6 +49,7 @@ class _FakeAsyncClient:
 
 @pytest.mark.asyncio
 async def test_tavily_backend_maps_search_results(monkeypatch: pytest.MonkeyPatch) -> None:
+    long_snippet = "A" * 5005
     fake_response = _FakeResponse(
         status_code=200,
         payload={
@@ -57,7 +58,7 @@ async def test_tavily_backend_maps_search_results(monkeypatch: pytest.MonkeyPatc
                 {
                     "title": "OpenHive Search",
                     "url": "https://example.com/openhive-search/",
-                    "content": "Fresh proof",
+                    "content": long_snippet,
                     "published_date": datetime(2024, 4, 1, tzinfo=UTC).isoformat(),
                 }
             ],
@@ -74,6 +75,7 @@ async def test_tavily_backend_maps_search_results(monkeypatch: pytest.MonkeyPatc
     assert response.provider == "tavily"
     assert response.request_id == "req-1"
     assert response.results[0].canonical_id == "https://example.com/openhive-search"
+    assert len(response.results[0].snippet) == 4000
     assert response.results[0].published_at is not None
 
 

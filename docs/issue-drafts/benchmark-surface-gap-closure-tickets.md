@@ -145,6 +145,12 @@ Acceptance criteria:
 - typed inputs, outputs, and failure semantics are covered by tests
 - deterministic local benchmark cases pass green with saved artifacts
 - docs distinguish local deterministic browser proof from broader internet proof
+- detailed implementation spec:
+  - `docs/issue-drafts/browser-tool-mvp-implementation-spec.md`
+- implementation checklist:
+  - `docs/issue-drafts/browser-tool-mvp-implementation-checklist.md`
+- file-by-file plan:
+  - `docs/issue-drafts/browser-tool-mvp-file-plan.md`
 
 Depends on:
 
@@ -233,6 +239,15 @@ Acceptance criteria:
 - deterministic tests cover result-shape semantics without depending on live
   freshness
 - live proof is saved or explicitly marked `blocked_by_environment`
+- detailed implementation spec:
+  - `docs/issue-drafts/live-search-tool-mvp-implementation-spec.md`
+- implementation checklist:
+  - `docs/issue-drafts/live-search-tool-mvp-implementation-checklist.md`
+- file-by-file plan:
+  - `docs/issue-drafts/live-search-tool-mvp-file-plan.md`
+- latest live proof:
+  - `.artifacts/evals/gaia-live-search-provider-proof/20260426T050538.016753+0000-gaia-live-search-provider-proof-bgap05-search-provider-proof-clean`
+  - `.artifacts/evals/gaia-live-search-provider-proof/20260426T050538.016753+0000-gaia-live-search-provider-proof-bgap05-search-provider-proof-clean/platform-health.json`
 
 Depends on:
 

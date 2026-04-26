@@ -95,15 +95,16 @@ class TavilySearchBackend:
 def _map_tavily_result(*, item: dict[str, object], rank: int, topic: str) -> LiveSearchResult:
     url = str(item.get("url", ""))
     raw_published_at = item.get("published_at", item.get("published_date"))
+    canonical_id = _canonicalize_url(url)
     return LiveSearchResult(
         rank=rank,
-        title=str(item.get("title", "")),
-        url=url,
-        canonical_id=_canonicalize_url(url),
-        snippet=str(item.get("content", "")),
+        title=_bounded_text(item.get("title", ""), max_chars=500),
+        url=_bounded_text(url, max_chars=2000),
+        canonical_id=_bounded_text(canonical_id, max_chars=2000),
+        snippet=_bounded_text(item.get("content", ""), max_chars=4000),
         source_type=_source_type(item=item, topic=topic),
         published_at=_coerce_datetime(raw_published_at),
-        domain=_domain_from_url(url),
+        domain=_bounded_text(_domain_from_url(url), max_chars=255),
     )
 
 
@@ -143,3 +144,8 @@ def _canonicalize_url(url: str) -> str:
 def _domain_from_url(url: str) -> str:
     parsed = urlparse(url)
     return parsed.netloc.lower()
+
+
+def _bounded_text(value: object, *, max_chars: int) -> str:
+    text = str(value or "")
+    return text[:max_chars]

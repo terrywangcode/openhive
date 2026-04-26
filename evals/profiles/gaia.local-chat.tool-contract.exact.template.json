@@ -1,0 +1,27 @@
+{
+  "mode": "subprocess",
+  "cwd": ".",
+  "command": [
+    "python3",
+    "scripts/evals/runners/live_local_chat.py",
+    "--case-file",
+    "{case_file}",
+    "--output-file",
+    "{output_file}"
+  ],
+  "env": {},
+  "judge": {
+    "mode": "subprocess",
+    "cwd": ".",
+    "command": [
+      "python3",
+      "scripts/evals/judges/tool_contract.py",
+      "--case-file",
+      "{case_file}",
+      "--output-file",
+      "{output_file}",
+      "--mode",
+      "exact"
+    ]
+  }
+}
