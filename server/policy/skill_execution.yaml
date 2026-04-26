@@ -30,6 +30,7 @@ role_whitelist:
     - discover_capabilities
     - list_assigned_skills
     - run_skill
+    - search_live
     - send_message
     - record_signal
     - recall_memory

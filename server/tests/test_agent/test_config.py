@@ -106,6 +106,7 @@ def test_build_scout_config():
     assert cfg.profile_name == "scout_default"
     assert cfg.rate_limits is not None
     assert cfg.rate_limits.default_rpm == 30
+    assert "search_live" in cfg.tools
 
 
 def test_keeper_system_prompt_contains_project_name():
@@ -126,6 +127,7 @@ def test_scout_system_prompt_comes_from_config():
     assert "test group assistant" in cfg.system_prompt
     assert "list_assigned_skills" in cfg.system_prompt
     assert "discover_capabilities" in cfg.system_prompt
+    assert "search_live" in cfg.system_prompt
 
 
 def test_keeper_tools_list_non_empty():
@@ -135,7 +137,14 @@ def test_keeper_tools_list_non_empty():
 
 def test_scout_tools_list():
     cfg = build_scout_config("test_proj", "oc_group_001", _SAMPLE_GROUP_CONFIG)
-    assert set(cfg.tools) == {"list_assigned_skills", "run_skill", "send_message", "record_signal", "recall_memory"}
+    assert set(cfg.tools) == {
+        "list_assigned_skills",
+        "run_skill",
+        "search_live",
+        "send_message",
+        "record_signal",
+        "recall_memory",
+    }
 
 
 def test_build_keeper_config_accepts_resolved_ai_settings():

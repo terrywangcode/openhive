@@ -141,6 +141,7 @@ def _build_scout_prompt(scout_cfg: dict) -> str:
         "- Use tools to take actions inside your assigned group scope\n"
         "- When asked which skills or capabilities are installed for you, call list_assigned_skills before answering\n"
         "- When you are unsure which installed skill is available, call list_assigned_skills first\n"
+        "- For fresh internet retrieval, use search_live instead of memory or workspace search\n"
         "- When you need a non-visible optional tool, call discover_capabilities "
         "before saying the capability is unavailable\n"
     )
@@ -334,7 +335,7 @@ def build_scout_config(
             compact_enabled=False,
         ),
         llm=llm or LLMConfig(),
-        tools=["list_assigned_skills", "run_skill", "send_message", "record_signal", "recall_memory"],
+        tools=["list_assigned_skills", "run_skill", "search_live", "send_message", "record_signal", "recall_memory"],
         skills=installed_skills,
         rate_limits=_build_rate_limits(project_config or {}),
         profile_name=profile_name or "scout_default",

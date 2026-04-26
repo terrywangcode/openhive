@@ -207,7 +207,9 @@ class ToolRegistry:
                 "run_keeper_skill",
             }
         ),
-        "scout": frozenset({"list_assigned_skills", "run_skill", "send_message", "record_signal", "recall_memory"}),
+        "scout": frozenset(
+            {"list_assigned_skills", "run_skill", "search_live", "send_message", "record_signal", "recall_memory"}
+        ),
         "queen": frozenset({"check_platform_health", "aggregate_metrics", "restart_keeper"}),
         "worker": frozenset({"query_data", "recall_memory"}),
     }

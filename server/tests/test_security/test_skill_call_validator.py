@@ -33,6 +33,7 @@ def test_scout_allowed_tools_pass():
         "discover_capabilities",
         "list_assigned_skills",
         "run_skill",
+        "search_live",
         "send_message",
         "record_signal",
         "recall_memory",

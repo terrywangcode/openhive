@@ -177,7 +177,25 @@
       - `server/hive/capabilities/registry.py`
       - `server/hive/capabilities/bindings.py`
       - `docs/CAPABILITIES.md`
-- next reachable slice: `OH-BGAP-05 slice2 backend implementations and tool wiring`
+  - `slice2-live-search-backends-and-tool-wiring`
+    - proof level: `tested`
+    - commands:
+      - `cd server && .venv/bin/python -m pytest tests/test_search/ tests/test_agent/test_tools/test_search_tools.py tests/test_agent/test_config.py tests/test_security/test_skill_call_validator.py -q`
+      - `cd server && .venv/bin/python -m ruff check hive/search hive/agent/config.py hive/agent/tools/__init__.py hive/agent/tools/search_tools.py hive/agent/tools/registry.py tests/test_search tests/test_agent/test_tools/test_search_tools.py tests/test_agent/test_config.py tests/test_security/test_skill_call_validator.py`
+    - artifact paths:
+      - `server/hive/search/service.py`
+      - `server/hive/search/backends/fixture.py`
+      - `server/hive/search/backends/tavily.py`
+      - `server/hive/agent/tools/search_tools.py`
+      - `server/hive/agent/tools/__init__.py`
+      - `server/hive/agent/config.py`
+      - `server/hive/agent/tools/registry.py`
+      - `server/policy/skill_execution.yaml`
+      - `server/tests/test_search/test_service.py`
+      - `server/tests/test_search/test_fixture_backend.py`
+      - `server/tests/test_search/test_tavily_backend.py`
+      - `server/tests/test_agent/test_tools/test_search_tools.py`
+- next reachable slice: `OH-BGAP-05 slice3 deterministic benchmark case and judge enforcement`
 
 ## OH-KPPTX-04-contract
 - status: closed
