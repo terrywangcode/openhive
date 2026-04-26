@@ -114,6 +114,14 @@ BUILTIN_CAPABILITIES: tuple[CapabilitySpec, ...] = (
         tags=("browser", "session"),
     ),
     CapabilitySpec(
+        id="web.search.live",
+        title="Run governed live web searches",
+        description="Query a governed live-search provider and return normalized source-backed search results.",
+        kind=CapabilityKind.WEB,
+        scope=CapabilityScope.AGENT,
+        tags=("search", "live"),
+    ),
+    CapabilitySpec(
         id="communication.message.send",
         title="Send channel messages",
         description="Deliver outbound messages to channel users or groups through structured adapters.",

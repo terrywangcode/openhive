@@ -160,14 +160,24 @@
 - next reachable slice: `OH-BGAP-05 slice1 live-search contract and capability skeleton`
 
 ## OH-BGAP-05
-- status: blocked
-- proof level: source_only
-- summary: Live search remains deferred because the repo still has no shipped typed live-search runtime/tool surface; only the design spike exists.
-- commands run:
-  - `sed -n '1,220p' docs/issue-drafts/live-search-contract-spike.md`
-- artifact paths:
-  - `docs/issue-drafts/live-search-contract-spike.md`
-- next reachable slice: `none`
+- status: in_progress
+- completed slices:
+  - `slice1-live-search-contract-and-capability-skeleton`
+    - proof level: `tested`
+    - commands:
+      - `cd server && .venv/bin/python -m pytest tests/test_capabilities/test_bindings.py tests/test_capabilities/test_registry.py -q`
+      - `cd server && .venv/bin/python -m ruff check hive/search hive/capabilities tests/test_capabilities`
+    - artifact paths:
+      - `server/hive/search/__init__.py`
+      - `server/hive/search/types.py`
+      - `server/hive/search/errors.py`
+      - `server/hive/search/config.py`
+      - `server/hive/search/backends/__init__.py`
+      - `server/hive/search/backends/base.py`
+      - `server/hive/capabilities/registry.py`
+      - `server/hive/capabilities/bindings.py`
+      - `docs/CAPABILITIES.md`
+- next reachable slice: `OH-BGAP-05 slice2 backend implementations and tool wiring`
 
 ## OH-KPPTX-04-contract
 - status: closed

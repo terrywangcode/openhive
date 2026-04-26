@@ -72,6 +72,7 @@ def test_builtin_registry_contains_expected_core_capabilities() -> None:
     assert "web.browser.session.manage" in ids
     assert "web.browser.page.read" in ids
     assert "web.browser.page.interact" in ids
+    assert "web.search.live" in ids
     assert "core.data.query" in ids
     assert "communication.pm.notify" in ids
     assert "workspace.task.manage" in ids
@@ -98,4 +99,5 @@ def test_builtin_registry_can_filter_browser_capabilities() -> None:
         "web.browser.page.interact",
         "web.browser.page.read",
         "web.browser.session.manage",
+        "web.search.live",
     }

@@ -37,6 +37,7 @@ BUILTIN_TOOL_CAPABILITY_IDS: dict[str, tuple[str, ...]] = {
     "query_data": ("core.data.query",),
     "recall_memory": ("core.memory.recall",),
     "restart_keeper": ("platform.agent.restart",),
+    "search_live": ("web.search.live",),
     "run_project_command": ("workspace.command.exec",),
     "send_message": ("communication.message.send",),
     "start_dev_task": ("workspace.task.manage",),

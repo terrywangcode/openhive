@@ -19,6 +19,9 @@ def test_builtin_tool_capability_bindings_resolve_known_specs() -> None:
     assert [spec.id for spec in resolve_tool_capability_specs("browser_interact")] == [
         "web.browser.page.interact",
     ]
+    assert [spec.id for spec in resolve_tool_capability_specs("search_live")] == [
+        "web.search.live",
+    ]
     assert [spec.id for spec in resolve_tool_capability_specs("query_data")] == [
         "core.data.query",
     ]
