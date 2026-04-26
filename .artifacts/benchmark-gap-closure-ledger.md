@@ -84,19 +84,54 @@
 ## OH-BGAP-08
 - status: closed
 - proof level: live_proven
-- summary: Consolidated the benchmark docs so the repo now names sandbox-backed PPTX generation as a shipped artifact-workflow surface with saved proof, while keeping browser, live-search, and Scout/Keeper PPTX-generation claims deferred.
-- commands run:
-  - `sed -n '70,120p' evals/samples/README.md`
-  - `sed -n '1,40p' docs/issue-drafts/benchmark-surface-gap-closure.md`
-  - `sed -n '250,340p' docs/issue-drafts/benchmark-surface-gap-closure-implementation-draft.md`
-  - `sed -n '292,420p' docs/issue-drafts/benchmark-surface-gap-closure-tickets.md`
-- artifact paths:
-  - `evals/samples/README.md`
-  - `docs/issue-drafts/benchmark-surface-gap-closure.md`
-  - `docs/issue-drafts/benchmark-surface-gap-closure-implementation-draft.md`
-  - `docs/issue-drafts/benchmark-surface-gap-closure-tickets.md`
-  - `.artifacts/evals/terminal-bench-terminal-bench-artifact-workflows/20260424T065303.428843+0000-terminal-bench-terminal-bench-artifact-workflows-bgap07-artifact-pack-isolated-pair`
-- next reachable slice: `OH-BGAP-03 or OH-BGAP-05 remains blocked pending real runtime surfaces`
+- completed slices:
+  - `slice1-doc-consolidation-for-artifact-pptx-truth`
+    - proof level: `live_proven`
+    - commands:
+      - `sed -n '70,120p' evals/samples/README.md`
+      - `sed -n '1,40p' docs/issue-drafts/benchmark-surface-gap-closure.md`
+      - `sed -n '250,340p' docs/issue-drafts/benchmark-surface-gap-closure-implementation-draft.md`
+      - `sed -n '292,420p' docs/issue-drafts/benchmark-surface-gap-closure-tickets.md`
+    - artifact paths:
+      - `evals/samples/README.md`
+      - `docs/issue-drafts/benchmark-surface-gap-closure.md`
+      - `docs/issue-drafts/benchmark-surface-gap-closure-implementation-draft.md`
+      - `docs/issue-drafts/benchmark-surface-gap-closure-tickets.md`
+      - `.artifacts/evals/terminal-bench-terminal-bench-artifact-workflows/20260424T065303.428843+0000-terminal-bench-terminal-bench-artifact-workflows-bgap07-artifact-pack-isolated-pair`
+  - `slice2-audit-event-proof-hardening-and-browser-search-consolidation`
+    - proof level: `live_proven`
+    - commands:
+      - `cd server && .venv/bin/python -m pytest tests/test_runtime/test_eval_harness.py -q -k 'keeper_browser_benchmark_source or gaia_live_search_benchmark_source or tool_contract_judge_requires_expected_tools_and_invocation_counts or tool_contract_judge_fails_when_search_live_trace_is_missing or tool_contract_judge_fails_when_required_run_events_are_missing'`
+      - `cd server && .venv/bin/python -m ruff check ../scripts/evals/judges/tool_contract.py tests/test_runtime/test_eval_harness.py`
+      - `cd server && .venv/bin/python -m pytest tests/test_browser/ tests/test_agent/test_tools/test_browser_tools.py tests/test_agent/test_tools/test_tool_registry_audit.py tests/test_agent/test_config.py tests/test_security/test_skill_call_validator.py tests/test_runtime/test_eval_harness.py -q`
+      - `cd server && .venv/bin/python -m pytest tests/test_search/test_fixture_backend.py tests/test_search/test_tavily_backend.py tests/test_search/test_service.py tests/test_agent/test_tools/test_search_tools.py tests/test_agent/test_config.py tests/test_security/test_skill_call_validator.py tests/test_runtime/test_eval_harness.py -q`
+      - `cd server && .venv/bin/python -m ruff check hive/browser hive/search hive/agent/config.py hive/agent/tools/browser_tools.py hive/agent/tools/search_tools.py tests/test_browser tests/test_search tests/test_agent/test_tools/test_browser_tools.py tests/test_agent/test_tools/test_search_tools.py tests/test_agent/test_tools/test_tool_registry_audit.py tests/test_agent/test_config.py tests/test_security/test_skill_call_validator.py tests/test_runtime/test_eval_harness.py ../scripts/evals/judges/tool_contract.py ../scripts/evals/run_live_benchmark.py`
+      - `cd server && HIVE_WORKSPACE=/Users/terrywong/Downloads/vibe_coding/openhive/.artifacts/runtime-bgap08-audit-proof .venv/bin/python -m uvicorn hive.main:app --port 8088 --log-level warning`
+      - `curl -sS http://127.0.0.1:8088/healthz`
+      - `curl -sS -c .artifacts/logs/bgap08-8088-cookie.txt -H 'Content-Type: application/json' -d '{"username":"admin","password":"admin123"}' http://127.0.0.1:8088/api/auth/login`
+      - `curl -sS -b .artifacts/logs/bgap08-8088-cookie.txt -H 'Content-Type: application/json' -d '{"project_name":"BGAP08 Audit Proof","keywords":["benchmark","browser","search","audit"]}' http://127.0.0.1:8088/api/projects`
+      - `cd server && .venv/bin/python ../scripts/evals/run_live_benchmark.py --benchmark keeper-web --source evals/samples/benchmark-sources/keeper-web-browser-tool-use.jsonl --profile evals/profiles/keeper-web.tool-contract.exact.template.json --pack-id keeper-web-browser-tool-use --project-id bgap08_audit_proof --api-base-url http://127.0.0.1:8088 --label bgap08-browser-audit-proof --meta workstream=bgap08`
+      - `cd server && HIVE_WORKSPACE=/Users/terrywong/Downloads/vibe_coding/openhive/.artifacts/runtime-bgap08-search-fixture-proof HIVE_LIVE_SEARCH_PROVIDER=fixture HIVE_LIVE_SEARCH_FIXTURE_PATH=/Users/terrywong/Downloads/vibe_coding/openhive/evals/samples/search-fixtures/live-search-fixture.json .venv/bin/python -m uvicorn hive.main:app --port 8089 --log-level warning`
+      - `curl -sS http://127.0.0.1:8089/healthz`
+      - `curl -sS -c .artifacts/logs/bgap08-8089-cookie.txt -H 'Content-Type: application/json' -d '{"username":"admin","password":"admin123"}' http://127.0.0.1:8089/api/auth/login`
+      - `curl -sS -b .artifacts/logs/bgap08-8089-cookie.txt -H 'Content-Type: application/json' -d '{"project_name":"BGAP08 Search Fixture Proof","keywords":["benchmark","search","fixture","audit"]}' http://127.0.0.1:8089/api/projects`
+      - `cd server && .venv/bin/python ../scripts/evals/run_live_benchmark.py --benchmark gaia --source evals/samples/benchmark-sources/gaia-live-search-tool-use.jsonl --profile evals/profiles/gaia.local-chat.tool-contract.exact.template.json --pack-id gaia-live-search-tool-use --project-id bgap08_search_fixture_proof --api-base-url http://127.0.0.1:8089 --label bgap08-search-fixture-audit-proof-clean --meta workstream=bgap08`
+    - artifact paths:
+      - `scripts/evals/judges/tool_contract.py`
+      - `server/tests/test_runtime/test_eval_harness.py`
+      - `evals/samples/benchmark-sources/keeper-web-browser-tool-use.jsonl`
+      - `evals/samples/benchmark-sources/gaia-live-search-tool-use.jsonl`
+      - `evals/samples/README.md`
+      - `docs/issue-drafts/benchmark-surface-gap-closure.md`
+      - `docs/issue-drafts/benchmark-surface-gap-closure-implementation-draft.md`
+      - `docs/issue-drafts/benchmark-surface-gap-closure-tickets.md`
+      - `.artifacts/evals/keeper-web-browser-tool-use/20260426T072016.868453+0000-keeper-web-browser-tool-use-bgap08-browser-audit-proof`
+      - `.artifacts/evals/keeper-web-browser-tool-use/20260426T072016.868453+0000-keeper-web-browser-tool-use-bgap08-browser-audit-proof/platform-health.json`
+      - `.artifacts/evals/gaia-live-search-tool-use/20260426T073203.994406+0000-gaia-live-search-tool-use-bgap08-search-fixture-audit-proof-clean`
+      - `.artifacts/evals/gaia-live-search-tool-use/20260426T073203.994406+0000-gaia-live-search-tool-use-bgap08-search-fixture-audit-proof-clean/platform-health.json`
+      - `.artifacts/evals/gaia-live-search-tool-use/20260426T072117.475276+0000-gaia-live-search-tool-use-bgap08-search-fixture-audit-proof`
+      - `.artifacts/evals/external_cases/gaia/gaia-live-search-tooluse-fixture-token/result.json`
+- next reachable slice: `none; broader external browser automation and Scout/Keeper first-class PPTX generation remain truthful missing-surface defers`
 
 ## OH-BGAP-03
 - status: closed

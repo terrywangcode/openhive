@@ -22,9 +22,13 @@ Use it together with:
     - `.artifacts/evals/terminal-bench-terminal-bench-artifact-workflows/20260424T065303.428843+0000-terminal-bench-terminal-bench-artifact-workflows-bgap07-artifact-pack-isolated-pair`
   - builtin local HTML inspection, local workspace search, and local PPTX
     reading through real Scout and Keeper skill paths
+  - a governed first-class local browser tool path for deterministic Keeper
+    browser automation
+  - a governed first-class `search_live` path for Scout, with both
+    deterministic fixture proof and provider-backed Tavily proof
 - Still intentionally not shipped:
-  - Scout or Keeper remote browser automation
-  - Scout or Keeper live web search
+  - unrestricted remote browser automation beyond the governed local browser
+    MVP
   - Scout or Keeper end-to-end PPTX generation
 - Core rule:
   - benchmarks must keep trailing product truth, not leading it

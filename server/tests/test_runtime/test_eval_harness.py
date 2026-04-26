@@ -1145,6 +1145,23 @@ def test_keeper_browser_benchmark_source_requires_real_browser_tool_sequence() -
         "browser_wait_for": 2,
         "browser_close_session": 1,
     }
+    assert browser_case["tool_contract"]["required_run_events"] == [
+        {
+            "event_type": "browser_tool_action",
+            "payload": {
+                "action": "browser_open_session",
+                "origin": "http://127.0.0.1:8765",
+                "success": True,
+            },
+        },
+        {
+            "event_type": "browser_tool_action",
+            "payload": {
+                "action": "browser_close_session",
+                "success": True,
+            },
+        },
+    ]
     assert "fixture_id=benchmark-browser-review" in browser_case["Question"]
     assert "Do not answer from memory" in browser_case["Question"]
     assert "The browser tools are already available to this Keeper session" in browser_case["Question"]
@@ -1167,6 +1184,17 @@ def test_gaia_live_search_benchmark_source_requires_search_live_tool() -> None:
     assert search_case["Final answer"] == "SEARCH-LIVE-FIXTURE-OMEGA"
     assert search_case["tool_contract"]["expected_tools"] == ["search_live"]
     assert search_case["tool_contract"]["required_tool_invocations"] == {"search_live": 1}
+    assert search_case["tool_contract"]["required_run_events"] == [
+        {
+            "event_type": "search_tool_action",
+            "payload": {
+                "provider": "fixture",
+                "query": "openhive fixture search proof token",
+                "result_count": 1,
+                "success": True,
+            },
+        }
+    ]
     assert "search_live tool is already available" in search_case["Question"]
     assert "workspace search" in search_case["Question"]
 
@@ -4126,6 +4154,14 @@ def test_tool_contract_judge_requires_expected_tools_and_invocation_counts(tmp_p
                     "min_tool_calls": 3,
                     "expected_tools": ["discover_capabilities", "run_project_command"],
                     "required_tool_invocations": {"run_project_command": 2},
+                    "required_run_events": [
+                        {
+                            "event_type": "tool_batch_completed",
+                            "payload": {
+                                "tool_count": 3,
+                            },
+                        }
+                    ],
                 },
             }
         ),
@@ -4136,7 +4172,15 @@ def test_tool_contract_judge_requires_expected_tools_and_invocation_counts(tmp_p
         json.dumps(
             {
                 "latest_reply": {"content_text": "command-audit-complete"},
-                "run_detail": {"tool_calls": 3},
+                "run_detail": {
+                    "tool_calls": 3,
+                    "events": [
+                        {
+                            "event_type": "tool_batch_completed",
+                            "payload": {"tool_count": 3},
+                        }
+                    ],
+                },
                 "trace_detail": {
                     "spans": [
                         {"operation": "tool.execute", "attributes": {"tool_name": "discover_capabilities"}},
@@ -4151,6 +4195,7 @@ def test_tool_contract_judge_requires_expected_tools_and_invocation_counts(tmp_p
 
     result = eval_tool_contract.judge(case_file=case_path, output_file=output_path, mode="contains")
     assert result["status"] == "passed"
+    assert result["run_event_summary"]["event_types"] == ["tool_batch_completed"]
 
 
 def test_tool_contract_judge_aggregates_multi_turn_tool_usage(tmp_path: Path) -> None:
@@ -4462,6 +4507,65 @@ def test_tool_contract_judge_fails_when_search_live_trace_is_missing(tmp_path: P
 
     assert result["status"] == "failed"
     assert "missing_expected_tools" in result["failures"]
+
+
+def test_tool_contract_judge_fails_when_required_run_events_are_missing(tmp_path: Path) -> None:
+    case_path = tmp_path / "case.json"
+    case_path.write_text(
+        json.dumps(
+            {
+                "reference_answer": "docs.tavily.com",
+                "tool_contract": {
+                    "min_tool_calls": 1,
+                    "expected_tools": ["search_live"],
+                    "required_tool_invocations": {"search_live": 1},
+                    "required_run_events": [
+                        {
+                            "event_type": "search_tool_action",
+                            "payload": {
+                                "provider": "tavily",
+                                "query": "site:docs.tavily.com Tavily Docs usage",
+                                "success": True,
+                            },
+                        }
+                    ],
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "output.json"
+    output_path.write_text(
+        json.dumps(
+            {
+                "latest_reply": {"content_text": "docs.tavily.com"},
+                "run_detail": {
+                    "tool_calls": 1,
+                    "events": [
+                        {
+                            "event_type": "search_tool_action",
+                            "payload": {
+                                "provider": "fixture",
+                                "query": "openhive fixture search proof token",
+                                "success": True,
+                            },
+                        }
+                    ],
+                },
+                "trace_detail": {
+                    "spans": [
+                        {"operation": "tool.execute", "attributes": {"tool_name": "search_live"}},
+                    ]
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = eval_tool_contract.judge(case_file=case_path, output_file=output_path, mode="exact")
+
+    assert result["status"] == "failed"
+    assert "required_run_events_not_met" in result["failures"]
 
 
 def test_workspace_artifact_judge_validates_exact_json_yaml_and_command_checks(tmp_path: Path) -> None:

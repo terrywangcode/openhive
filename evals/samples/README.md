@@ -108,6 +108,9 @@ Scout/Keeper builtin skills, a governed first-class local browser tool path for
 deterministic Keeper browser automation, a governed first-class `search_live`
 path for Scout with deterministic fixture coverage plus provider-backed Tavily
 proof, and sandbox-backed PPTX generation through the artifact-workflow lane.
+The exact-mode browser and search benchmark cases now also require matching
+runtime audit events, so a bare tool-name hit with the wrong browser origin,
+search provider, or search query no longer counts as proof.
 The governed browser proof remains intentionally narrow: it covers
 deterministic local fixture automation, not unrestricted external browsing.
 Scout/Keeper still do not have a first-class PPTX-generation tool, so that
@@ -116,11 +119,23 @@ product surface exists. Fresh governed browser proof now lives at:
 
 - `.artifacts/evals/keeper-web-browser-tool-use/20260426T011518.190926+0000-keeper-web-browser-tool-use-bgap03-browser-local-proof-clean`
 - `.artifacts/evals/keeper-web-browser-tool-use/20260426T011518.190926+0000-keeper-web-browser-tool-use-bgap03-browser-local-proof-clean/platform-health.json`
+- `.artifacts/evals/keeper-web-browser-tool-use/20260426T072016.868453+0000-keeper-web-browser-tool-use-bgap08-browser-audit-proof`
+- `.artifacts/evals/keeper-web-browser-tool-use/20260426T072016.868453+0000-keeper-web-browser-tool-use-bgap08-browser-audit-proof/platform-health.json`
 
 Fresh provider-backed live-search proof now lives at:
 
 - `.artifacts/evals/gaia-live-search-provider-proof/20260426T050538.016753+0000-gaia-live-search-provider-proof-bgap05-search-provider-proof-clean`
 - `.artifacts/evals/gaia-live-search-provider-proof/20260426T050538.016753+0000-gaia-live-search-provider-proof-bgap05-search-provider-proof-clean/platform-health.json`
+
+Fresh deterministic fixture-backed live-search proof now lives at:
+
+- `.artifacts/evals/gaia-live-search-tool-use/20260426T073203.994406+0000-gaia-live-search-tool-use-bgap08-search-fixture-audit-proof-clean`
+- `.artifacts/evals/gaia-live-search-tool-use/20260426T073203.994406+0000-gaia-live-search-tool-use-bgap08-search-fixture-audit-proof-clean/platform-health.json`
+
+That deterministic search proof requires the backend process itself to be
+launched with `HIVE_LIVE_SEARCH_PROVIDER=fixture` plus
+`HIVE_LIVE_SEARCH_FIXTURE_PATH=evals/samples/search-fixtures/live-search-fixture.json`;
+runner-only env overrides do not reconfigure an already-running server.
 
 The current gap-closure planning docs live under:
 

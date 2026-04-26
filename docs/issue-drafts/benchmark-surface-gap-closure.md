@@ -24,10 +24,16 @@ Status:
     - `.artifacts/evals/terminal-bench-terminal-bench-artifact-workflows/20260424T065303.428843+0000-terminal-bench-terminal-bench-artifact-workflows-bgap07-artifact-pack-isolated-pair`
   - builtin local HTML inspection, local workspace search, and local PPTX
     reading through current Scout and Keeper skill paths
+  - a governed first-class local browser tool path for deterministic Keeper
+    browser automation, with fresh proof under:
+    - `.artifacts/evals/keeper-web-browser-tool-use/20260426T011518.190926+0000-keeper-web-browser-tool-use-bgap03-browser-local-proof-clean`
+  - a governed first-class `search_live` path for Scout, with provider-backed
+    live proof under:
+    - `.artifacts/evals/gaia-live-search-provider-proof/20260426T050538.016753+0000-gaia-live-search-provider-proof-bgap05-search-provider-proof-clean`
 - The remaining gaps are still real product/runtime gaps, not missing benchmark
   authoring:
-  - no real Scout or Keeper remote browser-automation surface
-  - no real Scout or Keeper live web-search surface
+  - no unrestricted remote browser-automation surface beyond the governed local
+    deterministic browser MVP
   - no real Scout or Keeper end-to-end PPTX-generation surface
   - repeated live eval runs can still expose runtime lifecycle pressure if
     agent cleanup regresses, so fresh proof should keep attaching the saved
@@ -183,7 +189,7 @@ For each major item, classify as one of:
 ### Epic: Real Browser Automation Surface
 
 - Type: enabler
-- Current status: `blocked`
+- Current status: `partially_done`
 - Why it exists: local HTML reading is now benchmarked, but operators still
   request truthful coverage for multi-step page navigation and interaction.
 - In scope:
@@ -208,11 +214,10 @@ For each major item, classify as one of:
 - Current truth and evidence already available:
   - builtin HTML reading proves read-only local page inspection through today’s
     skill contract
-  - no current Scout or Keeper tool surface exposes remote navigation or
-    interaction
+  - Keeper now has a governed local browser tool surface with deterministic
+    fixture proof under:
+    - `.artifacts/evals/keeper-web-browser-tool-use/20260426T011518.190926+0000-keeper-web-browser-tool-use-bgap03-browser-local-proof-clean`
 - Missing proof still required:
-  - a real browser-capable tool or execution backend
-  - deterministic local benchmark proof through that tool
   - optional later proof for broader web access if policy allows it
 
 #### Spike: Browser execution model and governance
@@ -248,12 +253,12 @@ For each major item, classify as one of:
   - `server/hive/agent/config.py`
   - runtime support under `server/hive/` or sandbox-backed execution helpers
 - Proof level required: `tested`
-- Status: `blocked`
+- Status: `closed`
 
 ### Epic: Real Live Search Surface
 
 - Type: enabler
-- Current status: `blocked`
+- Current status: `partially_done`
 - Why it exists: seeded workspace search is now benchmarked, but the product
   still lacks a real Scout or Keeper live-search path with typed provenance.
 - In scope:
@@ -273,14 +278,16 @@ For each major item, classify as one of:
   - provider instability leaking into core benchmark determinism
   - missing provenance fields making evaluation ambiguous
   - silent fallback to model memory
-- Proof level required: `live_proven`
 - Current truth and evidence already available:
-  - local workspace search is real and benchmarked
-  - no current Scout or Keeper tool surface provides live internet search
+  - Scout now has a governed first-class `search_live` surface with saved
+    provider-backed proof under:
+    - `.artifacts/evals/gaia-live-search-provider-proof/20260426T050538.016753+0000-gaia-live-search-provider-proof-bgap05-search-provider-proof-clean`
+  - deterministic fixture-backed proof is also available when the backend
+    itself is launched in fixture mode
 - Missing proof still required:
-  - a real search tool with typed source attribution
-  - deterministic contract tests that do not rely on live-provider freshness
-  - benchmark prompts that explicitly require the new tool surface
+  - optional broader role parity if Keeper later needs the same live-search
+    surface
+- Proof level required: `live_proven`
 
 #### Spike: Search backend and contract
 
@@ -315,7 +322,7 @@ For each major item, classify as one of:
   - provider or adapter code under `server/hive/`
   - benchmark judges and runner plumbing
 - Proof level required: `tested`
-- Status: `blocked`
+- Status: `closed`
 
 ### Epic: Real Presentation Generation Surface
 
@@ -386,7 +393,7 @@ For each major item, classify as one of:
 ### Epic: Benchmark Pack Expansion After Surface Availability
 
 - Type: story
-- Current status: `blocked`
+- Current status: `partially_done`
 - Why it exists: benchmark gaps should close only after the underlying product
   surfaces are real and proven.
 - In scope:
@@ -406,9 +413,11 @@ For each major item, classify as one of:
 - Current truth and evidence already available:
   - GAIA, Keeper, and artifact-workflow benchmark slices are green for their
     current supported surfaces
+  - browser and live-search benchmark packs now carry saved proof for their
+    shipped governed surfaces
 - Missing proof still required:
-  - real runtime support for each deferred surface
-  - updated packs, judges, and live artifact evidence
+  - updated packs, judges, and live artifact evidence for any future broader
+    browser or Scout/Keeper PPTX-generation surfaces
 
 #### Story: Add browser, search, and PPT benchmarks only after runtime proof
 

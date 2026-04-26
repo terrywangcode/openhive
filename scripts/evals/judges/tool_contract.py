@@ -38,6 +38,7 @@ def judge(
     tool_contract = _tool_contract(case)
     dev_task_contract = _dev_task_contract(case)
     tool_summary = _tool_summary(output)
+    run_event_summary = _run_event_summary(output)
 
     failures: list[str] = []
     if isinstance(reference, str) and reference:
@@ -80,6 +81,19 @@ def judge(
         }
         if over_invoked:
             failures.append("max_tool_invocations_exceeded")
+
+        required_run_events = _required_run_events(tool_contract.get("required_run_events"))
+        if required_run_events:
+            missing_run_events = [
+                requirement
+                for requirement in required_run_events
+                if not _run_event_requirement_satisfied(
+                    requirement=requirement,
+                    events=run_event_summary["events"],
+                )
+            ]
+            if missing_run_events:
+                failures.append("required_run_events_not_met")
     elif not actual:
         failures.append("missing_tool_contract_and_actual_text")
 
@@ -94,6 +108,10 @@ def judge(
         "tool_contract": tool_contract,
         "dev_task_contract": dev_task_contract,
         "tool_summary": tool_summary,
+        "run_event_summary": {
+            "count": run_event_summary["count"],
+            "event_types": run_event_summary["event_types"],
+        },
         "dev_task_summary": _dev_task_summary(output),
         "failures": failures,
     }
@@ -165,6 +183,23 @@ def _tool_summary(output: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _run_event_summary(output: dict[str, Any]) -> dict[str, Any]:
+    events = _collect_run_events(output)
+    event_types = [
+        event_type
+        for event_type in (
+            _string_or_none(event.get("event_type")) if isinstance(event, dict) else None
+            for event in events
+        )
+        if event_type
+    ]
+    return {
+        "count": len(events),
+        "event_types": event_types,
+        "events": events,
+    }
+
+
 def _dev_task_summary(output: dict[str, Any]) -> dict[str, Any]:
     dev_tasks = output.get("dev_tasks")
     if not isinstance(dev_tasks, list):
@@ -217,6 +252,16 @@ def _collect_trace_details(output: dict[str, Any]) -> list[dict[str, Any]]:
             return details
     detail = _extract_dict(output.get("trace_detail"))
     return [detail] if detail else []
+
+
+def _collect_run_events(output: dict[str, Any]) -> list[dict[str, Any]]:
+    events: list[dict[str, Any]] = []
+    for run_detail in _collect_run_details(output):
+        raw_events = run_detail.get("events")
+        if not isinstance(raw_events, list):
+            continue
+        events.extend(event for event in raw_events if isinstance(event, dict))
+    return events
 
 
 def _extract_dict(value: Any) -> dict[str, Any] | None:
@@ -359,6 +404,50 @@ def _tool_invocation_requirements(value: Any) -> dict[str, int]:
         if minimum >= 0:
             result[key] = minimum
     return result
+
+
+def _required_run_events(value: Any) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, dict)]
+
+
+def _run_event_requirement_satisfied(*, requirement: dict[str, Any], events: list[dict[str, Any]]) -> bool:
+    for event in events:
+        if _event_matches_requirement(event=event, requirement=requirement):
+            return True
+    return False
+
+
+def _event_matches_requirement(*, event: dict[str, Any], requirement: dict[str, Any]) -> bool:
+    expected_event_type = requirement.get("event_type")
+    if expected_event_type is not None and event.get("event_type") != expected_event_type:
+        return False
+
+    expected_category = requirement.get("category")
+    if expected_category is not None and event.get("category") != expected_category:
+        return False
+
+    expected_payload = requirement.get("payload")
+    if expected_payload is not None and not _json_subset_matches(expected_payload, event.get("payload")):
+        return False
+
+    return True
+
+
+def _json_subset_matches(expected: Any, actual: Any) -> bool:
+    if isinstance(expected, dict):
+        if not isinstance(actual, dict):
+            return False
+        return all(
+            isinstance(key, str) and key in actual and _json_subset_matches(value, actual[key])
+            for key, value in expected.items()
+        )
+    if isinstance(expected, list):
+        if not isinstance(actual, list) or len(actual) < len(expected):
+            return False
+        return all(_json_subset_matches(value, actual[index]) for index, value in enumerate(expected))
+    return actual == expected
 
 
 def _string_or_none(value: Any) -> str | None:

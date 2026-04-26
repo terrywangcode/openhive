@@ -408,11 +408,15 @@ Blocks:
 
 Current status:
 
-- `closed` for the shipped `OH-BGAP-07` subset only
+- `closed` for the shipped `OH-BGAP-03`, `OH-BGAP-05`, and `OH-BGAP-07`
+  subsets within their current truthful boundaries
 - current consolidation proof:
   - `evals/samples/README.md`
   - `docs/issue-drafts/benchmark-surface-gap-closure.md`
   - `docs/issue-drafts/benchmark-surface-gap-closure-implementation-draft.md`
+  - `.artifacts/evals/keeper-web-browser-tool-use/20260426T072016.868453+0000-keeper-web-browser-tool-use-bgap08-browser-audit-proof`
+  - `.artifacts/evals/gaia-live-search-tool-use/20260426T073203.994406+0000-gaia-live-search-tool-use-bgap08-search-fixture-audit-proof-clean`
+  - `.artifacts/evals/gaia-live-search-provider-proof/20260426T050538.016753+0000-gaia-live-search-provider-proof-bgap05-search-provider-proof-clean`
   - `.artifacts/evals/terminal-bench-terminal-bench-artifact-workflows/20260424T065303.428843+0000-terminal-bench-terminal-bench-artifact-workflows-bgap07-artifact-pack-isolated-pair`
 
 ## Recommended Order
@@ -433,7 +437,8 @@ Current status:
   - local HTML inspection is implemented
   - local workspace search is implemented
   - local PPTX reading is implemented
+  - governed local deterministic Keeper browser automation is implemented
+  - governed Scout live search is implemented
   - sandbox-backed artifact-workflow PPTX generation is implemented
-  - remote browser automation and live web search are still separate gaps until
-    the runtime surfaces are shipped
+  - unrestricted external browser automation remains a separate future gap
   - Scout and Keeper still do not have a first-class PPTX-generation surface
