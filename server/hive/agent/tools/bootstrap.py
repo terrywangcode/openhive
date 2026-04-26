@@ -14,6 +14,7 @@ class ToolModuleSpec:
     module_path: str
     packaging: Literal["core", "optional_builtin"]
     extension_id: str | None = None
+    tool_names: tuple[str, ...] = ()
 
 
 CORE_TOOL_MODULE_SPECS: tuple[ToolModuleSpec, ...] = (
@@ -28,11 +29,20 @@ OPTIONAL_BUILTIN_TOOL_MODULE_SPECS: tuple[ToolModuleSpec, ...] = (
         module_path="hive.agent.tools.browser_tools",
         packaging="optional_builtin",
         extension_id="plugin.governed.browser",
+        tool_names=(
+            "browser_open_session",
+            "browser_navigate",
+            "browser_wait_for",
+            "browser_snapshot",
+            "browser_interact",
+            "browser_close_session",
+        ),
     ),
     ToolModuleSpec(
         module_path="hive.agent.tools.search_tools",
         packaging="optional_builtin",
         extension_id="plugin.live.search",
+        tool_names=("search_live",),
     ),
 )
 
@@ -54,3 +64,13 @@ def load_default_tool_modules() -> None:
 
     load_tool_modules(CORE_TOOL_MODULE_SPECS)
     load_tool_modules(OPTIONAL_BUILTIN_TOOL_MODULE_SPECS)
+
+
+def optional_builtin_tool_names_by_extension_id() -> dict[str, tuple[str, ...]]:
+    """Return the shipped optional built-in tool families keyed by extension id."""
+
+    return {
+        spec.extension_id: spec.tool_names
+        for spec in OPTIONAL_BUILTIN_TOOL_MODULE_SPECS
+        if spec.extension_id is not None and spec.tool_names
+    }

@@ -49,11 +49,24 @@ def _keeper_skill_names(workspace: Path, project_id: str) -> list[str]:
     return [entry["name"] for entry in entries if isinstance(entry, dict)]
 
 
+def _keeper_enabled_extensions(workspace: Path, project_id: str) -> list[str]:
+    config = yaml.safe_load((workspace / project_id / "config.yaml").read_text(encoding="utf-8")) or {}
+    entries = config.get("keeper", {}).get("enabled_extensions", [])
+    return [entry for entry in entries if isinstance(entry, str)]
+
+
 def _scout_skill_entries(workspace: Path, project_id: str, group_id: str) -> list[dict[str, object]]:
     config_path = workspace / project_id / "groups" / group_id / "config.yaml"
     config = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
     entries = config.get("installed_skills", [])
     return [entry for entry in entries if isinstance(entry, dict)]
+
+
+def _scout_enabled_extensions(workspace: Path, project_id: str, group_id: str) -> list[str]:
+    config_path = workspace / project_id / "groups" / group_id / "config.yaml"
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+    entries = config.get("enabled_extensions", [])
+    return [entry for entry in entries if isinstance(entry, str)]
 
 
 def _scalar_result_many(items):
@@ -132,6 +145,7 @@ async def test_project_assignment_materializes_keeper_document_skills(tmp_path: 
         "document-reader-pdf",
         "document-reader-xlsx",
     )
+    assert _keeper_enabled_extensions(workspace, project_id) == ["skill_pack.document.reader"]
 
 
 @pytest.mark.asyncio
@@ -200,6 +214,7 @@ async def test_agent_assignment_materializes_scout_document_skills(tmp_path: Pat
         "document-reader-pdf",
         "document-reader-xlsx",
     )
+    assert _scout_enabled_extensions(workspace, project_id, group_id) == ["bundle.document.assistant"]
 
 
 @pytest.mark.asyncio
@@ -255,6 +270,7 @@ async def test_disable_or_remove_revokes_managed_document_skills(tmp_path: Path)
     )
 
     assert _keeper_skill_names(workspace, project_id) == []
+    assert _keeper_enabled_extensions(workspace, project_id) == []
     assert result.keeper.removed_skills == (
         "document-reader-docx",
         "document-reader-pdf",
@@ -305,3 +321,48 @@ async def test_presentation_bundle_assignment_keeps_keeper_skill_inventory_uncha
     assert _keeper_skill_names(workspace, project_id) == []
     assert result.keeper.added_skills == ()
     assert result.keeper.active_managed_skills == ()
+    assert _keeper_enabled_extensions(workspace, project_id) == ["bundle.presentation.authoring"]
+
+
+@pytest.mark.asyncio
+async def test_project_assignment_materializes_keeper_enabled_browser_extension(tmp_path: Path) -> None:
+    workspace = tmp_path / "projects"
+    project_id = "proj-browser"
+    _write_project_config(workspace, project_id)
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result_many(
+            [
+                ExtensionAssignment(
+                    project_id=project_id,
+                    extension_id="plugin.governed.browser",
+                    version="0.9.0",
+                    assignment_type="project",
+                    agent_id="",
+                    enabled=True,
+                    assigned_by="ou_admin",
+                )
+            ]
+        ),
+        _scalar_result_many([]),
+    ]
+
+    service = build_local_extension_marketplace_service(workspace)
+    service.install_extension(
+        source_id="builtin",
+        extension_id="plugin.governed.browser",
+        version="0.9.0",
+        installed_by="ou_admin",
+    )
+    service.set_enabled(extension_id="plugin.governed.browser", enabled=True)
+
+    await sync_extension_managed_skills_for_project(
+        session=session,
+        workspace=workspace,
+        service=service,
+        project_id=project_id,
+    )
+
+    assert _keeper_skill_names(workspace, project_id) == []
+    assert _keeper_enabled_extensions(workspace, project_id) == ["plugin.governed.browser"]

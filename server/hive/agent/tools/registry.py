@@ -22,6 +22,7 @@ from hive.agent.hooks import HookContext, ToolHookPayload
 from hive.agent.runtime_policy import RuntimePolicy, build_runtime_policy
 from hive.agent.tools import system_tools as _system_tools  # noqa: F401
 from hive.agent.tools.base import TOOL_REGISTRY, Tool
+from hive.agent.tools.bootstrap import optional_builtin_tool_names_by_extension_id
 from hive.agent.tools.orchestration import (
     PreparedToolCall,
     ToolArtifactClass,
@@ -68,7 +69,7 @@ _STARTER_EXTENSION_SPECS: tuple[_StarterExtensionSpec, ...] = (
     _StarterExtensionSpec(
         bundle_id="bundle.web.browser",
         extension_ids=("plugin.governed.browser",),
-        activation_mode="enabled_extensions",
+        activation_mode="target_enabled_extensions",
         query_terms=(
             "governed browser",
             "browser session",
@@ -85,6 +86,21 @@ _STARTER_EXTENSION_SPECS: tuple[_StarterExtensionSpec, ...] = (
             "github",
             "github.com",
             "bing",
+        ),
+    ),
+    _StarterExtensionSpec(
+        bundle_id="bundle.live.search",
+        extension_ids=("plugin.live.search",),
+        activation_mode="enabled_extensions",
+        query_terms=(
+            "live search",
+            "fresh search",
+            "web search",
+            "search the web",
+            "latest information",
+            "current information",
+            "recent information",
+            "live results",
         ),
     ),
     _StarterExtensionSpec(
@@ -125,6 +141,9 @@ _STARTER_EXTENSION_SPECS: tuple[_StarterExtensionSpec, ...] = (
         ),
     ),
 )
+
+_OPTIONAL_BUILTIN_TOOL_NAMES_BY_EXTENSION_ID = optional_builtin_tool_names_by_extension_id()
+_RUNTIME_GATED_OPTIONAL_EXTENSION_IDS = frozenset({"plugin.governed.browser"})
 
 
 _TOOL_TO_CHANGE_TYPE: dict[str, str] = {
@@ -272,6 +291,7 @@ class ToolRegistry:
         self._discoverability_enabled = False
         self._last_notify_pm_issue_key: str | None = None
         self._starter_extension_entries_cache: dict[str, dict[str, object]] | None = None
+        self._target_enabled_extension_ids: set[str] = set()
 
         for name in tool_names:
             tool_cls = TOOL_REGISTRY.get(name)
@@ -292,6 +312,7 @@ class ToolRegistry:
                 logger.warning("tool.not_found_in_registry", tool=name)
 
         self._set_installed_skills(skills)
+        self._refresh_target_enabled_extensions_from_runtime_state()
         self._configure_discoverability()
 
     def schemas(self) -> list[dict]:
@@ -566,18 +587,8 @@ class ToolRegistry:
         if entries is None:
             return
         self._set_installed_skills(entries)
-        if (
-            not self._discoverability_enabled
-            and (self._discoverable_tool_names or self._installed_skill_names or self._starter_extensions_available())
-        ):
-            discover_tool = TOOL_REGISTRY["discover_capabilities"](
-                scope=self.scope,
-                capability_provider=self,
-            )
-            self._tools["discover_capabilities"] = discover_tool
-            self._tool_order.append("discover_capabilities")
-            self._exposed_tool_names.add("discover_capabilities")
-            self._discoverability_enabled = True
+        self._refresh_target_enabled_extensions_from_runtime_state()
+        self._configure_discoverability()
         logger.info(
             "tool.installed_skill_state_refreshed",
             agent_id=self.scope.agent_id,
@@ -618,21 +629,78 @@ class ToolRegistry:
         installed_entries = group_config.get("installed_skills", [])
         return list(installed_entries) if isinstance(installed_entries, list) else []
 
+    def _refresh_target_enabled_extensions_from_runtime_state(self) -> None:
+        self._target_enabled_extension_ids = set(self._load_target_enabled_extension_ids())
+
+    def _load_target_enabled_extension_ids(self) -> tuple[str, ...]:
+        role = self.scope.agent_id.split(":", 1)[0]
+        if role == "keeper":
+            try:
+                project_config = load_project_config(self.scope.project_id)
+            except Exception:
+                return ()
+            keeper_block = project_config.get("keeper")
+            keeper_config = keeper_block if isinstance(keeper_block, dict) else {}
+            enabled_extensions = keeper_config.get("enabled_extensions", [])
+            if not isinstance(enabled_extensions, list):
+                return ()
+            return tuple(item for item in enabled_extensions if isinstance(item, str) and item)
+
+        if role == "scout" and self.scope.group_id:
+            try:
+                group_config = load_group_config(self.scope.project_id, self.scope.group_id)
+            except Exception:
+                return ()
+            enabled_extensions = group_config.get("enabled_extensions", [])
+            if not isinstance(enabled_extensions, list):
+                return ()
+            return tuple(item for item in enabled_extensions if isinstance(item, str) and item)
+
+        return ()
+
+    def _gated_optional_tool_names(self) -> set[str]:
+        gated: set[str] = set()
+        for extension_id in _RUNTIME_GATED_OPTIONAL_EXTENSION_IDS:
+            gated.update(_OPTIONAL_BUILTIN_TOOL_NAMES_BY_EXTENSION_ID.get(extension_id, ()))
+        return gated
+
+    def _active_gated_optional_tool_names(self) -> set[str]:
+        active: set[str] = set()
+        for extension_id in _RUNTIME_GATED_OPTIONAL_EXTENSION_IDS:
+            if extension_id not in self._target_enabled_extension_ids:
+                continue
+            active.update(_OPTIONAL_BUILTIN_TOOL_NAMES_BY_EXTENSION_ID.get(extension_id, ()))
+        return active
+
     def _configure_discoverability(self) -> None:
         role = self.scope.agent_id.split(":", 1)[0]
-        core_names = self._CORE_TOOLS_BY_ROLE.get(role, frozenset())
-        self._exposed_tool_names = {name for name in self._tool_order if name in core_names}
+        core_names = set(self._CORE_TOOLS_BY_ROLE.get(role, frozenset()))
+        gated_optional_tool_names = self._gated_optional_tool_names()
+        active_gated_optional_tool_names = self._active_gated_optional_tool_names()
+        self._exposed_tool_names = {
+            name
+            for name in self._tool_order
+            if (
+                name in core_names
+                and (
+                    name not in gated_optional_tool_names
+                    or name in active_gated_optional_tool_names
+                )
+            )
+        }
         self._discoverable_tool_names = set(self._tool_order) - self._exposed_tool_names
         self._discoverability_enabled = bool(
             self._discoverable_tool_names or self._installed_skill_names or self._starter_extensions_available()
         )
         if self._discoverability_enabled:
-            discover_tool = TOOL_REGISTRY["discover_capabilities"](
-                scope=self.scope,
-                capability_provider=self,
-            )
-            self._tools["discover_capabilities"] = discover_tool
-            self._tool_order.append("discover_capabilities")
+            if "discover_capabilities" not in self._tools:
+                discover_tool = TOOL_REGISTRY["discover_capabilities"](
+                    scope=self.scope,
+                    capability_provider=self,
+                )
+                self._tools["discover_capabilities"] = discover_tool
+            if "discover_capabilities" not in self._tool_order:
+                self._tool_order.append("discover_capabilities")
             self._exposed_tool_names.add("discover_capabilities")
         else:
             self._exposed_tool_names = set(self._tool_order)
@@ -854,6 +922,14 @@ class ToolRegistry:
                 "recommended_assignment_type": None,
                 "activation_state": "active",
             }
+        if spec.activation_mode == "target_enabled_extensions" and any(
+            entry["extension_id"] in self._target_enabled_extension_ids for entry in entries
+        ):
+            return {
+                "matched_extensions": [],
+                "recommended_assignment_type": None,
+                "activation_state": "active",
+            }
         if spec.activation_mode == "enabled_extensions" and any(
             bool(entry["enabled"]) and entry["install_state"] == "installed"
             for entry in entries
@@ -883,8 +959,16 @@ class ToolRegistry:
                 "enabled": entry["enabled"],
                 "activation_state": "active"
                 if (
+                    entry["extension_id"] in self._target_enabled_extension_ids
+                    or (
+                        spec.activation_mode == "enabled_extensions"
+                        and bool(entry["enabled"])
+                        and entry["install_state"] == "installed"
+                    )
+                    or (
                     set(self._starter_entry_string_list(entry, "resolved_skill_names"))
                     & set(self._installed_skill_names)
+                    )
                 )
                 else activation_state,
                 "resolved_skill_names": entry["resolved_skill_names"],

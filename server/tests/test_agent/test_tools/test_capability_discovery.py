@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+import yaml
 
 from hive import runtime_workspace
 from hive.agent.scope import AgentScope
@@ -71,6 +72,29 @@ def _use_tmp_runtime_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(runtime_workspace, "_REPO_ROOT", tmp_path)
 
 
+def _write_project_config(
+    root: Path,
+    *,
+    project_id: str,
+    enabled_extensions: list[str] | None = None,
+) -> None:
+    project_dir = root / "projects" / project_id
+    project_dir.mkdir(parents=True, exist_ok=True)
+    (project_dir / "config.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "project": {"id": project_id},
+                "keeper": {
+                    "installed_skills": [],
+                    "enabled_extensions": enabled_extensions or [],
+                },
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+
+
 def test_schemas_hide_discoverable_keeper_tools_until_discovered():
     registry = ToolRegistry(
         tool_names=["query_data", "install_skill", "run_project_command"],
@@ -87,6 +111,61 @@ def test_schemas_hide_discoverable_keeper_tools_until_discovered():
     assert "install_skill" not in names
     assert query_schema["capability_ids"] == ["core.data.query"]
     assert query_schema["capabilities"][0]["title"] == "Query scoped data"
+
+
+def test_browser_tools_are_hidden_until_browser_extension_is_active(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    _use_tmp_runtime_workspace(tmp_path, monkeypatch)
+    _write_project_config(tmp_path, project_id="proj_caps")
+
+    registry = ToolRegistry(
+        tool_names=[
+            "browser_open_session",
+            "browser_navigate",
+            "browser_wait_for",
+            "browser_snapshot",
+            "browser_interact",
+            "browser_close_session",
+            "query_data",
+        ],
+        scope=_keeper_scope(),
+    )
+
+    names = [schema["name"] for schema in registry.schemas()]
+
+    assert "query_data" in names
+    assert "discover_capabilities" in names
+    assert "browser_open_session" not in names
+    assert "browser_snapshot" not in names
+
+
+def test_browser_tools_are_exposed_after_browser_extension_activation_sync(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    _use_tmp_runtime_workspace(tmp_path, monkeypatch)
+    _write_project_config(tmp_path, project_id="proj_caps", enabled_extensions=["plugin.governed.browser"])
+
+    registry = ToolRegistry(
+        tool_names=[
+            "browser_open_session",
+            "browser_navigate",
+            "browser_wait_for",
+            "browser_snapshot",
+            "browser_interact",
+            "browser_close_session",
+            "query_data",
+        ],
+        scope=_keeper_scope(),
+    )
+
+    names = [schema["name"] for schema in registry.schemas()]
+
+    assert "browser_open_session" in names
+    assert "browser_snapshot" in names
+    assert "browser_close_session" in names
 
 
 @pytest.mark.asyncio
@@ -305,18 +384,7 @@ async def test_discover_capabilities_marks_browser_starter_active_after_enable(
 ):
     _use_tmp_runtime_workspace(tmp_path, monkeypatch)
     _link_builtin_skills(tmp_path)
-    (tmp_path / "projects" / "proj_caps").mkdir(parents=True, exist_ok=True)
-
-    from hive.extensions.hub import build_local_extension_marketplace_service
-
-    service = build_local_extension_marketplace_service(tmp_path / "projects")
-    service.install_extension(
-        source_id="builtin",
-        extension_id="plugin.governed.browser",
-        version="0.9.0",
-        installed_by="ou_admin",
-    )
-    service.set_enabled(extension_id="plugin.governed.browser", enabled=True)
+    _write_project_config(tmp_path, project_id="proj_caps", enabled_extensions=["plugin.governed.browser"])
 
     registry = ToolRegistry(
         tool_names=["query_data"],

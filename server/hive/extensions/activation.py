@@ -133,10 +133,17 @@ async def sync_extension_managed_skills_for_project(
         target_kind="keeper",
         target_id=project_id,
     )
+    active_keeper_extensions = _build_active_extension_ids(
+        assignments=assignment_rows,
+        installed_lookup=installed_lookup,
+        target_kind="keeper",
+        target_id=project_id,
+    )
     keeper_result = _sync_keeper_config(
         workspace=workspace,
         project_id=project_id,
         desired_skill_origins=desired_keeper,
+        active_extension_ids=active_keeper_extensions,
     )
 
     scout_results: list[TargetSkillSyncResult] = []
@@ -157,6 +164,12 @@ async def sync_extension_managed_skills_for_project(
             target_kind="scout",
             target_id=scout_row.id,
         )
+        active_scout_extensions = _build_active_extension_ids(
+            assignments=assignment_rows,
+            installed_lookup=installed_lookup,
+            target_kind="scout",
+            target_id=scout_row.id,
+        )
         scout_results.append(
             _sync_scout_config(
                 workspace=workspace,
@@ -164,6 +177,7 @@ async def sync_extension_managed_skills_for_project(
                 agent_id=scout_row.id,
                 group_id=group_id,
                 desired_skill_origins=desired_scout,
+                active_extension_ids=active_scout_extensions,
             )
         )
 
@@ -241,6 +255,31 @@ def _build_desired_skill_origins(
     }
 
 
+def _build_active_extension_ids(
+    *,
+    assignments: tuple[ExtensionAssignment, ...],
+    installed_lookup: dict[str, InstalledExtensionRecord],
+    target_kind: Literal["keeper", "scout"],
+    target_id: str,
+) -> tuple[str, ...]:
+    active_extension_ids: set[str] = set()
+    expected_assignment_type: Literal["project", "agent"] = "project" if target_kind == "keeper" else "agent"
+
+    for assignment in assignments:
+        row = _as_extension_assignment_row(assignment)
+        if row.assignment_type != expected_assignment_type:
+            continue
+        if target_kind == "scout" and row.agent_id != target_id:
+            continue
+
+        installed_record = installed_lookup.get(row.extension_id)
+        if installed_record is None or not installed_record.enabled or installed_record.version != row.version:
+            continue
+        active_extension_ids.add(row.extension_id)
+
+    return tuple(sorted(active_extension_ids))
+
+
 def _resolve_extension_skill_names(
     *,
     extension_id: str,
@@ -284,6 +323,7 @@ def _sync_keeper_config(
     workspace: Path,
     project_id: str,
     desired_skill_origins: dict[str, tuple[DerivedSkillOrigin, ...]],
+    active_extension_ids: tuple[str, ...],
 ) -> TargetSkillSyncResult:
     config_path = workspace / project_id / "config.yaml"
     config = _read_yaml_required(config_path)
@@ -297,6 +337,7 @@ def _sync_keeper_config(
         target_id=project_id,
     )
     keeper_config["installed_skills"] = synced_entries
+    keeper_config["enabled_extensions"] = list(active_extension_ids)
     config["keeper"] = keeper_config
     _write_yaml(config_path, config)
     return result
@@ -309,6 +350,7 @@ def _sync_scout_config(
     agent_id: str,
     group_id: str,
     desired_skill_origins: dict[str, tuple[DerivedSkillOrigin, ...]],
+    active_extension_ids: tuple[str, ...],
 ) -> TargetSkillSyncResult:
     config_path = workspace / project_id / "groups" / group_id / "config.yaml"
     config = _read_yaml_required(config_path)
@@ -321,6 +363,7 @@ def _sync_scout_config(
         target_id=agent_id,
     )
     config["installed_skills"] = synced_entries
+    config["enabled_extensions"] = list(active_extension_ids)
     _write_yaml(config_path, config)
     return result
 

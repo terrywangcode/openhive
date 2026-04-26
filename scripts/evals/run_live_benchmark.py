@@ -130,6 +130,15 @@ def run_live_benchmark(
             workspace_root=workspace_root,
             workspace_map_path=workspace_map_path,
         )
+    requires_browser_fixture = _generated_cases_require_browser_fixture(generated["case_dir"])
+    if requires_browser_fixture:
+        _ensure_builtin_extension_active_for_project(
+            project_id=project_id,
+            extension_id="plugin.governed.browser",
+            api_base_url=api_base_url,
+            username=username,
+            password=password,
+        )
 
     env_updates = {
         "HIVE_API_BASE_URL": api_base_url,
@@ -149,7 +158,7 @@ def run_live_benchmark(
         env_updates.update(_live_search_env_updates(root=base))
 
     with ExitStack() as stack:
-        if _generated_cases_require_browser_fixture(generated["case_dir"]):
+        if requires_browser_fixture:
             stack.enter_context(
                 browser_fixture_server(
                     output_root=resolve_repo_path(".artifacts/evals/browser-fixtures", root=base),
@@ -270,6 +279,91 @@ def _reset_keeper_benchmark_skill_state(
             raise RuntimeError(
                 f"Unexpected Keeper benchmark skill reset status for {skill_name}: {status!r}"
             )
+
+
+def _ensure_builtin_extension_active_for_project(
+    *,
+    project_id: str,
+    extension_id: str,
+    api_base_url: str,
+    username: str,
+    password: str,
+) -> None:
+    client = LiveApiClient(
+        base_url=api_base_url,
+        username=username,
+        password=password,
+    )
+    client.login()
+
+    catalog_response = expect_success(
+        request_json_with_retry(
+            client,
+            "GET",
+            f"/api/extensions/catalog?q={extension_id}",
+            context=f"resolve builtin extension {extension_id}",
+        ),
+        context=f"resolve builtin extension {extension_id}",
+    )
+    items = catalog_response.get("items")
+    if not isinstance(items, list):
+        raise RuntimeError(f"Extension catalog response for {extension_id!r} did not include an items list.")
+    catalog_entry = next(
+        (
+            item
+            for item in items
+            if isinstance(item, dict)
+            and item.get("extension_id") == extension_id
+            and item.get("source_id") == "builtin"
+        ),
+        None,
+    )
+    if catalog_entry is None:
+        raise RuntimeError(f"Built-in extension {extension_id!r} was not found in the local catalog.")
+
+    version = catalog_entry.get("version")
+    if not isinstance(version, str) or not version:
+        raise RuntimeError(f"Built-in extension {extension_id!r} did not expose a catalog version.")
+
+    expect_success(
+        request_json_with_retry(
+            client,
+            "POST",
+            "/api/extensions/install",
+            payload={
+                "source_id": "builtin",
+                "extension_id": extension_id,
+                "version": version,
+            },
+            context=f"install builtin extension {extension_id}",
+        ),
+        context=f"install builtin extension {extension_id}",
+    )
+    expect_success(
+        request_json_with_retry(
+            client,
+            "POST",
+            f"/api/extensions/{extension_id}/enable",
+            payload={"enabled": True},
+            context=f"enable builtin extension {extension_id}",
+        ),
+        context=f"enable builtin extension {extension_id}",
+    )
+    expect_success(
+        request_json_with_retry(
+            client,
+            "POST",
+            "/api/extensions/assign",
+            payload={
+                "project_id": project_id,
+                "extension_id": extension_id,
+                "version": version,
+                "assignment_type": "project",
+            },
+            context=f"assign builtin extension {extension_id}",
+        ),
+        context=f"assign builtin extension {extension_id}",
+    )
 
 
 def _ensure_workspace_mapping_available(
