@@ -70,6 +70,7 @@ Responsibilities:
 - install extensions into the instance
 - enable or disable extensions
 - assign extensions, bundles, or blueprints to projects and agents
+- manage project-scoped extension authorization for PM-facing project operations
 - apply trust-tier and policy checks before activation
 
 ### 2. Community Marketplace
@@ -137,6 +138,18 @@ source sync/import, install/enable flows, and assignment policy.
 
 See `docs/community-marketplace-bootstrap.md` for the explicit bootstrap plan
 and the first contract slice expected by the local sync implementation.
+
+## Project Authorization Layer
+
+The marketplace install state is not the full project-governance story.
+OpenHive now separates three concerns:
+
+- instance install state — whether the extension is available in this OpenHive deployment
+- project authorization — whether a PM may assign or customize the extension in one project
+- concrete assignment — which Keeper or Scout target currently carries the extension-derived runtime copy
+
+This keeps PM-facing project operations extension-first without collapsing the
+runtime back into raw skill-governance terms.
 
 ## Product Model
 

@@ -269,6 +269,47 @@ class AssignExtensionRequest(BaseModel):
     agent_id: str | None = None
 ```
 
+### 3.6a Project Extension Authorization
+
+`GET /api/extensions/projects/{project_id}/authorizations`
+
+Admin reads the project-scoped authorization records.
+
+`PUT /api/extensions/projects/{project_id}/authorizations/{extension_id}`
+
+Admin creates or updates one authorization record that is distinct from the
+installed-extension record and from concrete assignment rows.
+
+Suggested response payload fields:
+
+- `project_id`
+- `extension_id`
+- `operator_user_id`
+- `rights.can_assign`
+- `rights.can_edit_local_copy`
+- `rights.can_pin_version`
+- `rights.can_upgrade_version`
+- `rights.can_override_source`
+- `rights.can_promote_shared`
+- `created_at`
+- `updated_at`
+- `updated_by`
+
+`DELETE /api/extensions/projects/{project_id}/authorizations/{extension_id}`
+
+Admin revokes one authorization record.
+
+### 3.6b List PM-Visible Authorized Extensions
+
+`GET /api/extensions/projects/{project_id}/authorized`
+
+Returns only the extensions visible to the current operator in the current
+project, plus the matching authorization record and any concrete assignment
+rows.
+
+This is the PM-facing project install source. It intentionally replaces the raw
+skill-catalog view as the normal PM dashboard abstraction.
+
 ### 3.7 List Marketplace Sources
 
 `GET /api/extensions/sources`

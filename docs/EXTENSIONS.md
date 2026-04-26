@@ -196,6 +196,31 @@ The trust tier influences:
    without disabling the extension instance-wide.
 8. The platform exposes only the capabilities allowed by policy.
 
+## Project Authorization And PM Operations
+
+OpenHive now treats extensions as the PM-facing project operations model.
+Installed skills still exist, but they are the runtime activation lane rather
+than the primary product abstraction.
+
+Current project rules:
+
+- instance-level install, enable, and trust decisions still happen in the
+  Extension Hub
+- admin authorizes an extension for a project before PM can use it there
+- each authorization can independently control `can_assign`,
+  `can_edit_local_copy`, `can_pin_version`, `can_upgrade_version`,
+  `can_override_source`, and `can_promote_shared`
+- PM project settings show only authorized extensions for the current project
+  and target agent
+- PM local-copy editing is allowed by default for extension-managed installed
+  copies unless admin revokes that right
+- direct skill-install APIs remain advanced or admin compatibility lanes during
+  migration; they are not the normal PM flow
+
+This keeps the public model simple: PM works with project extensions, while the
+runtime still executes auditable installed-skill assignments and materialized
+agent-local copies.
+
 ## What Ships With OpenHive
 
 OpenHive should ship with:
