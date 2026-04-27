@@ -25,6 +25,7 @@ from packages.shared.api_types import (
     AIProviderCatalogUpdateRequest,
     AIProviderEntry,
     AIProviderSecretWriteRequest,
+    ArchivedOrphanedProjectResult,
     ArchiveOrphanedProjectsRequest,
     ArchiveOrphanedProjectsResponse,
     AuthorizedUser,
@@ -41,6 +42,7 @@ from packages.shared.api_types import (
     QueenMonitorStatus,
     ReissueActivationResponse,
     ResetPasswordRequest,
+    SkippedOrphanedProjectResult,
     SpanDetail,
     UpdateUserFeishuBindingRequest,
 )
@@ -60,7 +62,14 @@ from hive.agent.provider_catalog import (
     upsert_platform_provider_catalog,
 )
 from hive.db import queries
-from hive.db.models import AgentChange, AgentRun, InviteCode, LLMProviderCatalog, PlatformAuthorizedUser
+from hive.db.models import (
+    AgentChange,
+    AgentRun,
+    InviteCode,
+    LLMProviderCatalog,
+    PlatformAuthorizedUser,
+    Project,
+)
 from hive.db.queries import (
     ExternalIdentityConflictError,
     bind_authorized_user_external_identity,
@@ -328,6 +337,65 @@ async def _list_orphaned_projects(session: AsyncSession, *, projects_root: Path)
 
     orphaned_projects.sort(key=lambda project: _as_project_maintenance_row(project).created_at)
     return orphaned_projects
+
+
+def _project_runtime_config_exists(project: object, *, projects_root: Path) -> bool:
+    project_row = _as_project_maintenance_row(project)
+    config_path = resolve_runtime_path(project_row.config_path, projects_root=projects_root)
+    return config_path.exists()
+
+
+def _serialize_archived_orphaned_project_result(project: object) -> ArchivedOrphanedProjectResult:
+    project_row = _as_project_maintenance_row(project)
+    return ArchivedOrphanedProjectResult(
+        project_id=project_row.id,
+        project_name=project_row.name,
+    )
+
+
+def _build_skipped_orphaned_project_result(
+    *,
+    project_id: str,
+    project: object | None,
+    projects_root: Path,
+) -> SkippedOrphanedProjectResult:
+    if project is None:
+        return SkippedOrphanedProjectResult(
+            project_id=project_id,
+            reason="project_not_found",
+            message="Project row no longer exists.",
+        )
+
+    project_row = _as_project_maintenance_row(project)
+    if project_row.status == "archived":
+        return SkippedOrphanedProjectResult(
+            project_id=project_row.id,
+            project_name=project_row.name,
+            reason="already_archived",
+            message="Project is already archived.",
+        )
+    if project_row.status != "active":
+        return SkippedOrphanedProjectResult(
+            project_id=project_row.id,
+            project_name=project_row.name,
+            reason="not_active",
+            message=(
+                f"Project status is '{project_row.status}', so it is no longer an active orphaned runtime project."
+            ),
+        )
+    if _project_runtime_config_exists(project, projects_root=projects_root):
+        return SkippedOrphanedProjectResult(
+            project_id=project_row.id,
+            project_name=project_row.name,
+            reason="runtime_config_present",
+            message="Runtime config is present again, so archival is no longer required.",
+        )
+    return SkippedOrphanedProjectResult(
+        project_id=project_row.id,
+        project_name=project_row.name,
+        reason="not_currently_orphaned",
+        message="Project is no longer classified as an orphaned runtime project.",
+    )
 
 
 @router.get("/ai/models", response_model=list[AIModelCatalogEntry])
@@ -1184,46 +1252,72 @@ async def archive_orphaned_projects(
     orphaned_by_id = {
         _as_project_maintenance_row(project).id: project for project in orphaned_projects
     }
+    requested_rows_result = await session.execute(
+        select(Project).where(Project.id.in_(request.project_ids))
+    )
+    requested_projects = {
+        _as_project_maintenance_row(project).id: project
+        for project in requested_rows_result.scalars().all()
+    }
 
     archived_project_ids: list[str] = []
     skipped_project_ids: list[str] = []
+    archived_projects: list[ArchivedOrphanedProjectResult] = []
+    skipped_projects: list[SkippedOrphanedProjectResult] = []
     for project_id in request.project_ids:
         project = orphaned_by_id.get(project_id)
         if project is None:
             skipped_project_ids.append(project_id)
+            skipped_projects.append(
+                _build_skipped_orphaned_project_result(
+                    project_id=project_id,
+                    project=requested_projects.get(project_id),
+                    projects_root=projects_root,
+                )
+            )
             continue
         _as_project_maintenance_row(project).status = "archived"
         archived_project_ids.append(project_id)
+        archived_projects.append(_serialize_archived_orphaned_project_result(project))
 
+    audit_change_id: str | None = None
+    audit_agent_id: str | None = None
     if archived_project_ids:
-        session.add(
-            AgentChange(
-                project_id=None,
-                agent_id="gateway:admin-orphaned-projects",
-                change_type="manual",
-                description="Archived stale projects with missing runtime configs.",
-                diff_content=(
-                    "scope=platform_orphaned_projects\n"
-                    f"archived_project_ids={','.join(archived_project_ids)}\n"
-                    f"skipped_project_ids={','.join(skipped_project_ids)}\n"
-                    f"approved_by={admin['user_id']}"
-                ),
-                triggered_by="system",
-                approved_by=admin["user_id"],
-                status="applied",
-            )
+        audit_change = AgentChange(
+            project_id=None,
+            agent_id="gateway:admin-orphaned-projects",
+            change_type="manual",
+            description="Archived stale projects with missing runtime configs.",
+            diff_content=(
+                "scope=platform_orphaned_projects\n"
+                f"archived_project_ids={','.join(archived_project_ids)}\n"
+                f"skipped_project_ids={','.join(skipped_project_ids)}\n"
+                f"approved_by={admin['user_id']}"
+            ),
+            triggered_by="system",
+            approved_by=admin["user_id"],
+            status="applied",
         )
+        session.add(audit_change)
+        await session.flush()
         await session.commit()
+        audit_change_id = str(audit_change.id) if getattr(audit_change, "id", None) is not None else None
+        audit_agent_id = audit_change.agent_id
         logger.info(
             "admin.orphaned_projects_archived",
             approved_by=admin["user_id"],
             archived_project_ids=archived_project_ids,
             skipped_project_ids=skipped_project_ids,
+            audit_change_id=audit_change_id,
         )
 
     return ArchiveOrphanedProjectsResponse(
+        archived_projects=archived_projects,
+        skipped_projects=skipped_projects,
         archived_project_ids=archived_project_ids,
         skipped_project_ids=skipped_project_ids,
+        audit_change_id=audit_change_id,
+        audit_agent_id=audit_agent_id,
     )
 
 

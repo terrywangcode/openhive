@@ -929,6 +929,7 @@ export class ApiError extends Error {
   constructor(
     public readonly status: number,
     message: string,
+    public readonly detail?: unknown,
   ) {
     super(message);
     this.name = "ApiError";
@@ -952,8 +953,44 @@ async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
   });
 
   if (!response.ok) {
-    const text = await response.text().catch(() => response.statusText);
-    throw new ApiError(response.status, text);
+    let detail: unknown = undefined;
+    let message = response.statusText || "Request failed";
+    try {
+      const contentType = response.headers.get("content-type") ?? "";
+      if (contentType.includes("application/json")) {
+        const body = await response.json();
+        if (body && typeof body === "object" && "detail" in body) {
+          detail = (body as { detail?: unknown }).detail;
+        } else {
+          detail = body;
+        }
+        if (typeof detail === "string" && detail) {
+          message = detail;
+        } else if (
+          detail
+          && typeof detail === "object"
+          && "message" in detail
+          && typeof (detail as { message?: unknown }).message === "string"
+        ) {
+          message = (detail as { message: string }).message;
+        } else {
+          message = JSON.stringify(body);
+        }
+      } else {
+        const text = await response.text();
+        if (text) {
+          message = text;
+          detail = text;
+        }
+      }
+    } catch {
+      const text = await response.text().catch(() => response.statusText);
+      if (text) {
+        message = text;
+        detail = text;
+      }
+    }
+    throw new ApiError(response.status, message, detail);
   }
 
   if (response.status === 204) {
@@ -1075,7 +1112,16 @@ async function resolveE2eMock<T>(
   }
 
   if (path === "/api/projects") {
-    return (method === "GET" ? mocks.mockProjects : mocks.mockProjects[0]) as T;
+    if (method === "GET") {
+      const requestedStatuses = url.searchParams.getAll("status");
+      const visibleStatuses = new Set(
+        requestedStatuses.length > 0 ? requestedStatuses : ["active"],
+      );
+      return cloneMock(
+        mocks.mockProjects.filter((project) => visibleStatuses.has(project.status)),
+      ) as T;
+    }
+    return mocks.mockProjects[0] as T;
   }
 
   if (path === `/api/projects/${mocks.mockProjectDetail.project_id}`) {
@@ -1948,17 +1994,32 @@ async function resolveE2eMock<T>(
       ? JSON.parse(options.body) as ArchiveOrphanedProjectsRequest
       : { project_ids: [] } as ArchiveOrphanedProjectsRequest;
     const requestedIds = new Set(body.project_ids);
-    const archivedProjectIds = mocks.mockOrphanedProjects
+    const archivedProjects = mocks.mockOrphanedProjects
       .filter((project) => requestedIds.has(project.project_id))
-      .map((project) => project.project_id);
-    const skippedProjectIds = body.project_ids.filter((projectId) => !archivedProjectIds.includes(projectId));
+      .map((project) => ({
+        project_id: project.project_id,
+        project_name: project.project_name,
+      }));
+    const archivedProjectIds = archivedProjects.map((project) => project.project_id);
+    const skippedProjects = body.project_ids
+      .filter((projectId) => !archivedProjectIds.includes(projectId))
+      .map((projectId) => ({
+        project_id: projectId,
+        project_name: null,
+        reason: "project_not_found" as const,
+        message: "Project row no longer exists.",
+      }));
     mocks.mockOrphanedProjects = mocks.mockOrphanedProjects.filter(
       (project) => !requestedIds.has(project.project_id),
     );
     notifyE2eMocksChanged();
     return cloneMock({
+      archived_projects: archivedProjects,
+      skipped_projects: skippedProjects,
       archived_project_ids: archivedProjectIds,
-      skipped_project_ids: skippedProjectIds,
+      skipped_project_ids: skippedProjects.map((project) => project.project_id),
+      audit_change_id: archivedProjects.length > 0 ? "admin-orphaned-projects-change-1" : null,
+      audit_agent_id: archivedProjects.length > 0 ? "gateway:admin-orphaned-projects" : null,
     } satisfies ArchiveOrphanedProjectsResponse) as T;
   }
 
@@ -2323,8 +2384,14 @@ async function resolveE2eMock<T>(
 // ============================================================================
 
 export const projectsApi = {
-  list: (): Promise<ProjectSummary[]> =>
-    apiClient.GET("/api/projects"),
+  list: (scope?: { statuses?: ProjectSummary["status"][] }): Promise<ProjectSummary[]> =>
+    apiClient.GET("/api/projects", {
+      params: {
+        query: scope?.statuses && scope.statuses.length > 0
+          ? { status: scope.statuses }
+          : {},
+      },
+    }),
 
   create: (data: CreateProjectRequest): Promise<ProjectSummary> =>
     apiClient.POST("/api/projects", { body: data }),

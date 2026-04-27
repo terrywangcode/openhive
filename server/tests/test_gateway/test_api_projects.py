@@ -18,6 +18,9 @@ import hive.gateway.api.projects as projects_api
 from hive.gateway.api.projects import (
     get_current_user,
     get_db_session,
+    get_encryption_key,
+    get_pool,
+    get_project_ws_manager,
     get_workspace,
     router,
 )
@@ -286,6 +289,28 @@ def _build_app(current_user: dict) -> TestClient:
     return TestClient(app)
 
 
+def _build_archived_project_client(tmp_path: Path) -> tuple[TestClient, AsyncMock]:
+    archived_project = _make_project(status="archived")
+    session = AsyncMock()
+    session.execute.return_value = _scalar_result([archived_project])
+    session.get = AsyncMock(return_value=archived_project)
+    session.add = MagicMock()
+    session.commit = AsyncMock()
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: tmp_path
+    app.dependency_overrides[get_pool] = lambda: MagicMock()
+    app.dependency_overrides[get_encryption_key] = lambda: "test-encryption-key"
+    app.dependency_overrides[get_project_ws_manager] = lambda: SimpleNamespace(
+        start_channel=MagicMock(),
+        stop_channel=MagicMock(),
+    )
+    return TestClient(app), session
+
+
 def _mock_httpx_response(
     *,
     status_code: int = 200,
@@ -392,6 +417,36 @@ async def test_list_projects_pm_sees_own_projects():
 
 
 @pytest.mark.asyncio
+async def test_list_projects_pm_can_request_archived_discovery():
+    """PM can opt into archived project discovery for their own workspaces."""
+    active_project = _make_project(id="proj_active", name="Active Project", status="active")
+    archived_project = _make_project(id="proj_archived", name="Archived Project", status="archived")
+    active_keeper = _make_agent(project_id="proj_active")
+    archived_keeper = _make_agent(id="keeper:proj_archived", project_id="proj_archived", status="stopped")
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result([active_project, archived_project]),
+        _scalar_result([active_keeper]),
+        _scalar_result([archived_keeper]),
+    ]
+    session.scalar = AsyncMock(side_effect=[1, 0, 0, 0])
+
+    app = FastAPI()
+    app.include_router(router)
+
+    pm_user = {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: pm_user
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/?status=active&status=archived")
+
+    assert resp.status_code == 200
+    assert [project["status"] for project in resp.json()] == ["active", "archived"]
+
+
+@pytest.mark.asyncio
 async def test_list_projects_returns_empty_for_pm_without_projects():
     """PM with no projects gets empty list."""
     session = AsyncMock()
@@ -490,6 +545,150 @@ async def test_get_project_detail_admin_can_access_any():
     agent_types = {a["agent_type"] for a in data["agents"]}
     assert "keeper" in agent_types
     assert "scout" in agent_types
+
+
+@pytest.mark.asyncio
+async def test_get_project_detail_allows_archived_read_only_inspection(tmp_path: Path):
+    """Archived projects remain readable for project detail inspection."""
+    project = _make_project(status="archived")
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result([project]),  # project lookup
+        _scalar_result([]),  # agents
+        _scalar_result([]),  # scouts
+        _scalar_result([]),  # extension assignments
+        _scalar_result([]),  # changes
+    ]
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: tmp_path
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/proj1")
+
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "archived"
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "payload"),
+    [
+        ("POST", "/api/projects/proj1/changes/22/review", {"approved": True, "comment": "approve"}),
+        (
+            "POST",
+            "/api/projects/proj1/post-run-review/candidates/candidate-1/review",
+            {"approved": True, "comment": "approve"},
+        ),
+        ("POST", "/api/projects/proj1/prompt-tests/test-1/approve", None),
+        ("POST", "/api/projects/proj1/prompt-tests/test-1/reject", None),
+        (
+            "POST",
+            "/api/projects/proj1/dev-tasks",
+            {
+                "project_id": "proj1",
+                "requested_by": "ou_pm1",
+                "requested_via_agent_id": "keeper:proj1",
+                "backend": "codex",
+                "task_type": "patch",
+                "prompt": "Fix the issue.",
+            },
+        ),
+        (
+            "POST",
+            "/api/projects/proj1/dev-tasks/task-1/approval",
+            {"approved": True, "approved_by": "ou_pm1"},
+        ),
+        (
+            "PUT",
+            "/api/projects/proj1/ai-settings",
+            {"default_profile": "balanced", "allowed_profiles": ["balanced"], "role_overrides": {}},
+        ),
+        ("POST", "/api/projects/proj1/keeper-pairing-code", None),
+        ("POST", "/api/projects/proj1/keeper-sessions", {"content_text": "hello"}),
+        ("POST", "/api/projects/proj1/sessions/session-1/messages", {"content_text": "hello"}),
+        ("POST", "/api/projects/proj1/local-chat/rooms", {"room_name": "Room 1"}),
+        (
+            "POST",
+            "/api/projects/proj1/local-chat/rooms/room-1/messages",
+            {"sender_id": "u1", "sender_name": "User 1", "content_text": "hello"},
+        ),
+        (
+            "POST",
+            "/api/projects/proj1/channels",
+            {"feishu_app_id": "cli_app", "app_secret": "secret", "label": "Bot"},
+        ),
+        ("PATCH", "/api/projects/proj1/channels/channel-1", {"label": "Updated"}),
+        ("DELETE", "/api/projects/proj1/channels/channel-1", None),
+        ("POST", "/api/projects/proj1/channels/channel-1/set-keeper", None),
+        ("POST", "/api/projects/proj1/channels/test", {"app_id": "cli_app", "app_secret": "secret"}),
+        (
+            "POST",
+            "/api/projects/proj1/scouts",
+            {
+                "chat_id": "oc_group_1",
+                "group_name": "Group 1",
+                "group_type": "internal",
+                "role_description": "Scout role",
+                "channel_id": "channel-1",
+            },
+        ),
+        ("PATCH", "/api/projects/proj1/scouts/oc_group_1", {"group_name": "Updated Group"}),
+        ("DELETE", "/api/projects/proj1/scouts/oc_group_1", None),
+        ("PUT", "/api/projects/proj1/skill-policy", _full_skill_policy_payload()),
+        (
+            "POST",
+            "/api/projects/proj1/skills/install",
+            {"target_agent_role": "keeper", "skill_name": "document-reader"},
+        ),
+        (
+            "POST",
+            "/api/projects/proj1/skills/upgrade",
+            {"target_agent_role": "keeper", "skill_name": "document-reader", "target_version": "1.0.0"},
+        ),
+        (
+            "POST",
+            "/api/projects/proj1/skills/remove",
+            {"target_agent_role": "keeper", "skill_name": "document-reader"},
+        ),
+        (
+            "PUT",
+            "/api/projects/proj1/skills/installed/document-reader/content",
+            {
+                "target_agent_id": "keeper:proj1",
+                "skill_markdown": "# Skill",
+                "script_content": "print('hi')",
+            },
+        ),
+        (
+            "PUT",
+            "/api/projects/proj1/skills/drafts/document-reader",
+            {"skill_markdown": "# Skill", "script_content": "print('hi')"},
+        ),
+        ("POST", "/api/projects/proj1/skills/drafts/document-reader/evaluate", None),
+        ("POST", "/api/projects/proj1/skills/drafts/document-reader/promote", None),
+    ],
+)
+def test_archived_projects_reject_mutating_project_routes(
+    tmp_path: Path,
+    method: str,
+    path: str,
+    payload: dict[str, object] | None,
+):
+    """Archived projects must reject project-scoped mutations at the gateway boundary."""
+    client, _session = _build_archived_project_client(tmp_path)
+
+    resp = client.request(method, path, json=payload)
+
+    assert resp.status_code == 409
+    detail = resp.json()["detail"]
+    assert detail["code"] == "project_archived_read_only"
+    assert detail["project_id"] == "proj1"
+    assert detail["project_status"] == "archived"
+    assert detail["message"].startswith("Project 'proj1' is archived and read-only.")
 
 
 def test_create_project_dev_task_proxies_to_sandbox_for_authorized_pm():
@@ -1811,6 +2010,49 @@ async def test_list_projects_admin_sees_all_projects():
     data = resp.json()
     assert len(data) == 1
     assert data[0]["pm_user_id"] == "ou_someone_else"
+
+
+@pytest.mark.asyncio
+async def test_list_projects_admin_can_filter_to_archived_only():
+    """Admin can discover archived projects explicitly through the list contract."""
+    archived_project = _make_project(
+        id="proj_archived",
+        name="Archived Project",
+        status="archived",
+        pm_user_id="ou_pm2",
+    )
+    archived_keeper = _make_agent(id="keeper:proj_archived", project_id="proj_archived", status="stopped")
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result([archived_project]),
+        _scalar_result([archived_keeper]),
+    ]
+    session.scalar = AsyncMock(side_effect=[0, 0])
+
+    app = FastAPI()
+    app.include_router(router)
+
+    admin_user = {"user_id": "ou_admin", "role": "admin"}
+    app.dependency_overrides[get_current_user] = lambda: admin_user
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/?status=archived")
+
+    assert resp.status_code == 200
+    assert resp.json() == [{
+        "project_id": "proj_archived",
+        "project_name": "Archived Project",
+        "status": "archived",
+        "pm_user_id": "ou_pm2",
+        "keeper_status": "stopped",
+        "scout_count": 0,
+        "pipeline_status": None,
+        "today_signal_count": 0,
+        "pending_signal_count": 0,
+        "created_at": "2026-01-01T00:00:00",
+    }]
 
 
 # ---------------------------------------------------------------------------

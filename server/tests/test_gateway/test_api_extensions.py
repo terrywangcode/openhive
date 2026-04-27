@@ -7,6 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
 import yaml
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
@@ -338,10 +339,11 @@ def _async_gen(session):
     return dep
 
 
-def _build_project(*, pm_user_id: str = "ou_admin"):
+def _build_project(*, pm_user_id: str = "ou_admin", status: str = "active"):
     project = MagicMock()
     project.id = "proj-001"
     project.pm_user_id = pm_user_id
+    project.status = status
     return project
 
 
@@ -454,6 +456,80 @@ def _build_app(
     app.dependency_overrides[get_extension_marketplace_service] = lambda: service
     app.dependency_overrides[get_workspace] = lambda: workspace
     return app, service, session
+
+
+def test_archived_project_extension_reads_remain_allowed(tmp_path: Path) -> None:
+    """Archived projects still allow extension read surfaces."""
+    app, _service, session = _build_app(tmp_path)
+    session.get.return_value = _build_project(status="archived")
+    session.execute.return_value = _scalar_result_many([])
+
+    client = TestClient(app)
+    response = client.get("/api/extensions/projects/proj-001/authorizations")
+
+    assert response.status_code == 200
+    assert response.json() == {"items": [], "total": 0}
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "payload"),
+    [
+        ("PUT", "/api/extensions/projects/proj-001/authorizations/plugin.alpha", {}),
+        ("DELETE", "/api/extensions/projects/proj-001/authorizations/plugin.alpha", None),
+        (
+            "POST",
+            "/api/extensions/assign",
+            {
+                "project_id": "proj-001",
+                "extension_id": "plugin.alpha",
+                "version": "1.0.0",
+                "assignment_type": "project",
+            },
+        ),
+        (
+            "POST",
+            "/api/extensions/assign/version",
+            {
+                "project_id": "proj-001",
+                "extension_id": "plugin.alpha",
+                "target_version": "1.1.0",
+                "assignment_type": "project",
+            },
+        ),
+        (
+            "POST",
+            "/api/extensions/unassign",
+            {
+                "project_id": "proj-001",
+                "extension_id": "plugin.alpha",
+                "assignment_type": "project",
+            },
+        ),
+    ],
+)
+def test_archived_projects_reject_extension_mutations(
+    tmp_path: Path,
+    method: str,
+    path: str,
+    payload: dict[str, object] | None,
+) -> None:
+    """Archived projects must reject extension mutations before assignment logic runs."""
+    app, _service, session = _build_app(tmp_path)
+    session.get.return_value = _build_project(status="archived")
+
+    client = TestClient(app)
+    response = client.request(method, path, json=payload)
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == {
+        "code": "project_archived_read_only",
+        "message": response.json()["detail"]["message"],
+        "project_id": "proj-001",
+        "project_status": "archived",
+    }
+    assert response.json()["detail"]["message"].startswith(
+        "Project 'proj-001' is archived and read-only."
+    )
 
 
 def test_extension_catalog_requires_authentication(tmp_path: Path) -> None:

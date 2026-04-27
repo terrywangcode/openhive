@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import ProjectsPage from "./projects-client-page";
 import { DashboardLanguageProvider } from "@/lib/dashboard-language-provider";
@@ -30,6 +31,18 @@ vi.mock("@/lib/e2e-mocks", () => ({
         today_signal_count: 0,
         pending_signal_count: 0,
         created_at: "2026-04-20T10:00:00.000Z",
+      },
+      {
+        project_id: "proj-002",
+        project_name: "Archived Insight",
+        status: "archived",
+        pm_user_id: "pm_owner",
+        keeper_status: "stopped",
+        scout_count: 0,
+        pipeline_status: null,
+        today_signal_count: 0,
+        pending_signal_count: 0,
+        created_at: "2026-04-18T10:00:00.000Z",
       },
     ],
   }),
@@ -65,11 +78,17 @@ function renderProjectsPage() {
 }
 
 describe("ProjectsPage lifecycle scope", () => {
-  it("keeps the list honest about active-only visibility and removes unsupported status filters", async () => {
+  it("keeps the active default narrow while exposing explicit lifecycle filters", async () => {
     renderProjectsPage();
 
-    expect(await screen.findByText("Projects currently lists active workspaces only. Paused and archived views are not available here yet.")).toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: "Project status" })).not.toBeInTheDocument();
+    expect(await screen.findByText("Release Sentinel")).toBeInTheDocument();
+    expect(screen.queryByText("Archived Insight")).not.toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Project status" })).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Keeper status" })).toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Project status" }), "archived");
+
+    expect(await screen.findByText("Archived Insight")).toBeInTheDocument();
+    expect(screen.queryByText("Release Sentinel")).not.toBeInTheDocument();
   });
 });

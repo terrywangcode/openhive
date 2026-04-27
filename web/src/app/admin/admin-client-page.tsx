@@ -36,6 +36,9 @@ import type {
   AIProviderCatalogUpdateRequest,
   AIProviderEntry,
   AddUserRequest,
+  ArchiveOrphanedProjectsResponse,
+  ArchivedOrphanedProjectResult,
+  SkippedOrphanedProjectResult,
   AgentRunDetail,
   AgentRunListItem,
   OrphanedProjectInfo,
@@ -48,6 +51,47 @@ import type {
 
 const EMPTY_RUNS: AgentRunListItem[] = [];
 type ActivationMode = NonNullable<AddUserRequest["activation_mode"]>;
+
+export type ArchiveMaintenanceNoticeState = {
+  archivedProjects: ArchivedOrphanedProjectResult[];
+  skippedProjects: SkippedOrphanedProjectResult[];
+  auditChangeId: string | null;
+  auditAgentId: string | null;
+};
+
+
+export function normalizeArchiveMaintenanceNotice(
+  result: ArchiveOrphanedProjectsResponse,
+): ArchiveMaintenanceNoticeState {
+  const archivedProjects = result.archived_projects ?? (result.archived_project_ids ?? []).map((projectId) => ({
+    project_id: projectId,
+    project_name: projectId,
+  } satisfies ArchivedOrphanedProjectResult));
+  const skippedProjects = result.skipped_projects ?? (result.skipped_project_ids ?? []).map((projectId) => ({
+    project_id: projectId,
+    project_name: null,
+    reason: "not_currently_orphaned",
+    message: "Project was skipped because it no longer matches the orphaned-runtime archive request.",
+  } satisfies SkippedOrphanedProjectResult));
+
+  return {
+    archivedProjects,
+    skippedProjects,
+    auditChangeId: result.audit_change_id ?? null,
+    auditAgentId: result.audit_agent_id ?? null,
+  };
+}
+
+export function buildArchiveAuditHref(notice: Pick<ArchiveMaintenanceNoticeState, "auditAgentId" | "auditChangeId">): string | null {
+  if (!notice.auditAgentId) {
+    return null;
+  }
+  const params = new URLSearchParams({ scope: "platform", agent: notice.auditAgentId });
+  if (notice.auditChangeId) {
+    params.set("changeId", notice.auditChangeId);
+  }
+  return `/audit?${params.toString()}`;
+}
 
 export default function AdminPage() {
   const { t, language } = useDashboardLanguage();
@@ -226,10 +270,7 @@ function OrphanedProjectsSection() {
   const queryClient = useQueryClient();
   const e2eMocks = useE2eMocks();
   const [showConfirm, setShowConfirm] = useState(false);
-  const [cleanupNotice, setCleanupNotice] = useState<{
-    archivedProjectIds: string[];
-    skippedProjectIds: string[];
-  } | null>(null);
+  const [cleanupNotice, setCleanupNotice] = useState<ArchiveMaintenanceNoticeState | null>(null);
 
   const orphanedProjectsQuery = useQuery({
     queryKey: ["admin", "orphaned-projects"],
@@ -245,10 +286,7 @@ function OrphanedProjectsSection() {
   const archiveMutation = useMutation({
     mutationFn: (projectIds: string[]) => adminApi.archiveOrphanedProjects({ project_ids: projectIds }),
     onSuccess: async (result) => {
-      setCleanupNotice({
-        archivedProjectIds: result.archived_project_ids ?? [],
-        skippedProjectIds: result.skipped_project_ids ?? [],
-      });
+      setCleanupNotice(normalizeArchiveMaintenanceNotice(result));
       setShowConfirm(false);
       await queryClient.invalidateQueries({ queryKey: ["admin", "orphaned-projects"] });
     },
@@ -344,18 +382,7 @@ function OrphanedProjectsSection() {
           />
         </div>
 
-        {cleanupNotice ? (
-          <Notice tone={cleanupNotice.skippedProjectIds.length > 0 ? "warning" : "success"}>
-            {cleanupNotice.skippedProjectIds.length > 0
-              ? t("admin.maintenance.notice.partial", {
-                archived: cleanupNotice.archivedProjectIds.join(", "),
-                skipped: cleanupNotice.skippedProjectIds.join(", "),
-              })
-              : t("admin.maintenance.notice.success", {
-                archived: cleanupNotice.archivedProjectIds.join(", "),
-              })}
-          </Notice>
-        ) : null}
+        {cleanupNotice ? <ArchiveMaintenanceNotice notice={cleanupNotice} /> : null}
         {archiveMutation.error instanceof ApiError ? (
           <Notice tone="danger">{archiveMutation.error.message}</Notice>
         ) : null}
@@ -2567,6 +2594,82 @@ function buildModelOptions(
       label: `${label}${availability}`,
     };
   });
+}
+
+export function ArchiveMaintenanceNotice({
+  notice,
+}: {
+  notice: ArchiveMaintenanceNoticeState;
+}) {
+  const { t } = useDashboardLanguage();
+  const auditHref = buildArchiveAuditHref(notice);
+  const hasSkips = notice.skippedProjects.length > 0;
+
+  return (
+    <Notice tone={hasSkips ? "warning" : "success"}>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="font-medium">
+            {hasSkips
+              ? t("admin.maintenance.notice.summaryPartial", {
+                archivedCount: notice.archivedProjects.length,
+                skippedCount: notice.skippedProjects.length,
+              })
+              : t("admin.maintenance.notice.summarySuccess", {
+                archivedCount: notice.archivedProjects.length,
+              })}
+          </p>
+          {auditHref ? <ActionLink href={auditHref}>{t("admin.maintenance.notice.openAudit")}</ActionLink> : null}
+        </div>
+
+        {notice.archivedProjects.length > 0 ? (
+          <div className="space-y-2">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-current/75">
+              {t("admin.maintenance.notice.archivedListTitle")}
+            </p>
+            <ul className="space-y-2">
+              {notice.archivedProjects.map((project) => (
+                <li
+                  key={project.project_id}
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-[0.9rem] border border-current/15 bg-white/70 px-3 py-2"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium text-current">{project.project_name}</p>
+                    <p className="break-all font-mono text-xs text-current/80">{project.project_id}</p>
+                  </div>
+                  <ActionLink href={`/projects/${project.project_id}`}>
+                    {t("admin.maintenance.notice.inspectArchived")}
+                  </ActionLink>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
+        {notice.skippedProjects.length > 0 ? (
+          <div className="space-y-2">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-current/75">
+              {t("admin.maintenance.notice.skippedListTitle")}
+            </p>
+            <ul className="space-y-2">
+              {notice.skippedProjects.map((project) => (
+                <li
+                  key={project.project_id}
+                  className="rounded-[0.9rem] border border-current/15 bg-white/60 px-3 py-2"
+                >
+                  <p className="font-medium text-current">{project.project_name ?? project.project_id}</p>
+                  {project.project_name ? (
+                    <p className="break-all font-mono text-xs text-current/80">{project.project_id}</p>
+                  ) : null}
+                  <p className="mt-1 text-xs text-current/80">{project.message}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </div>
+    </Notice>
+  );
 }
 
 function Notice({

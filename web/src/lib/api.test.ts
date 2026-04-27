@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { adminApi, channelsApi, extensionsApi, scoutsApi } from "@/lib/api";
+import { adminApi, channelsApi, extensionsApi, projectsApi, scoutsApi, type ApiError } from "@/lib/api";
 import { getE2eMocks } from "@/lib/e2e-mocks";
 
 describe("typed DELETE facade calls", () => {
@@ -148,8 +148,17 @@ describe("typed DELETE facade calls", () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(
         JSON.stringify({
+          archived_projects: [
+            {
+              project_id: "bg08_local_proof_1776476801",
+              project_name: "BG08 Local Proof 1776476801",
+            },
+          ],
+          skipped_projects: [],
           archived_project_ids: ["bg08_local_proof_1776476801"],
           skipped_project_ids: [],
+          audit_change_id: "77",
+          audit_agent_id: "gateway:admin-orphaned-projects",
         }),
         {
           status: 200,
@@ -170,6 +179,64 @@ describe("typed DELETE facade calls", () => {
       },
       body: JSON.stringify({ project_ids: ["bg08_local_proof_1776476801"] }),
     });
+  });
+
+  it("supports explicit project lifecycle discovery filters through the projects API facade", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify([]), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json",
+        },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await projectsApi.list({ statuses: ["active", "archived"] });
+    expect(fetchMock).toHaveBeenCalledWith("/api/projects?status=active&status=archived", {
+      method: "GET",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+      },
+    });
+  });
+
+  it("surfaces structured archived lifecycle errors with the backend message", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          detail: {
+            code: "project_archived_read_only",
+            message: "Project 'proj-001' is archived and read-only. Channel creation is unavailable.",
+            project_id: "proj-001",
+            project_status: "archived",
+          },
+        }),
+        {
+          status: 409,
+          headers: {
+            "Content-Type": "application/json",
+          },
+        },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(channelsApi.create("proj-001", {
+      feishu_app_id: "cli_app",
+      app_secret: "secret",
+      label: "Bot",
+    })).rejects.toMatchObject({
+      name: "ApiError",
+      status: 409,
+      message: "Project 'proj-001' is archived and read-only. Channel creation is unavailable.",
+      detail: {
+        code: "project_archived_read_only",
+        project_id: "proj-001",
+        project_status: "archived",
+      },
+    } satisfies Partial<ApiError>);
   });
 
   it("assigns starter extension skills to a scout in e2e mock mode", async () => {

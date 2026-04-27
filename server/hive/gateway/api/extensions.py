@@ -59,7 +59,10 @@ from hive.extensions.policy import (
     normalize_project_extension_authorization_rights,
     project_extension_authorization_is_visible,
 )
-from hive.gateway.api.projects import _serialize_installed_skill_assignments
+from hive.gateway.api.projects import (
+    _raise_archived_project_read_only,
+    _serialize_installed_skill_assignments,
+)
 from hive.policy import PolicyDecision, PolicyEffect
 from hive.skills.backfill import InstalledSkillBackfillService
 
@@ -207,7 +210,13 @@ async def update_project_extension_authorization(
     session: AsyncSession = Depends(get_db_session),
     service: LocalExtensionMarketplaceService = Depends(get_extension_marketplace_service),
 ) -> ProjectExtensionAuthorizationRecord:
-    project = await _get_project_for_user(project_id, current_user, session)
+    project = await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Project extension authorization updates",
+    )
     _require_admin_user(current_user)
     catalog_entry = _find_catalog_extension_entry(service=service, extension_id=extension_id)
     if catalog_entry is None:
@@ -250,7 +259,13 @@ async def delete_project_extension_authorization(
     current_user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> ProjectExtensionAuthorizationRecord:
-    project = await _get_project_for_user(project_id, current_user, session)
+    project = await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Project extension authorization removal",
+    )
     _require_admin_user(current_user)
     authorization = await _get_project_extension_authorization(
         session=session,
@@ -614,7 +629,13 @@ async def assign_extension(
     service: LocalExtensionMarketplaceService = Depends(get_extension_marketplace_service),
     workspace: Path = Depends(get_workspace),
 ) -> ProjectExtensionAssignment:
-    await _get_project_for_user(request.project_id, current_user, session)
+    await _get_project_for_user(
+        request.project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Extension assignments",
+    )
     if request.assignment_type == "agent":
         assert request.agent_id is not None
         await _get_agent_for_project(
@@ -766,7 +787,13 @@ async def update_extension_assignment_version(
     service: LocalExtensionMarketplaceService = Depends(get_extension_marketplace_service),
     workspace: Path = Depends(get_workspace),
 ) -> UpdateExtensionAssignmentVersionResponse:
-    await _get_project_for_user(request.project_id, current_user, session)
+    await _get_project_for_user(
+        request.project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Extension assignment version updates",
+    )
     target = await _resolve_extension_assignment_target(
         session=session,
         project_id=request.project_id,
@@ -1005,7 +1032,13 @@ async def unassign_extension(
     service: LocalExtensionMarketplaceService = Depends(get_extension_marketplace_service),
     workspace: Path = Depends(get_workspace),
 ) -> ProjectExtensionAssignment:
-    await _get_project_for_user(request.project_id, current_user, session)
+    await _get_project_for_user(
+        request.project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Extension unassignment",
+    )
     if request.assignment_type == "agent":
         assert request.agent_id is not None
         await _get_agent_for_project(
@@ -1060,12 +1093,17 @@ async def _get_project_for_user(
     project_id: str,
     current_user: dict,
     session: AsyncSession,
+    *,
+    access_mode: Literal["read", "mutate"] = "read",
+    operation: str = "This action",
 ) -> Project:
     project = await session.get(Project, project_id)
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found")
     if current_user["role"] != "admin" and project.pm_user_id != current_user["user_id"]:
         raise HTTPException(status_code=403, detail="Access denied")
+    if access_mode == "mutate" and project.status == "archived":
+        _raise_archived_project_read_only(project_id=project.id, operation=operation)
     return project
 
 
