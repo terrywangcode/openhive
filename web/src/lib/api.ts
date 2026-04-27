@@ -62,6 +62,7 @@ import type {
   InstallExtensionRequest,
   InstallExtensionResponse,
   ListExtensionCatalogResponse,
+  ListProjectExtensionAuthorizationsResponse,
   ListInstalledExtensionsResponse,
   ListMarketplaceSourcesResponse,
   ListAuthorizedProjectExtensionsResponse,
@@ -82,6 +83,8 @@ import type {
   PostRunReviewDecisionResult,
   PostRunReviewQueueSummary,
   PostSessionMessageRequest,
+  ProjectExtensionAuthorizationRecord,
+  ProjectExtensionAuthorizationUpdateRequest,
   ProjectExtensionAssignment,
   ProjectDetail,
   PromptTestRecord,
@@ -926,6 +929,7 @@ export class ApiError extends Error {
   constructor(
     public readonly status: number,
     message: string,
+    public readonly detail?: unknown,
   ) {
     super(message);
     this.name = "ApiError";
@@ -949,8 +953,44 @@ async function request<T>(endpoint: string, options?: RequestInit): Promise<T> {
   });
 
   if (!response.ok) {
-    const text = await response.text().catch(() => response.statusText);
-    throw new ApiError(response.status, text);
+    let detail: unknown = undefined;
+    let message = response.statusText || "Request failed";
+    try {
+      const contentType = response.headers.get("content-type") ?? "";
+      if (contentType.includes("application/json")) {
+        const body = await response.json();
+        if (body && typeof body === "object" && "detail" in body) {
+          detail = (body as { detail?: unknown }).detail;
+        } else {
+          detail = body;
+        }
+        if (typeof detail === "string" && detail) {
+          message = detail;
+        } else if (
+          detail
+          && typeof detail === "object"
+          && "message" in detail
+          && typeof (detail as { message?: unknown }).message === "string"
+        ) {
+          message = (detail as { message: string }).message;
+        } else {
+          message = JSON.stringify(body);
+        }
+      } else {
+        const text = await response.text();
+        if (text) {
+          message = text;
+          detail = text;
+        }
+      }
+    } catch {
+      const text = await response.text().catch(() => response.statusText);
+      if (text) {
+        message = text;
+        detail = text;
+      }
+    }
+    throw new ApiError(response.status, message, detail);
   }
 
   if (response.status === 204) {
@@ -2129,6 +2169,87 @@ async function resolveE2eMock<T>(
     } as T;
   }
 
+  if (path.match(/^\/api\/extensions\/projects\/[^/]+\/authorizations$/) && method === "GET") {
+    const projectId = path.split("/")[4] ?? mocks.mockProjectDetail.project_id;
+    const items = (mocks.mockProjectExtensionAuthorizations ?? []).filter(
+      (authorization) => authorization.project_id === projectId,
+    );
+    return {
+      items,
+      total: items.length,
+    } as T;
+  }
+
+  if (path.match(/^\/api\/extensions\/projects\/[^/]+\/authorizations\/[^/]+$/) && method === "PUT") {
+    const [, , , , projectId, , encodedExtensionId] = path.split("/");
+    const extensionId = decodeURIComponent(encodedExtensionId ?? "");
+    const body = options?.body && typeof options.body === "string"
+      ? JSON.parse(options.body) as ProjectExtensionAuthorizationUpdateRequest
+      : null;
+    if (!body) {
+      return reject(400, "Missing project extension authorization payload");
+    }
+    const catalog = mocks.mockExtensionCatalog.find((entry) => entry.extension_id === extensionId);
+    if (!catalog) {
+      return reject(404, `Extension ${extensionId} was not found in the local catalog.`);
+    }
+    const operatorUserId = body.operator_user_id ?? null;
+    const now = new Date().toISOString();
+    const existing = mocks.mockProjectExtensionAuthorizations.find(
+      (authorization) => authorization.project_id === projectId
+        && authorization.extension_id === extensionId
+        && (authorization.operator_user_id ?? null) === operatorUserId,
+    );
+    const next: ProjectExtensionAuthorizationRecord = {
+      project_id: projectId,
+      extension_id: extensionId,
+      operator_user_id: operatorUserId,
+      rights: {
+        can_assign: body.rights?.can_assign ?? true,
+        can_edit_local_copy: body.rights?.can_edit_local_copy ?? true,
+        can_pin_version: body.rights?.can_pin_version ?? true,
+        can_upgrade_version: body.rights?.can_upgrade_version ?? true,
+        can_override_source: body.rights?.can_override_source ?? false,
+        can_promote_shared: body.rights?.can_promote_shared ?? false,
+      },
+      created_at: existing?.created_at ?? now,
+      updated_at: now,
+      updated_by: mocks.mockUser.username,
+    };
+    mocks.mockProjectExtensionAuthorizations = [
+      ...mocks.mockProjectExtensionAuthorizations.filter(
+        (authorization) => !(authorization.project_id === projectId
+          && authorization.extension_id === extensionId
+          && (authorization.operator_user_id ?? null) === operatorUserId),
+      ),
+      next,
+    ];
+    notifyE2eMocksChanged();
+    return next as T;
+  }
+
+  if (path.match(/^\/api\/extensions\/projects\/[^/]+\/authorizations\/[^/]+$/) && method === "DELETE") {
+    const [, , , , projectId, , encodedExtensionId] = path.split("/");
+    const extensionId = decodeURIComponent(encodedExtensionId ?? "");
+    const operatorUserId = url.searchParams.get("operator_user_id");
+    const normalizedOperatorUserId = operatorUserId && operatorUserId.length > 0 ? operatorUserId : null;
+    const existing = mocks.mockProjectExtensionAuthorizations.find(
+      (authorization) => authorization.project_id === projectId
+        && authorization.extension_id === extensionId
+        && (authorization.operator_user_id ?? null) === normalizedOperatorUserId,
+    );
+    if (!existing) {
+      return reject(404, "Project extension authorization not found");
+    }
+    mocks.mockProjectExtensionAuthorizations = mocks.mockProjectExtensionAuthorizations.filter(
+      (authorization) => !(authorization.project_id === projectId
+        && authorization.extension_id === extensionId
+        && (authorization.operator_user_id ?? null) === normalizedOperatorUserId),
+    );
+    notifyE2eMocksChanged();
+    return existing as T;
+  }
+
   if (path === "/api/extensions/install" && method === "POST") {
     const body = options?.body && typeof options.body === "string"
       ? JSON.parse(options.body) as InstallExtensionRequest
@@ -2718,6 +2839,33 @@ export const extensionsApi = {
   listProjectAuthorized: (projectId: string): Promise<ListAuthorizedProjectExtensionsResponse> =>
     apiClient.GET("/api/extensions/projects/{project_id}/authorized", {
       params: { path: { project_id: projectId } },
+    }),
+
+  listProjectAuthorizations: (projectId: string): Promise<ListProjectExtensionAuthorizationsResponse> =>
+    apiClient.GET("/api/extensions/projects/{project_id}/authorizations", {
+      params: { path: { project_id: projectId } },
+    }),
+
+  updateProjectAuthorization: (
+    projectId: string,
+    extensionId: string,
+    data: ProjectExtensionAuthorizationUpdateRequest,
+  ): Promise<ProjectExtensionAuthorizationRecord> =>
+    apiClient.PUT("/api/extensions/projects/{project_id}/authorizations/{extension_id}", {
+      params: { path: { project_id: projectId, extension_id: extensionId } },
+      body: data,
+    }),
+
+  deleteProjectAuthorization: (
+    projectId: string,
+    extensionId: string,
+    operatorUserId?: string | null,
+  ): Promise<ProjectExtensionAuthorizationRecord> =>
+    apiClient.DELETE("/api/extensions/projects/{project_id}/authorizations/{extension_id}", {
+      params: {
+        path: { project_id: projectId, extension_id: extensionId },
+        query: { operator_user_id: operatorUserId ?? undefined },
+      },
     }),
 
   install: (data: InstallExtensionRequest): Promise<InstallExtensionResponse> =>

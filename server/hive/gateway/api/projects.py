@@ -25,6 +25,7 @@ from packages.shared.api_types import (
     AgentRunEventItem,
     AgentRunListItem,
     AgentStatus,
+    ArchivedProjectLifecycleErrorDetail,
     ChangeDecisionRequest,
     ChangeDecisionResult,
     ChangeRecord,
@@ -221,6 +222,7 @@ type _ChangeType = Literal[
 type _ChangeTriggeredBy = Literal["admin", "keeper", "pm", "system", "validator"]
 type _ChangeStatus = Literal["pending", "approved", "rejected", "applied", "failed", "suppressed"]
 type _ProjectStatus = Literal["active", "paused", "archived"]
+type _ProjectAccessMode = Literal["read", "mutate"]
 type _AgentStatusLiteral = Literal["active", "idle", "error", "stopped"]
 type _GroupType = Literal["internal", "client"]
 type _ExtensionAssignmentType = Literal["project", "agent", "blueprint_default"]
@@ -1773,7 +1775,13 @@ async def review_project_change(
     workspace: Path = Depends(get_workspace),
 ):
     """Approve or reject one governed project change from the dashboard."""
-    await _get_project_for_user(project_id, current_user, session)
+    await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Governed change review",
+    )
 
     change_result = await session.execute(
         select(AgentChange).where(
@@ -1885,7 +1893,13 @@ async def review_project_post_run_review_candidate(
     workspace: Path = Depends(get_workspace),
 ):
     """Approve or reject one governed post-run review candidate."""
-    await _get_project_for_user(project_id, current_user, session)
+    await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Post-run review decisions",
+    )
     services = _build_project_post_run_review_services(
         project_id=project_id,
         session=session,
@@ -2057,12 +2071,13 @@ async def approve_prompt_test(
     session: AsyncSession = Depends(get_db_session),
 ):
     """Approve a shadow prompt test — marks it as approved."""
-    project = await session.get(Project, project_id)
-    if project is None:
-        raise HTTPException(status_code=404, detail="Project not found")
-    project_row = _as_project_row(project)
-    if current_user.get("role") != "admin" and project_row.pm_user_id != current_user["user_id"]:
-        raise HTTPException(status_code=403, detail="Access denied")
+    project = await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Prompt review decisions",
+    )
 
     row = await session.get(PromptTestResult, test_id)
     if row is None:
@@ -2095,12 +2110,13 @@ async def reject_prompt_test(
     session: AsyncSession = Depends(get_db_session),
 ):
     """Reject a shadow prompt test — marks it as rejected."""
-    project = await session.get(Project, project_id)
-    if project is None:
-        raise HTTPException(status_code=404, detail="Project not found")
-    project_row = _as_project_row(project)
-    if current_user.get("role") != "admin" and project_row.pm_user_id != current_user["user_id"]:
-        raise HTTPException(status_code=403, detail="Access denied")
+    project = await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Prompt review decisions",
+    )
 
     row = await session.get(PromptTestResult, test_id)
     if row is None:
@@ -2676,7 +2692,35 @@ def _reject_pm_direct_skill_mutation(action: str) -> None:
 # ============================================================================
 
 
-async def _get_project_for_user(project_id: str, current_user: dict, session: AsyncSession) -> Project:
+def _archived_project_mutation_detail(
+    *,
+    project_id: str,
+    operation: str,
+) -> ArchivedProjectLifecycleErrorDetail:
+    return ArchivedProjectLifecycleErrorDetail(
+        message=(f"Project '{project_id}' is archived and read-only. {operation} is unavailable."),
+        project_id=project_id,
+    )
+
+
+def _raise_archived_project_read_only(*, project_id: str, operation: str) -> None:
+    raise HTTPException(
+        status_code=409,
+        detail=_archived_project_mutation_detail(
+            project_id=project_id,
+            operation=operation,
+        ).model_dump(mode="json"),
+    )
+
+
+async def _get_project_for_user(
+    project_id: str,
+    current_user: dict,
+    session: AsyncSession,
+    *,
+    access_mode: _ProjectAccessMode = "read",
+    operation: str = "This action",
+) -> Project:
     """Fetch a project and verify the caller has access. Raises 404/403 if not."""
     result = await session.execute(select(Project).where(Project.id == project_id))
     project = result.scalars().first()
@@ -2685,6 +2729,8 @@ async def _get_project_for_user(project_id: str, current_user: dict, session: As
     project_row = _as_project_row(project)
     if current_user["role"] != "admin" and project_row.pm_user_id != current_user["user_id"]:
         raise HTTPException(status_code=403, detail="Access denied")
+    if access_mode == "mutate" and project_row.status == "archived":
+        _raise_archived_project_read_only(project_id=project_row.id, operation=operation)
     return project
 
 
@@ -2958,7 +3004,13 @@ async def create_project_dev_task(
     session: AsyncSession = Depends(get_db_session),
 ) -> DevTaskInfo:
     """Create one sandbox dev task through the authenticated Gateway facade."""
-    await _get_project_for_user(project_id, current_user, session)
+    await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Dev-task creation",
+    )
     if request.project_id != project_id:
         raise HTTPException(status_code=403, detail="Project scope mismatch")
     response = await _sandbox_request(
@@ -3070,7 +3122,13 @@ async def approve_project_dev_task(
     session: AsyncSession = Depends(get_db_session),
 ) -> DevTaskInfo:
     """Approve or reject one sandbox task patch through the authenticated Gateway facade."""
-    await _get_project_for_user(project_id, current_user, session)
+    await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Dev-task review decisions",
+    )
     approval_request = request.model_copy(update={"approved_by": str(current_user["user_id"])})
     response = await _sandbox_request(
         "POST",
@@ -3114,7 +3172,13 @@ async def update_project_ai_settings(
     """Persist the project's canonical AI settings block into config.yaml."""
     import yaml
 
-    await _get_project_for_user(project_id, current_user, session)
+    await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Project AI settings updates",
+    )
 
     try:
         platform_settings = await get_platform_ai_settings(session)
@@ -3472,7 +3536,13 @@ async def create_project_keeper_pairing_code(
     session: AsyncSession = Depends(get_db_session),
 ):
     """Create a short-lived pairing code for binding a PM to the project Keeper bot."""
-    project = await _get_project_for_user(project_id, current_user, session)
+    project = await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Keeper pairing code creation",
+    )
     project_row = _as_project_row(project)
     expires_at = datetime.now() + timedelta(minutes=10)
     code = await create_keeper_pairing_code(
@@ -3502,7 +3572,13 @@ async def create_keeper_web_session(
     workspace: Path = Depends(get_workspace),
 ):
     """Start a fresh web-local direct Keeper session and send the first message."""
-    await _get_project_for_user(project_id, current_user, session)
+    await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Keeper session creation",
+    )
 
     content_text = request.content_text.strip()
     if not content_text:
@@ -3594,7 +3670,13 @@ async def post_project_session_message(
     workspace: Path = Depends(get_workspace),
 ):
     """Append a dashboard-authored message to an existing Keeper web-direct session."""
-    await _get_project_for_user(project_id, current_user, session)
+    await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Keeper session messages",
+    )
     conversation = await get_conversation_session(session, project_id=project_id, session_id=session_id)
     if conversation is None:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -3699,7 +3781,13 @@ async def create_local_chat_room(
     """Create one Local Chat Scout room backed by the shared groups model."""
     import yaml
 
-    await _get_project_for_user(project_id, current_user, session)
+    await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Local Chat room creation",
+    )
 
     room_name = request.room_name.strip()
     if not room_name:
@@ -3791,7 +3879,13 @@ async def post_local_chat_room_message(
     workspace: Path = Depends(get_workspace),
 ):
     """Append one explicit-actor message to a Local Chat Scout room and run Scout."""
-    await _get_project_for_user(project_id, current_user, session)
+    await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Local Chat room messages",
+    )
     room = await _get_local_chat_room(session, project_id=project_id, room_id=room_id)
     if room is None:
         raise HTTPException(status_code=404, detail="Local Chat room not found")
@@ -4305,7 +4399,13 @@ async def create_channel(
 
     from hive.gateway.crypto import encrypt_secret
 
-    await _get_project_for_user(project_id, current_user, session)
+    await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Channel creation",
+    )
 
     # Guard: duplicate app_id within the same project
     existing = await session.execute(
@@ -4363,7 +4463,13 @@ async def update_channel(
     """
     from hive.gateway.crypto import encrypt_secret
 
-    await _get_project_for_user(project_id, current_user, session)
+    await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Channel updates",
+    )
     channel = await _get_channel_for_project(channel_id, project_id, session)
     channel_row = _as_project_channel_row(channel)
 
@@ -4420,7 +4526,13 @@ async def delete_channel(
     ws_manager=Depends(get_project_ws_manager),
 ):
     """Delete a channel and stop its WebSocket listener."""
-    await _get_project_for_user(project_id, current_user, session)
+    await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Channel deletion",
+    )
     channel = await _get_channel_for_project(channel_id, project_id, session)
 
     ws_manager.stop_channel(channel_id)
@@ -4446,7 +4558,13 @@ async def set_keeper_channel(
     """
     from hive.gateway.crypto import decrypt_secret
 
-    await _get_project_for_user(project_id, current_user, session)
+    await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Keeper channel updates",
+    )
     target = await _get_channel_for_project(channel_id, project_id, session)
     target_row = _as_project_channel_row(target)
 
@@ -4499,7 +4617,13 @@ async def test_channel(
     """Test Feishu credentials by requesting a tenant access token (does not save)."""
     import asyncio
 
-    await _get_project_for_user(project_id, current_user, session)
+    await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Channel connection tests",
+    )
     try:
         valid = await asyncio.to_thread(_feishu_test, request.app_id, request.app_secret)
     except Exception:
@@ -4533,7 +4657,13 @@ async def create_scout(
 
     import yaml
 
-    await _get_project_for_user(project_id, current_user, session)
+    await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Scout creation",
+    )
 
     # Verify channel belongs to this project
     await _get_channel_for_project(request.channel_id, project_id, session)
@@ -4620,7 +4750,13 @@ async def delete_scout(
 
     Config files on disk are retained so the data can be recovered if needed.
     """
-    await _get_project_for_user(project_id, current_user, session)
+    await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Scout deletion",
+    )
 
     group_result = await session.execute(select(Group).where(Group.project_id == project_id, Group.chat_id == chat_id))
     group = group_result.scalars().first()
@@ -4671,7 +4807,13 @@ async def update_scout(
     import yaml
     from sqlalchemy import update as sa_update
 
-    await _get_project_for_user(project_id, current_user, session)
+    await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Scout updates",
+    )
 
     group_result = await session.execute(select(Group).where(Group.project_id == project_id, Group.chat_id == chat_id))
     group = group_result.scalars().first()
@@ -4942,7 +5084,13 @@ async def update_project_skill_policy(
     workspace: Path = Depends(get_workspace),
 ):
     """Replace the project skill install grant matrix. Admin-only."""
-    project = await _get_project_for_user(project_id, current_user, session)
+    project = await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Project skill policy updates",
+    )
     if current_user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Only admins may update project skill policy")
 
@@ -4978,7 +5126,13 @@ async def install_project_skill(
     from hive.agent.scope import AgentScope
     from hive.agent.tools.keeper_tools import InstallKeeperSkillTool, InstallSkillTool
 
-    project = await _get_project_for_user(project_id, current_user, session)
+    project = await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Project skill installs",
+    )
     actor_role = cast(Literal["pm", "admin", "system"], current_user.get("role") or "pm")
     if actor_role == "pm":
         _reject_pm_direct_skill_mutation("install")
@@ -5129,7 +5283,13 @@ async def upgrade_project_skill(
     from hive.agent.scope import AgentScope
     from hive.agent.tools.keeper_tools import UpgradeKeeperSkillTool, UpgradeSkillTool
 
-    project = await _get_project_for_user(project_id, current_user, session)
+    project = await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Project skill upgrades",
+    )
     actor_role = cast(Literal["pm", "admin", "system"], current_user.get("role") or "pm")
     if actor_role == "pm":
         _reject_pm_direct_skill_mutation("upgrade")
@@ -5283,7 +5443,13 @@ async def remove_project_skill(
     from hive.agent.scope import AgentScope
     from hive.agent.tools.keeper_tools import RemoveKeeperSkillTool, RemoveSkillTool
 
-    project = await _get_project_for_user(project_id, current_user, session)
+    project = await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Project skill removal",
+    )
     actor_role = cast(Literal["pm", "admin", "system"], current_user.get("role") or "pm")
     if actor_role == "pm":
         _reject_pm_direct_skill_mutation("remove")
@@ -5534,7 +5700,13 @@ async def update_installed_skill_content(
     workspace: Path = Depends(get_workspace),
 ) -> ProjectInstalledSkillContentInfo:
     """Persist edited files for one installed materialized skill copy."""
-    project = await _get_project_for_user(project_id, current_user, session)
+    project = await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Installed skill local-copy edits",
+    )
     target = await _resolve_skill_mutation_target(
         session=session,
         project_id=project_id,
@@ -5645,7 +5817,13 @@ async def upsert_project_skill_draft(
     workspace: Path = Depends(get_workspace),
 ):
     """Create or replace one project-local skill draft inside the project workspace."""
-    await _get_project_for_user(project_id, current_user, session)
+    await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Project skill draft saves",
+    )
     service = ProjectSkillEvolutionService(workspace / project_id)
     try:
         draft = service.upsert_draft(
@@ -5678,7 +5856,13 @@ async def evaluate_project_skill_draft(
     workspace: Path = Depends(get_workspace),
 ):
     """Evaluate one project-local skill draft and persist a promotion gate report."""
-    project = await _get_project_for_user(project_id, current_user, session)
+    project = await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Project skill draft evaluations",
+    )
     service = ProjectSkillEvolutionService(workspace / project_id)
     try:
         evaluation = service.evaluate_draft(skill_name)
@@ -5745,7 +5929,13 @@ async def promote_project_skill_draft(
     workspace: Path = Depends(get_workspace),
 ):
     """Promote one evaluated project-local skill draft into the promoted skill slot."""
-    project = await _get_project_for_user(project_id, current_user, session)
+    project = await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Project skill draft promotion",
+    )
     service = ProjectSkillEvolutionService(workspace / project_id)
     try:
         promotion = service.promote_draft(skill_name)

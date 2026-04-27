@@ -85,6 +85,15 @@ class OrphanedProjectInfo(BaseModel):
     created_at: datetime
 
 
+class ArchivedProjectLifecycleErrorDetail(BaseModel):
+    """Structured lifecycle error for archived project mutation attempts."""
+
+    code: Literal["project_archived_read_only"] = "project_archived_read_only"
+    message: str
+    project_id: str
+    project_status: Literal["archived"] = "archived"
+
+
 class ProjectSummary(BaseModel):
     """Project card data for overview page."""
 

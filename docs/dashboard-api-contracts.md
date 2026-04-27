@@ -69,3 +69,29 @@ cd server && .venv/bin/python scripts/check_api_contracts.py
   payload variants into untyped dict access in the frontend.
 - Polling and streaming payloads share the same event envelope so TypeScript
   consumers can use one generated union for both delivery modes.
+
+## Archived project mutation rejection
+
+Archived projects remain readable for inspection surfaces such as project
+detail, runs, sessions, usage, audit, prompt/dev-task history, and read-only
+settings views. Project-scoped mutations must fail at the gateway boundary
+instead of relying on dashboard hiding alone.
+
+The explicit rejection contract is:
+
+- HTTP status: `409 Conflict`
+- Body shape:
+
+```json
+{
+  "detail": {
+    "code": "project_archived_read_only",
+    "message": "Project '<project_id>' is archived and read-only. <operation> is unavailable.",
+    "project_id": "<project_id>",
+    "project_status": "archived"
+  }
+}
+```
+
+Frontend consumers should treat this as a lifecycle-state conflict, not as an
+authentication or authorization failure.
