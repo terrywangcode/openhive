@@ -929,7 +929,10 @@ def _mount_routes(app: FastAPI, **deps) -> None:
     from hive.gateway.telegram import mount_telegram_webhook
 
     settings = get_settings()
-    get_current_user_dep = make_get_current_user(settings.dashboard_session_secret)
+    get_current_user_dep = make_get_current_user(
+        settings.dashboard_session_secret,
+        deps["session_factory"],
+    )
     get_db_session_dep = make_get_db_session(deps["session_factory"])
     token_service = DevTaskTokenService(settings.gateway_internal_secret)
     relay_service = DevTaskRelayService(

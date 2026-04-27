@@ -35,6 +35,8 @@ def _make_user(username: str = "ou_pm1", role: str = "pm"):
     u.status = "active"
     u.activation_expires_at = None
     u.activation_token = None
+    u.status_changed_at = None
+    u.status_changed_by = None
     u.invited_by = None
     u.created_at = datetime(2026, 1, 1)
     return u
@@ -793,6 +795,131 @@ def test_reissue_activation_rejects_active_user():
     client = TestClient(app)
     resp = client.post("/api/admin/users/pm_active/reissue-activation")
     assert resp.status_code == 409
+
+
+def test_update_user_status_disables_user_and_clears_activation_metadata():
+    user = _make_user(username="pm_active")
+    user.status = "active"
+    user.activation_token = "stale-token"
+    user.activation_expires_at = datetime(2026, 1, 2, 10, 0, 0)
+    app, session = _build_app(role="admin")
+    session.execute.side_effect = [
+        _scalar_result([user]),
+        MagicMock(all=MagicMock(return_value=[])),
+        _scalar_result([_make_user(username="ou_admin", role="admin"), _make_user(username="ou_admin_2", role="admin")]),
+    ]
+    session.commit = AsyncMock()
+    session.refresh = AsyncMock()
+    session.add = MagicMock()
+
+    client = TestClient(app)
+    resp = client.patch(
+        "/api/admin/users/pm_active/status",
+        json={"status": "disabled"},
+    )
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["user"]["status"] == "disabled"
+    assert data["activation_url"] is None
+    assert user.activation_token is None
+    assert user.activation_expires_at is None
+    assert user.status_changed_by == "ou_admin"
+    session.add.assert_called_once()
+
+
+def test_update_user_status_rejects_self_disable():
+    user = _make_user(username="ou_admin", role="admin")
+    app, session = _build_app(role="admin")
+    session.execute.return_value = _scalar_result([user])
+
+    client = TestClient(app)
+    resp = client.patch(
+        "/api/admin/users/ou_admin/status",
+        json={"status": "disabled"},
+    )
+
+    assert resp.status_code == 409
+    assert "own account" in resp.json()["detail"].lower()
+
+
+def test_update_user_status_blocks_disable_when_user_owns_active_projects():
+    user = _make_user(username="pm_owner")
+    app, session = _build_app(role="admin")
+    session.execute.side_effect = [
+        _scalar_result([user]),
+        MagicMock(all=MagicMock(return_value=[("proj-001",)])),
+    ]
+
+    client = TestClient(app)
+    resp = client.patch(
+        "/api/admin/users/pm_owner/status",
+        json={"status": "disabled"},
+    )
+
+    assert resp.status_code == 409
+    assert "owns active projects" in resp.json()["detail"].lower()
+
+
+def test_update_user_status_rejects_last_active_admin_disable():
+    user = _make_user(username="ou_last_admin", role="admin")
+    user.status = "active"
+    app, session = _build_app(role="admin")
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "supervisor", "role": "admin"}
+    session.execute.side_effect = [
+        _scalar_result([user]),
+        MagicMock(all=MagicMock(return_value=[])),
+        _scalar_result([user]),
+    ]
+
+    client = TestClient(app)
+    resp = client.patch(
+        "/api/admin/users/ou_last_admin/status",
+        json={"status": "disabled"},
+    )
+
+    assert resp.status_code == 409
+    assert "last active admin" in resp.json()["detail"].lower()
+
+
+def test_update_user_status_reenables_user_with_new_activation_link():
+    user = _make_user(username="pm_disabled")
+    user.status = "disabled"
+    app, session = _build_app(role="admin")
+    session.execute.return_value = _scalar_result([user])
+    session.commit = AsyncMock()
+    session.refresh = AsyncMock()
+    session.add = MagicMock()
+
+    client = TestClient(app)
+    resp = client.patch(
+        "/api/admin/users/pm_disabled/status",
+        json={"status": "pending_activation"},
+    )
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["user"]["status"] == "pending_activation"
+    assert data["activation_url"].startswith("http://localhost:3000/activate?token=")
+    assert user.activation_token is not None
+    assert user.activation_expires_at is not None
+
+
+def test_reset_password_rejects_disabled_user():
+    """Disabled users must be re-enabled before password reset."""
+    target = _make_user(username="ou_disabled", role="pm")
+    target.status = "disabled"
+
+    app, session = _build_app(role="admin")
+    session.execute.return_value = _scalar_result([target])
+
+    client = TestClient(app)
+    resp = client.post(
+        "/api/admin/users/ou_disabled/reset-password",
+        json={"new_password": "newpassword123"},
+    )
+    assert resp.status_code == 409
+    assert "re-enable" in resp.json()["detail"].lower()
 
 
 def test_add_user_rejects_admin_role():

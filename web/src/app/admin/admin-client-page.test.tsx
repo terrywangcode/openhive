@@ -168,7 +168,9 @@ describe("UsersMobileList", () => {
         onBind={vi.fn()}
         onReset={vi.fn()}
         onReissue={vi.fn()}
+        onStatusChange={vi.fn()}
         reissuingUsername={null}
+        updatingStatusUsername={null}
       />,
     );
 
@@ -182,6 +184,9 @@ describe("UsersMobileList", () => {
 
     const reissueButton = screen.getByRole("button", { name: "Reissue Activation" });
     expect(reissueButton).toHaveClass("sm:col-span-2");
+
+    const disableButton = screen.getByRole("button", { name: "Disable" });
+    expect(disableButton).toHaveClass("sm:col-span-2");
   });
 });
 

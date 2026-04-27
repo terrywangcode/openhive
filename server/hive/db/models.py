@@ -375,6 +375,8 @@ class PlatformAuthorizedUser(Base):
     external_user_id = Column(String(160), nullable=True)
     activation_token = Column(String(128), nullable=True)
     activation_expires_at = Column(DateTime, nullable=True)
+    status_changed_at = Column(DateTime, nullable=True)
+    status_changed_by = Column(String(128), nullable=True)
     invited_by = Column(String(128), nullable=True)
     created_at = Column(DateTime, server_default=func.now())
 

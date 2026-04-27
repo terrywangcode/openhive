@@ -230,6 +230,8 @@ export interface AuthorizedUser {
   name?: string | null;
   role: "admin" | "pm";
   status?: "active" | "disabled" | "pending_activation";
+  status_changed_at?: string | null;
+  status_changed_by?: string | null;
   username: string;
 }
 
@@ -1384,6 +1386,15 @@ export interface UpdateUserFeishuBindingRequest {
   feishu_user_id?: string | null;
 }
 
+export interface UpdateUserStatusRequest {
+  status: "active" | "disabled" | "pending_activation";
+}
+
+export interface UpdateUserStatusResponse {
+  activation_url?: string | null;
+  user: AuthorizedUser;
+}
+
 export interface ValidationError {
   ctx?: Record<string, unknown>;
   input?: unknown;
@@ -1764,6 +1775,8 @@ export interface components {
     UpdateExtensionAssignmentVersionResponse: UpdateExtensionAssignmentVersionResponse;
     UpdateScoutRequest: UpdateScoutRequest;
     UpdateUserFeishuBindingRequest: UpdateUserFeishuBindingRequest;
+    UpdateUserStatusRequest: UpdateUserStatusRequest;
+    UpdateUserStatusResponse: UpdateUserStatusResponse;
     ValidationError: ValidationError;
     WorkspaceFileEntryInfo: WorkspaceFileEntryInfo;
     WorkspaceListRequest: WorkspaceListRequest;
@@ -1843,6 +1856,9 @@ export interface paths {
   };
   "/api/admin/users/{username}/reset-password": {
     post: { parameters: { path: { username: string } }; requestBody: { content: { "application/json": ResetPasswordRequest } }; responses: { 200: { content: { "application/json": MessageResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/admin/users/{username}/status": {
+    patch: { parameters: { path: { username: string } }; requestBody: { content: { "application/json": UpdateUserStatusRequest } }; responses: { 200: { content: { "application/json": UpdateUserStatusResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/auth/activate": {
     post: { requestBody: { content: { "application/json": ActivateAccountRequest } }; responses: { 200: { content: { "application/json": ActivateAccountResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };

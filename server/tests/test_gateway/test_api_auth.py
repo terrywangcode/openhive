@@ -659,11 +659,11 @@ def test_logout_clears_session_cookie():
 # ---------------------------------------------------------------------------
 
 
-def _make_protected_app(secret: str) -> FastAPI:
+def _make_protected_app(secret: str, session_factory=None) -> FastAPI:
     """Build a minimal app that uses make_get_current_user as a dependency."""
     from fastapi import Depends
 
-    dep = make_get_current_user(secret)
+    dep = make_get_current_user(secret, session_factory)
 
     app = FastAPI()
 
@@ -711,6 +711,30 @@ def test_make_get_current_user_wrong_secret_returns_401():
     token = encode_session_token("alice", "pm", "original-secret")
 
     app = _make_protected_app("different-secret")
+    client = TestClient(app, raise_server_exceptions=False)
+    client.cookies.set("session_token", token)
+    resp = client.get("/protected")
+    assert resp.status_code == 401
+
+
+def test_make_get_current_user_disabled_user_returns_401():
+    """Valid cookie is rejected when the backing user row is disabled."""
+    from contextlib import asynccontextmanager
+
+    secret = "test-secret"
+    token = encode_session_token("alice", "pm", secret)
+    session = AsyncMock()
+    db_user = _mock_db_user("alice", "secret123", "pm")
+    db_user.status = "disabled"
+    result = MagicMock()
+    result.scalar_one_or_none.return_value = db_user
+    session.execute.return_value = result
+
+    @asynccontextmanager
+    async def _session_factory():
+        yield session
+
+    app = _make_protected_app(secret, _session_factory)
     client = TestClient(app, raise_server_exceptions=False)
     client.cookies.set("session_token", token)
     resp = client.get("/protected")

@@ -40,6 +40,10 @@ cd server && .venv/bin/python scripts/generate_dashboard_api_types.py
 - Sandbox dev-task artifact metadata and patch/test manifests use backend-owned
   recursive JSON aliases, so the frontend sees generated `JsonValue`/`JsonMap`
   types instead of `Record<string, unknown>`.
+- Admin account lifecycle transitions such as disable and re-enable are
+  backend-owned request/response contracts. Frontend admin UX should consume
+  generated `UpdateUserStatusRequest` / `UpdateUserStatusResponse` types
+  instead of inventing local lifecycle payloads.
 - Project summary and metrics contracts should remain platform-neutral. Use
   names such as `today_signal_count` / `signal_count` in shared contracts.
   Retired business-specific names like `negative_count` should not be accepted

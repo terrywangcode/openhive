@@ -3,7 +3,6 @@
 import { type ReactNode, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ConsoleSectionDirectory } from "@/components/console-section-directory";
 import { RunDetailPanel } from "@/components/run-detail";
 import { ActionLink } from "@/components/ui/action-link";
 import { Button } from "@/components/ui/button";
@@ -47,10 +46,12 @@ import type {
   PlatformAISettings_Output,
   QueenMonitorStatus,
   ReissueActivationResponse,
+  UpdateUserStatusRequest,
 } from "@/types/api";
 
 const EMPTY_RUNS: AgentRunListItem[] = [];
 type ActivationMode = NonNullable<AddUserRequest["activation_mode"]>;
+type ReactivationMode = Extract<UpdateUserStatusRequest["status"], "active" | "pending_activation">;
 
 export type ArchiveMaintenanceNoticeState = {
   archivedProjects: ArchivedOrphanedProjectResult[];
@@ -58,7 +59,6 @@ export type ArchiveMaintenanceNoticeState = {
   auditChangeId: string | null;
   auditAgentId: string | null;
 };
-
 
 export function normalizeArchiveMaintenanceNotice(
   result: ArchiveOrphanedProjectsResponse,
@@ -93,84 +93,260 @@ export function buildArchiveAuditHref(notice: Pick<ArchiveMaintenanceNoticeState
   return `/audit?${params.toString()}`;
 }
 
-export default function AdminPage() {
-  const { t, language } = useDashboardLanguage();
+type AdminModuleCard = {
+  href: string;
+  title: string;
+  description: string;
+};
+
+function AdminLoadingState() {
+  const { t } = useDashboardLanguage();
+
+  return (
+    <div className="flex min-h-64 items-center justify-center">
+      <div className="text-[var(--text-secondary)]">{t("admin.page.loading")}</div>
+    </div>
+  );
+}
+
+function useAdminRouteAccessState() {
   const { user, isLoading } = useAuth();
-  const queryClient = useQueryClient();
   const e2eMocks = useE2eMocks();
+
   const effectiveUser = e2eMocks ? (e2eMocks.authenticated ? e2eMocks.mockUser : null) : user;
   const effectiveLoading = e2eMocks ? false : isLoading;
-  const adminAccessEnabled = effectiveUser?.role === "admin";
-  const [isRefreshing, setIsRefreshing] = useState(false);
 
-  const usersQuery = useQuery({
-    queryKey: ["admin", "users"],
-    queryFn: () => adminApi.listUsers(),
-    enabled: !e2eMocks && adminAccessEnabled,
-  });
-  const inviteCodesQuery = useQuery({
-    queryKey: ["admin", "invite-codes"],
-    queryFn: () => adminApi.listInviteCodes(),
-    enabled: !e2eMocks && adminAccessEnabled,
-  });
+  return {
+    effectiveUser,
+    effectiveLoading,
+  };
+}
 
-  if (effectiveLoading || !effectiveUser) {
-    return (
-      <div className="flex min-h-64 items-center justify-center">
-        <div className="text-[var(--text-secondary)]">{t("admin.page.loading")}</div>
-      </div>
-    );
-  }
+function AdminForbiddenState({ currentRole }: { currentRole: "pm" | "admin" }) {
+  const { t } = useDashboardLanguage();
 
-  if (!adminAccessEnabled) {
-    return (
-      <div data-testid="admin-forbidden-state" className="space-y-6">
-        <PageHeader
-          kicker={t("admin.page.kicker")}
-          title={t("admin.forbidden.pageTitle")}
-          subtitle={t("admin.forbidden.pageSubtitle")}
-          shellContextVisible
-        />
-        <Surface tone="tint" className="space-y-5">
-          <EmptyState
-            tone="info"
-            title={t("admin.forbidden.title")}
-            description={t("admin.forbidden.description")}
-            actions={(
-              <>
-                <ActionLink href="/projects" variant="subtle" className="px-3">
-                  {t("admin.forbidden.backToProjects")}
-                </ActionLink>
-                <ActionLink href="/settings" variant="subtle" className="px-3">
-                  {t("admin.forbidden.openSettings")}
-                </ActionLink>
-              </>
-            )}
-          />
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Surface tone="muted" padding="compact" className="space-y-2 shadow-none">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-                {t("admin.forbidden.currentRoleLabel")}
-              </p>
-              <div className="flex items-center gap-2">
-                <RoleBadge role={effectiveUser.role} />
-                <span className="text-sm text-[var(--text-secondary)]">{effectiveUser.username}</span>
-              </div>
-            </Surface>
-            <Surface tone="muted" padding="compact" className="space-y-2 shadow-none">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-                {t("admin.forbidden.requiredRoleLabel")}
-              </p>
-              <div className="flex items-center gap-2">
-                <RoleBadge role="admin" />
-                <span className="text-sm text-[var(--text-secondary)]">{t("admin.forbidden.requiredRoleDescription")}</span>
-              </div>
-            </Surface>
-          </div>
+  return (
+    <div className="space-y-4">
+      <EmptyState
+        tone="danger"
+        title={t("admin.denied.title")}
+        description={t("admin.denied.description")}
+        actions={(
+          <>
+            <ActionLink href="/projects" variant="subtle" className="px-3">
+              {t("admin.denied.openProjects")}
+            </ActionLink>
+            <ActionLink href="/settings" variant="subtle" className="px-3">
+              {t("admin.denied.openAccount")}
+            </ActionLink>
+          </>
+        )}
+      />
+      <div className="grid gap-3 md:grid-cols-2">
+        <Surface tone="tint" padding="compact" className="space-y-2">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+            {t("admin.denied.currentRole")}
+          </p>
+          <RoleBadge role={currentRole} />
+        </Surface>
+        <Surface tone="tint" padding="compact" className="space-y-2">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+            {t("admin.denied.requiredRole")}
+          </p>
+          <RoleBadge role="admin" />
         </Surface>
       </div>
+    </div>
+  );
+}
+
+function AdminModulePageShell({
+  testId,
+  title,
+  subtitle,
+  actions,
+  children,
+}: {
+  testId: string;
+  title: string;
+  subtitle: string;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  const { t } = useDashboardLanguage();
+
+  return (
+    <div data-testid={testId} className="space-y-6">
+      <PageHeader
+        kicker={t("app.admin")}
+        title={title}
+        subtitle={subtitle}
+        shellContextVisible
+        actionsClassName="w-full justify-between sm:w-auto sm:justify-end"
+        actions={actions}
+      />
+      {children}
+    </div>
+  );
+}
+
+function AdminPageFrame({
+  testId,
+  title,
+  subtitle,
+  actions,
+  children,
+}: {
+  testId: string;
+  title: string;
+  subtitle: string;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  const { effectiveUser, effectiveLoading } = useAdminRouteAccessState();
+
+  if (effectiveLoading || !effectiveUser) {
+    return <AdminLoadingState />;
+  }
+
+  return (
+    <AdminModulePageShell
+      testId={testId}
+      title={title}
+      subtitle={subtitle}
+      actions={actions}
+    >
+      {effectiveUser.role === "admin" ? children : <AdminForbiddenState currentRole={effectiveUser.role} />}
+    </AdminModulePageShell>
+  );
+}
+
+function AdminOverviewCard({ href, title, description }: AdminModuleCard) {
+  const { t } = useDashboardLanguage();
+
+  return (
+    <Surface className="flex h-full flex-col gap-4" padding="compact">
+      <div className="space-y-2">
+        <h2 className="text-base font-semibold text-[var(--text-primary)]">{title}</h2>
+        <p className="text-sm text-[var(--text-secondary)]">{description}</p>
+      </div>
+      <div className="mt-auto">
+        <ActionLink href={href} variant="subtle" className="px-3" aria-label={`${t("admin.page.openModule")}: ${title}`}>
+          {t("admin.page.openModule")}
+        </ActionLink>
+      </div>
+    </Surface>
+  );
+}
+
+function AdminOverviewContent() {
+  const { t } = useDashboardLanguage();
+  const cards: AdminModuleCard[] = [
+    {
+      href: "/admin/access",
+      title: t("route.adminAccess"),
+      description: t("route.adminAccessSubtitle"),
+    },
+    {
+      href: "/admin/platform",
+      title: t("route.adminPlatform"),
+      description: t("route.adminPlatformSubtitle"),
+    },
+    {
+      href: "/admin/ai",
+      title: t("route.adminAi"),
+      description: t("route.adminAiSubtitle"),
+    },
+  ];
+
+  return (
+    <AdminModulePageShell
+      testId="admin-overview-page"
+      title={t("admin.page.title")}
+      subtitle={t("admin.page.subtitle")}
+      actions={(
+        <ActionLink href="/audit?scope=platform" variant="subtle" className="px-3">
+          {t("admin.page.platformAudit")}
+        </ActionLink>
+      )}
+    >
+      <Surface tone="tint" className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-1">
+          <h2 className="text-base font-semibold text-[var(--text-primary)]">{t("settings.account")}</h2>
+          <p className="text-sm text-[var(--text-secondary)]">{t("admin.page.accountBoundary")}</p>
+        </div>
+        <ActionLink href="/settings" variant="subtle" className="px-3">
+          {t("admin.page.openAccount")}
+        </ActionLink>
+      </Surface>
+
+      <div className="grid gap-4 xl:grid-cols-3">
+        {cards.map((card) => (
+          <AdminOverviewCard
+            key={card.href}
+            href={card.href}
+            title={card.title}
+            description={card.description}
+          />
+        ))}
+      </div>
+    </AdminModulePageShell>
+  );
+}
+
+export default function AdminPage() {
+  const { t } = useDashboardLanguage();
+  const searchParams = useSearchParams();
+  const queenRunParam = searchParams.get("queenRun");
+  const { effectiveUser, effectiveLoading } = useAdminRouteAccessState();
+
+  if (queenRunParam) {
+    return <AdminPlatformPage />;
+  }
+
+  if (effectiveLoading || !effectiveUser) {
+    return <AdminLoadingState />;
+  }
+
+  if (effectiveUser.role !== "admin") {
+    return (
+      <AdminModulePageShell
+        testId="admin-overview-page"
+        title={t("admin.page.title")}
+        subtitle={t("admin.page.subtitle")}
+      >
+        <AdminForbiddenState currentRole={effectiveUser.role} />
+      </AdminModulePageShell>
     );
   }
+
+  return <AdminOverviewContent />;
+}
+
+export function AdminAccessPage() {
+  const { t } = useDashboardLanguage();
+
+  return (
+    <AdminPageFrame
+      testId="admin-access-page"
+      title={t("route.adminAccess")}
+      subtitle={t("route.adminAccessSubtitle")}
+      actions={(
+        <ActionLink href="/settings" variant="subtle" className="px-3">
+          {t("admin.page.openAccount")}
+        </ActionLink>
+      )}
+    >
+      <UsersSection />
+      <InviteCodesSection />
+    </AdminPageFrame>
+  );
+}
+
+export function AdminPlatformPage() {
+  const { t } = useDashboardLanguage();
+  const queryClient = useQueryClient();
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
@@ -181,87 +357,40 @@ export default function AdminPage() {
     }
   };
 
-  const overviewUsers = e2eMocks ? e2eMocks.mockAdminUsers : (usersQuery.data ?? []);
-  const overviewInviteCodes = e2eMocks ? e2eMocks.mockInviteCodes : (inviteCodesQuery.data ?? []);
-  const pendingActivationCount = overviewUsers.filter((account) => account.status === "pending_activation").length;
-  const activeInviteCodeCount = overviewInviteCodes.filter((code) => code.status === "active").length;
-  const directoryItems = [
-    { id: "queen-monitor", title: t("admin.queen.title"), description: t("admin.queen.description") },
-    { id: "runtime-maintenance", title: t("admin.maintenance.title"), description: t("admin.maintenance.description") },
-    { id: "invite-codes", title: t("admin.invites.title"), description: t("admin.invites.description") },
-    { id: "authorized-users", title: t("admin.users.title"), description: t("admin.users.description") },
-    { id: "platform-ai-settings", title: t("admin.ai.title"), description: t("admin.ai.description") },
-    { id: "provider-management", title: t("admin.providers.title"), description: t("admin.providers.description") },
-  ];
-
   return (
-    <div data-testid="admin-page-container" className="space-y-6">
-      <PageHeader
-        kicker={t("admin.page.kicker")}
-        title={t("admin.page.title")}
-        subtitle={t("admin.page.subtitle")}
-        shellContextVisible
-        actionsClassName="w-full justify-between sm:w-auto sm:justify-end"
-        actions={(
-          <>
-            <ActionLink href="/audit?scope=platform" variant="subtle" className="px-3">
-              {t("admin.page.platformAudit")}
-            </ActionLink>
-            <Button size="sm" onClick={() => void handleRefresh()} disabled={isRefreshing}>
-              {isRefreshing ? t("admin.page.refreshing") : t("admin.page.refresh")}
-            </Button>
-          </>
-        )}
-      />
-
-      <Surface tone="tint" className="space-y-5">
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-            {t("admin.overview.kicker")}
-          </p>
-          <h2 className="mt-1 text-base font-semibold text-[var(--text-primary)]">{t("admin.overview.title")}</h2>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            {t("admin.overview.description")}
-          </p>
-        </div>
-        <div className="grid gap-3 md:grid-cols-3">
-          <AdminStatCard
-            label={t("admin.overview.authorizedUsers")}
-            value={t("admin.overview.authorizedUsersValue", {
-              count: formatDashboardNumber(language, overviewUsers.length),
-            })}
-            tone="neutral"
-          />
-          <AdminStatCard
-            label={t("admin.overview.pendingActivation")}
-            value={t("admin.overview.pendingActivationValue", {
-              count: formatDashboardNumber(language, pendingActivationCount),
-            })}
-            tone={pendingActivationCount > 0 ? "warning" : "success"}
-          />
-          <AdminStatCard
-            label={t("admin.overview.activeInviteCodes")}
-            value={t("admin.overview.activeInviteCodesValue", {
-              count: formatDashboardNumber(language, activeInviteCodeCount),
-            })}
-            tone={activeInviteCodeCount > 0 ? "info" : "neutral"}
-          />
-        </div>
-      </Surface>
-
-      <ConsoleSectionDirectory
-        title={t("admin.directory.title")}
-        description={t("admin.directory.description")}
-        items={directoryItems}
-      />
-
+    <AdminPageFrame
+      testId="admin-platform-page"
+      title={t("route.adminPlatform")}
+      subtitle={t("route.adminPlatformSubtitle")}
+      actions={(
+        <>
+          <ActionLink href="/audit?scope=platform" variant="subtle" className="px-3">
+            {t("admin.page.platformAudit")}
+          </ActionLink>
+          <Button size="sm" onClick={() => void handleRefresh()} disabled={isRefreshing}>
+            {isRefreshing ? t("admin.page.refreshing") : t("admin.page.refresh")}
+          </Button>
+        </>
+      )}
+    >
       <QueenMonitorSection />
       <OrphanedProjectsSection />
-      <InviteCodesSection />
-      <UsersSection />
+    </AdminPageFrame>
+  );
+}
+
+export function AdminAiPage() {
+  const { t } = useDashboardLanguage();
+
+  return (
+    <AdminPageFrame
+      testId="admin-ai-page"
+      title={t("route.adminAi")}
+      subtitle={t("route.adminAiSubtitle")}
+    >
       <PlatformAiSettingsSection />
       <ProviderCatalogSection />
-    </div>
+    </AdminPageFrame>
   );
 }
 
@@ -1574,6 +1703,7 @@ function ProviderCatalogSection() {
 
 function UsersSection() {
   const { t, language } = useDashboardLanguage();
+  const { user: currentUser } = useAuth();
   const queryClient = useQueryClient();
   const e2eMocks = useE2eMocks();
   const [showCreateUserForm, setShowCreateUserForm] = useState(false);
@@ -1593,6 +1723,10 @@ function UsersSection() {
   const [activationCopyError, setActivationCopyError] = useState(false);
   const [resetTarget, setResetTarget] = useState<AuthorizedUser | null>(null);
   const [bindingTarget, setBindingTarget] = useState<AuthorizedUser | null>(null);
+  const [statusTarget, setStatusTarget] = useState<AuthorizedUser | null>(null);
+  const [reactivationMode, setReactivationMode] = useState<ReactivationMode>("active");
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
 
   const usersQuery = useQuery({
     queryKey: ["admin", "users"],
@@ -1612,6 +1746,8 @@ function UsersSection() {
     mutationFn: (data: AddUserRequest) => adminApi.addUser(data),
     onSuccess: (result) => {
       void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+      setStatusNotice(null);
+      setStatusError(null);
       setActivationNotice({
         user: result.user,
         activation_url: result.activation_url ?? null,
@@ -1640,6 +1776,8 @@ function UsersSection() {
     mutationFn: (username: string) => adminApi.reissueActivation(username),
     onSuccess: async (result: ReissueActivationResponse) => {
       await queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+      setStatusNotice(null);
+      setStatusError(null);
       setActivationNotice({
         user: result.user,
         activation_url: result.activation_url ?? null,
@@ -1652,6 +1790,37 @@ function UsersSection() {
     },
     onError: (result) => {
       setFormError(result instanceof ApiError ? result.message : t("admin.users.errors.reissueFailed"));
+    },
+  });
+
+  const updateUserStatus = useMutation({
+    mutationFn: ({ username, status }: { username: string; status: UpdateUserStatusRequest["status"] }) => (
+      adminApi.updateUserStatus(username, { status })
+    ),
+    onSuccess: async (result) => {
+      await queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+      setStatusTarget(null);
+      setStatusError(null);
+      if (result.activation_url) {
+        setActivationNotice({
+          user: result.user,
+          activation_url: result.activation_url,
+          context: "reissued",
+        });
+        setStatusNotice(null);
+        return;
+      }
+
+      setActivationNotice(null);
+      setStatusNotice(
+        result.user.status === "disabled"
+          ? t("admin.users.statusNotice.disabled", { username: result.user.username })
+          : t("admin.users.statusNotice.active", { username: result.user.username }),
+      );
+    },
+    onError: (result) => {
+      setStatusNotice(null);
+      setStatusError(result instanceof ApiError ? result.message : t("admin.users.errors.statusUpdateFailed"));
     },
   });
 
@@ -1672,7 +1841,19 @@ function UsersSection() {
       key: "status",
       header: t("admin.shared.status"),
       width: "w-[14%] min-w-[7rem]",
-      renderCell: (user) => <UserStatusBadge status={user.status ?? "active"} />,
+      renderCell: (user) => (
+        <div className="space-y-1">
+          <UserStatusBadge status={user.status ?? "active"} />
+          {user.status_changed_at ? (
+            <p className="text-[11px] leading-5 text-[var(--text-secondary)]">
+              {t("admin.users.statusChanged", {
+                value: formatTimestamp(language, user.status_changed_at),
+                user: user.status_changed_by ?? "--",
+              })}
+            </p>
+          ) : null}
+        </div>
+      ),
     },
     {
       key: "activation",
@@ -1706,14 +1887,14 @@ function UsersSection() {
     {
       key: "actions",
       header: t("admin.shared.actions"),
-      width: "w-[18%] min-w-[10.5rem]",
+      width: "w-[24%] min-w-[13rem]",
       renderCell: (user) => (
-        <div className="flex max-w-[11rem] flex-wrap items-center justify-end gap-2">
+        <div className="flex max-w-[14rem] flex-wrap items-center justify-end gap-2">
           <Button variant="ghost" size="sm" onClick={() => setBindingTarget(user)}>
             {user.feishu_user_id ? t("admin.users.actions.editFeishuId") : t("admin.users.actions.bindFeishuId")}
           </Button>
           {user.status === "pending_activation" ? <FeishuBindingTooltip /> : null}
-          <Button variant="ghost" size="sm" onClick={() => setResetTarget(user)}>
+          <Button variant="ghost" size="sm" onClick={() => setResetTarget(user)} disabled={user.status === "disabled"}>
             {t("admin.users.actions.resetPassword")}
           </Button>
           {user.status === "pending_activation" ? (
@@ -1726,6 +1907,34 @@ function UsersSection() {
               {reissueActivation.isPending ? t("admin.users.actions.reissuing") : t("admin.users.actions.reissueActivation")}
             </Button>
           ) : null}
+          {user.status === "disabled" ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={updateUserStatus.isPending}
+              onClick={() => {
+                setStatusNotice(null);
+                setStatusError(null);
+                setStatusTarget(user);
+                setReactivationMode("active");
+              }}
+            >
+              {t("admin.users.actions.reenable")}
+            </Button>
+          ) : (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={updateUserStatus.isPending || currentUser?.username === user.username}
+              onClick={() => {
+                setStatusNotice(null);
+                setStatusError(null);
+                setStatusTarget(user);
+              }}
+            >
+              {t("admin.users.actions.disable")}
+            </Button>
+          )}
         </div>
       ),
     },
@@ -1847,6 +2056,7 @@ function UsersSection() {
         ) : null}
 
         {formError ? <Notice tone="danger">{formError}</Notice> : null}
+        {statusNotice ? <Notice tone="success">{statusNotice}</Notice> : null}
 
         {visibleActivationNotice ? (
           <Surface tone="tint" className="space-y-4">
@@ -1911,7 +2121,14 @@ function UsersSection() {
                   onBind={(user) => setBindingTarget(user)}
                   onReset={(user) => setResetTarget(user)}
                   onReissue={(username) => reissueActivation.mutate(username)}
+                  onStatusChange={(user) => {
+                    setStatusNotice(null);
+                    setStatusError(null);
+                    setStatusTarget(user);
+                    setReactivationMode("active");
+                  }}
                   reissuingUsername={reissueActivation.isPending ? reissueActivation.variables ?? null : null}
+                  updatingStatusUsername={updateUserStatus.isPending ? updateUserStatus.variables?.username ?? null : null}
                 />
               </div>
               <div className="hidden md:block">
@@ -1930,6 +2147,23 @@ function UsersSection() {
 
       {bindingTarget ? <FeishuBindingModal user={bindingTarget} onClose={() => setBindingTarget(null)} /> : null}
       {resetTarget ? <ResetPasswordModal user={resetTarget} onClose={() => setResetTarget(null)} /> : null}
+      {statusTarget ? (
+        <UserStatusChangeModal
+          user={statusTarget}
+          reactivationMode={reactivationMode}
+          onReactivationModeChange={setReactivationMode}
+          isPending={updateUserStatus.isPending}
+          error={statusError}
+          onClose={() => {
+            setStatusError(null);
+            setStatusTarget(null);
+          }}
+          onConfirm={() => updateUserStatus.mutate({
+            username: statusTarget.username,
+            status: statusTarget.status === "disabled" ? reactivationMode : "disabled",
+          })}
+        />
+      ) : null}
     </section>
   );
 }
@@ -2196,13 +2430,17 @@ export function UsersMobileList({
   onBind,
   onReset,
   onReissue,
+  onStatusChange,
   reissuingUsername,
+  updatingStatusUsername,
 }: {
   users: AuthorizedUser[];
   onBind: (user: AuthorizedUser) => void;
   onReset: (user: AuthorizedUser) => void;
   onReissue: (username: string) => void;
+  onStatusChange: (user: AuthorizedUser) => void;
   reissuingUsername: string | null;
+  updatingStatusUsername: string | null;
 }) {
   const { t, language } = useDashboardLanguage();
   return (
@@ -2227,6 +2465,14 @@ export function UsersMobileList({
             <UserStatusBadge status={user.status ?? "active"} />
             <Chip tone="neutral">{t("admin.users.mobile.added", { value: formatDateOnly(language, user.created_at) })}</Chip>
           </div>
+          {user.status_changed_at ? (
+            <p className="mt-3 text-xs leading-5 text-[var(--text-secondary)]">
+              {t("admin.users.statusChanged", {
+                value: formatTimestamp(language, user.status_changed_at),
+                user: user.status_changed_by ?? "--",
+              })}
+            </p>
+          ) : null}
           <div className="mt-4 grid gap-2 sm:grid-cols-2">
             <MobileMetaCard label={t("admin.users.mobile.feishu")} value={user.feishu_user_id ?? "--"} mono />
             <MobileMetaCard label={t("admin.users.mobile.invitedBy")} value={user.invited_by ?? "--"} mono />
@@ -2242,7 +2488,7 @@ export function UsersMobileList({
             <Button variant="secondary" size="sm" className="w-full justify-center" onClick={() => onBind(user)}>
               {user.feishu_user_id ? t("admin.users.actions.editFeishuId") : t("admin.users.actions.bindFeishuId")}
             </Button>
-            <Button variant="secondary" size="sm" className="w-full justify-center" onClick={() => onReset(user)}>
+            <Button variant="secondary" size="sm" className="w-full justify-center" onClick={() => onReset(user)} disabled={user.status === "disabled"}>
               {t("admin.users.actions.resetPassword")}
             </Button>
             {user.status === "pending_activation" ? (
@@ -2255,6 +2501,15 @@ export function UsersMobileList({
                 {reissuingUsername === user.username ? t("admin.users.actions.reissuing") : t("admin.users.actions.reissueActivation")}
               </Button>
             ) : null}
+            <Button
+              variant="secondary"
+              size="sm"
+              className="w-full justify-center sm:col-span-2"
+              disabled={updatingStatusUsername === user.username}
+              onClick={() => onStatusChange(user)}
+            >
+              {user.status === "disabled" ? t("admin.users.actions.reenable") : t("admin.users.actions.disable")}
+            </Button>
           </div>
         </article>
       ))}
@@ -2538,6 +2793,9 @@ function ResetPasswordModal({
         ) : (
           <>
             {error ? <Notice tone="danger">{error}</Notice> : null}
+            <Surface tone="tint" padding="compact">
+              <p className="text-sm text-[var(--text-secondary)]">{t("admin.users.password.deliveryNote")}</p>
+            </Surface>
             <TextField
               label={t("admin.users.password.newPassword")}
               type="password"
@@ -2554,6 +2812,85 @@ function ResetPasswordModal({
               placeholder={t("admin.users.password.confirmPasswordPlaceholder")}
             />
           </>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+function UserStatusChangeModal({
+  user,
+  reactivationMode,
+  onReactivationModeChange,
+  isPending,
+  error,
+  onClose,
+  onConfirm,
+}: {
+  user: AuthorizedUser;
+  reactivationMode: ReactivationMode;
+  onReactivationModeChange: (value: ReactivationMode) => void;
+  isPending: boolean;
+  error: string | null;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  const { t } = useDashboardLanguage();
+  const reactivationTabs: readonly TabOption<ReactivationMode>[] = [
+    { value: "active", label: t("admin.users.statusChange.mode.active") },
+    { value: "pending_activation", label: t("admin.users.statusChange.mode.pending") },
+  ];
+  const isDisabled = user.status === "disabled";
+
+  return (
+    <Modal
+      open
+      title={isDisabled ? t("admin.users.statusChange.reenableTitle") : t("admin.users.statusChange.disableTitle")}
+      description={isDisabled
+        ? t("admin.users.statusChange.reenableDescription", { username: user.username })
+        : t("admin.users.statusChange.disableDescription", { username: user.username })}
+      onClose={onClose}
+      footer={(
+        <>
+          <Button type="button" variant="secondary" onClick={onClose} disabled={isPending}>
+            {t("admin.shared.cancel")}
+          </Button>
+          <Button type="button" onClick={onConfirm} disabled={isPending}>
+            {isPending
+              ? t("admin.shared.saving")
+              : (isDisabled ? t("admin.users.actions.reenable") : t("admin.users.actions.disable"))}
+          </Button>
+        </>
+      )}
+    >
+      <div className="space-y-4">
+        {error ? <Notice tone="danger">{error}</Notice> : null}
+        {isDisabled ? (
+          <>
+            <Tabs
+              value={reactivationMode}
+              options={reactivationTabs}
+              onChange={onReactivationModeChange}
+              ariaLabel={t("admin.users.statusChange.mode.ariaLabel")}
+            />
+            <Surface tone="tint" padding="compact">
+              <p className="text-sm text-[var(--text-secondary)]">
+                {reactivationMode === "pending_activation"
+                  ? t("admin.users.statusChange.pendingHelp")
+                  : t("admin.users.statusChange.activeHelp")}
+              </p>
+            </Surface>
+          </>
+        ) : (
+          <Surface tone="tint" padding="compact" className="space-y-3">
+            <p className="text-sm text-[var(--text-secondary)]">
+              {t("admin.users.statusChange.disableHelp")}
+            </p>
+            <ul className="list-disc space-y-2 pl-5 text-sm text-[var(--text-secondary)]">
+              <li>{t("admin.users.statusChange.disableSessionImpact")}</li>
+              <li>{t("admin.users.statusChange.disableProjectOwnerWarning")}</li>
+            </ul>
+          </Surface>
         )}
       </div>
     </Modal>

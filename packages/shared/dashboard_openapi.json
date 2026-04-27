@@ -1348,6 +1348,29 @@
             "title": "Status",
             "type": "string"
           },
+          "status_changed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Changed At"
+          },
+          "status_changed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Changed By"
+          },
           "username": {
             "title": "Username",
             "type": "string"
@@ -8336,6 +8359,49 @@
         "title": "UpdateUserFeishuBindingRequest",
         "type": "object"
       },
+      "UpdateUserStatusRequest": {
+        "description": "Admin request to change one platform user's lifecycle status.",
+        "properties": {
+          "status": {
+            "enum": [
+              "active",
+              "disabled",
+              "pending_activation"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "UpdateUserStatusRequest",
+        "type": "object"
+      },
+      "UpdateUserStatusResponse": {
+        "description": "Result of changing one platform user's lifecycle status.",
+        "properties": {
+          "activation_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activation Url"
+          },
+          "user": {
+            "$ref": "#/components/schemas/AuthorizedUser"
+          }
+        },
+        "required": [
+          "user"
+        ],
+        "title": "UpdateUserStatusResponse",
+        "type": "object"
+      },
       "ValidationError": {
         "properties": {
           "ctx": {
@@ -10346,6 +10412,59 @@
           }
         },
         "summary": "Reset User Password",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/admin/users/{username}/status": {
+      "patch": {
+        "description": "Disable or re-enable one platform user without deleting audit history.",
+        "operationId": "update_user_status_api_admin_users__username__status_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "username",
+            "required": true,
+            "schema": {
+              "title": "Username",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateUserStatusRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateUserStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update User Status",
         "tags": [
           "admin"
         ]

@@ -14,6 +14,9 @@ import time
 
 import structlog
 from fastapi import HTTPException, Request
+from sqlalchemy import select
+
+from hive.db.models import PlatformAuthorizedUser
 
 logger = structlog.get_logger("hive.gateway.middleware")
 
@@ -73,7 +76,7 @@ def decode_session_token(token: str, secret: str) -> dict | None:
 # ---------------------------------------------------------------------------
 
 
-def make_get_current_user(secret: str):
+def make_get_current_user(secret: str, session_factory=None):
     """Return a FastAPI dependency that validates the session cookie.
 
     Args:
@@ -93,6 +96,17 @@ def make_get_current_user(secret: str):
         if data is None:
             logger.warning("middleware.invalid_session_token")
             raise HTTPException(status_code=401, detail="Invalid or expired session")
+
+        if session_factory is not None:
+            async with session_factory() as session:
+                result = await session.execute(
+                    select(PlatformAuthorizedUser).where(PlatformAuthorizedUser.username == data["uid"])
+                )
+                db_user = result.scalar_one_or_none()
+
+            if db_user is None or db_user.status != "active" or db_user.role != data["role"]:
+                logger.warning("middleware.stale_or_disabled_session", user_id=data["uid"])
+                raise HTTPException(status_code=401, detail="Invalid or expired session")
 
         return {"user_id": data["uid"], "role": data["role"]}
 

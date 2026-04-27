@@ -88,6 +88,9 @@ Rules:
   offer a clear way back to their parent surface.
 - Project child routes should be discoverable either through workspace tabs or
   through a clearly intentional contextual action; avoid orphaned subpages.
+- Authenticated users who lack permission for a dashboard route should see a
+  truthful denied state with safe recovery links instead of a silent redirect
+  to another module.
 
 ## 5. Layout Rules
 
