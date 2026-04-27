@@ -43,10 +43,10 @@ from packages.shared.api_types import (
     ReissueActivationResponse,
     ResetPasswordRequest,
     SkippedOrphanedProjectResult,
-    UpdateUserStatusRequest,
-    UpdateUserStatusResponse,
     SpanDetail,
     UpdateUserFeishuBindingRequest,
+    UpdateUserStatusRequest,
+    UpdateUserStatusResponse,
 )
 from sqlalchemy import select
 

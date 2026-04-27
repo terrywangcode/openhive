@@ -2748,7 +2748,8 @@ async def _get_project_for_user(
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
     project_row = _as_project_row(project)
-    if current_user["role"] != "admin" and project_row.pm_user_id != current_user["user_id"]:
+    user_role = current_user.get("role") or ("admin" if current_user.get("is_admin") else "pm")
+    if user_role != "admin" and project_row.pm_user_id != current_user["user_id"]:
         raise HTTPException(status_code=403, detail="Access denied")
     if access_mode == "mutate" and project_row.status == "archived":
         _raise_archived_project_read_only(project_id=project_row.id, operation=operation)

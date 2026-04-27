@@ -926,6 +926,13 @@ export interface ProjectInstalledSkillContentUpdateRequest {
   target_agent_id: string;
 }
 
+export interface ProjectRuntimeReleaseResult {
+  released_agent_ids?: string[];
+  released_count: number;
+  remaining_active_agent_ids?: string[];
+  remaining_active_count?: number;
+}
+
 export interface ProjectSkillActorGrantInfo {
   keeper: ProjectSkillInstallGrantInfo;
   scout: ProjectSkillInstallGrantInfo;
@@ -1724,6 +1731,7 @@ export interface components {
     ProjectExtensionAuthorizationUpdateRequest: ProjectExtensionAuthorizationUpdateRequest;
     ProjectInstalledSkillContentInfo: ProjectInstalledSkillContentInfo;
     ProjectInstalledSkillContentUpdateRequest: ProjectInstalledSkillContentUpdateRequest;
+    ProjectRuntimeReleaseResult: ProjectRuntimeReleaseResult;
     ProjectSkillActorGrantInfo: ProjectSkillActorGrantInfo;
     ProjectSkillCatalogItem: ProjectSkillCatalogItem;
     ProjectSkillCatalogResponse: ProjectSkillCatalogResponse;
@@ -2046,6 +2054,9 @@ export interface paths {
   };
   "/api/projects/{project_id}/runs/{run_id}/artifacts/{artifact_id}": {
     get: { parameters: { path: { project_id: string; run_id: string; artifact_id: string } }; responses: { 200: { content: { "application/json": ToolArtifactDetail } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/runtime/release-active-agents": {
+    post: { parameters: { path: { project_id: string } }; responses: { 200: { content: { "application/json": ProjectRuntimeReleaseResult } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/scouts": {
     post: { parameters: { path: { project_id: string } }; requestBody: { content: { "application/json": CreateScoutRequest } }; responses: { 201: { content: { "application/json": ScoutInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };

@@ -5363,6 +5363,39 @@
         "title": "ProjectInstalledSkillContentUpdateRequest",
         "type": "object"
       },
+      "ProjectRuntimeReleaseResult": {
+        "description": "Return one explicit project-scoped runtime release action.",
+        "properties": {
+          "released_agent_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Released Agent Ids",
+            "type": "array"
+          },
+          "released_count": {
+            "title": "Released Count",
+            "type": "integer"
+          },
+          "remaining_active_agent_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Remaining Active Agent Ids",
+            "type": "array"
+          },
+          "remaining_active_count": {
+            "default": 0,
+            "title": "Remaining Active Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "released_count"
+        ],
+        "title": "ProjectRuntimeReleaseResult",
+        "type": "object"
+      },
       "ProjectSkillActorGrantInfo": {
         "description": "Skill install grants for both Keeper and Scout targets.",
         "properties": {
@@ -14078,6 +14111,49 @@
           }
         },
         "summary": "Get Project Run Artifact",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/projects/{project_id}/runtime/release-active-agents": {
+      "post": {
+        "description": "Release active runtime agents that belong to one project.",
+        "operationId": "release_project_runtime_agents_api_projects__project_id__runtime_release_active_agents_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectRuntimeReleaseResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Release Project Runtime Agents",
         "tags": [
           "projects"
         ]

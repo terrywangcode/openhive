@@ -36,9 +36,9 @@ def projects_root_from_workspace_root(workspace_root: Path | None) -> Path:
     """Resolve the runtime `projects/` directory from a workspace root."""
     repo_root = _REPO_ROOT
     if workspace_root is not None and not workspace_root.is_absolute():
-        loaded_env_path = os.getenv(_REPO_ENV_PATH_ENV, "").strip()
-        if loaded_env_path:
-            repo_root = Path(loaded_env_path).parent
+        loaded_repo_root = _resolve_loaded_repo_root(repo_root)
+        if loaded_repo_root is not None:
+            repo_root = loaded_repo_root
     return _projects_root_from_workspace_root(workspace_root, repo_root=repo_root)
 
 
@@ -57,9 +57,9 @@ def default_projects_root() -> Path:
     raw_workspace = os.getenv("HIVE_WORKSPACE", "").strip()
     workspace_repo_root = _REPO_ROOT
     if raw_workspace:
-        loaded_env_path = os.getenv(_REPO_ENV_PATH_ENV, "").strip()
-        if loaded_env_path:
-            workspace_repo_root = Path(loaded_env_path).parent
+        loaded_repo_root = _resolve_loaded_repo_root(workspace_repo_root)
+        if loaded_repo_root is not None:
+            workspace_repo_root = loaded_repo_root
     else:
         env_path = resolve_repo_env_path()
         if env_path is not None:
@@ -246,6 +246,44 @@ def _copy_tree_if_missing(source_root: Path, target_root: Path) -> None:
         if target_path.exists():
             continue
         shutil.copy2(source_path, target_path)
+
+
+def _resolve_loaded_repo_root(repo_root: Path) -> Path | None:
+    """Return the loaded repo root when it still matches the current repo family."""
+    loaded_env_path = os.getenv(_REPO_ENV_PATH_ENV, "").strip()
+    if not loaded_env_path:
+        return None
+
+    loaded_repo_root = Path(loaded_env_path).parent
+    if _repo_roots_match(repo_root, loaded_repo_root):
+        return loaded_repo_root
+    return None
+
+
+def _repo_roots_match(repo_root: Path, loaded_repo_root: Path) -> bool:
+    """Check whether two repo roots refer to the same checkout family."""
+    try:
+        resolved_repo_root = repo_root.resolve()
+    except OSError:
+        resolved_repo_root = repo_root
+
+    try:
+        resolved_loaded_root = loaded_repo_root.resolve()
+    except OSError:
+        resolved_loaded_root = loaded_repo_root
+
+    if resolved_repo_root == resolved_loaded_root:
+        return True
+    if loaded_repo_root.joinpath(".env").exists() and resolved_repo_root.parent == resolved_loaded_root.parent:
+        return True
+
+    worktree_roots = {resolved_repo_root}
+    for candidate in _git_worktree_roots(resolved_repo_root):
+        try:
+            worktree_roots.add(candidate.resolve())
+        except OSError:
+            worktree_roots.add(candidate)
+    return resolved_loaded_root in worktree_roots
 
 
 def _git_worktree_roots(repo_root: Path) -> list[Path]:

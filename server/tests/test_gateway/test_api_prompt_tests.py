@@ -109,7 +109,10 @@ async def test_approve_prompt_test_sets_approved(tmp_path):
     project = _make_project()
     pt = _make_prompt_test()
     session = AsyncMock()
-    session.get = AsyncMock(side_effect=lambda model, pk: project if pk == "proj1" else pt)
+    session.execute = AsyncMock(
+        return_value=MagicMock(scalars=MagicMock(return_value=MagicMock(first=MagicMock(return_value=project))))
+    )
+    session.get = AsyncMock(return_value=pt)
     session.commit = AsyncMock()
     session.refresh = AsyncMock()
     session.add = MagicMock()
@@ -130,7 +133,10 @@ async def test_approve_prompt_test_404_when_missing(tmp_path):
     """POST /approve returns 404 when test_id not found."""
     project = _make_project()
     session = AsyncMock()
-    session.get = AsyncMock(side_effect=lambda model, pk: project if pk == "proj1" else None)
+    session.execute = AsyncMock(
+        return_value=MagicMock(scalars=MagicMock(return_value=MagicMock(first=MagicMock(return_value=project))))
+    )
+    session.get = AsyncMock(return_value=None)
 
     user = {"user_id": "ou_pm1", "is_admin": False}
     client = _build_app(user, session)
@@ -144,7 +150,10 @@ async def test_approve_prompt_test_requires_pending_status(tmp_path):
     project = _make_project()
     pt = _make_prompt_test(status="approved")
     session = AsyncMock()
-    session.get = AsyncMock(side_effect=lambda model, pk: project if pk == "proj1" else pt)
+    session.execute = AsyncMock(
+        return_value=MagicMock(scalars=MagicMock(return_value=MagicMock(first=MagicMock(return_value=project))))
+    )
+    session.get = AsyncMock(return_value=pt)
     session.commit = AsyncMock()
     session.refresh = AsyncMock()
     session.add = MagicMock()
@@ -168,7 +177,10 @@ async def test_reject_prompt_test_sets_rejected(tmp_path):
     project = _make_project()
     pt = _make_prompt_test()
     session = AsyncMock()
-    session.get = AsyncMock(side_effect=lambda model, pk: project if pk == "proj1" else pt)
+    session.execute = AsyncMock(
+        return_value=MagicMock(scalars=MagicMock(return_value=MagicMock(first=MagicMock(return_value=project))))
+    )
+    session.get = AsyncMock(return_value=pt)
     session.commit = AsyncMock()
     session.refresh = AsyncMock()
     session.add = MagicMock()

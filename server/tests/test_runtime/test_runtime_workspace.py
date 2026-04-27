@@ -26,6 +26,7 @@ def test_projects_root_from_workspace_root_honors_loaded_repo_env_path(monkeypat
     sibling_root = tmp_path / "worktree-b"
     repo_root.mkdir(parents=True)
     sibling_root.mkdir(parents=True)
+    (sibling_root / ".env").write_text("HIVE_WORKSPACE=.runtime\n", encoding="utf-8")
     original_repo_root = runtime_workspace._REPO_ROOT
     runtime_workspace._REPO_ROOT = repo_root
     monkeypatch.setenv(runtime_workspace._REPO_ENV_PATH_ENV, str(sibling_root / ".env"))
@@ -49,11 +50,24 @@ def test_default_projects_root_honors_hive_workspace_env(monkeypatch) -> None:
         runtime_workspace._REPO_ROOT = original_repo_root
 
 
+def test_default_projects_root_ignores_stale_loaded_repo_env_path(monkeypatch) -> None:
+    repo_root = Path("/tmp/openhive-repo")
+    original_repo_root = runtime_workspace._REPO_ROOT
+    runtime_workspace._REPO_ROOT = repo_root
+    monkeypatch.setenv("HIVE_WORKSPACE", ".runtime")
+    monkeypatch.setenv(runtime_workspace._REPO_ENV_PATH_ENV, "/tmp/other-repo/.env")
+    try:
+        assert runtime_workspace.default_projects_root() == repo_root / ".runtime" / "projects"
+    finally:
+        runtime_workspace._REPO_ROOT = original_repo_root
+
+
 def test_default_projects_root_honors_loaded_repo_env_path_for_relative_workspace(monkeypatch, tmp_path: Path) -> None:
     repo_root = tmp_path / "worktree-a"
     sibling_root = tmp_path / "worktree-b"
     repo_root.mkdir(parents=True)
     sibling_root.mkdir(parents=True)
+    (sibling_root / ".env").write_text("HIVE_WORKSPACE=.runtime\n", encoding="utf-8")
     original_repo_root = runtime_workspace._REPO_ROOT
     runtime_workspace._REPO_ROOT = repo_root
     monkeypatch.setenv("HIVE_WORKSPACE", ".runtime")

@@ -806,7 +806,12 @@ def test_update_user_status_disables_user_and_clears_activation_metadata():
     session.execute.side_effect = [
         _scalar_result([user]),
         MagicMock(all=MagicMock(return_value=[])),
-        _scalar_result([_make_user(username="ou_admin", role="admin"), _make_user(username="ou_admin_2", role="admin")]),
+        _scalar_result(
+            [
+                _make_user(username="ou_admin", role="admin"),
+                _make_user(username="ou_admin_2", role="admin"),
+            ]
+        ),
     ]
     session.commit = AsyncMock()
     session.refresh = AsyncMock()
