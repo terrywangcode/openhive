@@ -2406,6 +2406,35 @@ def test_eval_common_resolve_live_runtime_projects_root_falls_back_to_sibling_wo
     assert eval_common.resolve_live_runtime_projects_root(root=repo_root) == sibling_root / ".runtime" / "projects"
 
 
+def test_eval_common_git_worktree_roots_parses_porcelain_output(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo_root = tmp_path / "worktree-a"
+    sibling_root = tmp_path / "worktree-b"
+    repo_root.mkdir(parents=True)
+    sibling_root.mkdir(parents=True)
+
+    def _fake_run(command: list[str], **kwargs):
+        assert command == ["git", "worktree", "list", "--porcelain"]
+        return subprocess.CompletedProcess(
+            command,
+            0,
+            stdout=(
+                f"worktree {repo_root}\n"
+                "HEAD aaa\n"
+                "branch refs/heads/main\n"
+                f"worktree {sibling_root}\n"
+                "HEAD bbb\n"
+            ),
+            stderr="",
+        )
+
+    monkeypatch.setattr(eval_common.subprocess, "run", _fake_run)
+
+    assert eval_common._git_worktree_roots(repo_root) == [sibling_root.resolve()]
+
+
 def test_live_keeper_session_runner_uses_case_timeout_override(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

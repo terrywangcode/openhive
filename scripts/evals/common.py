@@ -248,7 +248,7 @@ def _git_worktree_roots(repo_root: Path) -> list[Path]:
     for line in completed.stdout.splitlines():
         if not line.startswith("worktree "):
             continue
-        raw_path = line.removeprefix("worktree ").strip()
+        raw_path = line[len("worktree ") :].strip()
         if not raw_path:
             continue
         candidate = Path(raw_path).resolve()
