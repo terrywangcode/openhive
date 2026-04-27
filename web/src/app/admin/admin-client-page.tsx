@@ -1,7 +1,7 @@
 "use client";
 
-import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { type ReactNode, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RunDetailPanel } from "@/components/run-detail";
 import { ActionLink } from "@/components/ui/action-link";
@@ -54,30 +54,65 @@ type AdminModuleCard = {
   description: string;
 };
 
-function AdminRouteGuard({ children }: { children: ReactNode }) {
+function AdminLoadingState() {
   const { t } = useDashboardLanguage();
+
+  return (
+    <div className="flex min-h-64 items-center justify-center">
+      <div className="text-[var(--text-secondary)]">{t("admin.page.loading")}</div>
+    </div>
+  );
+}
+
+function useAdminRouteAccessState() {
   const { user, isLoading } = useAuth();
-  const router = useRouter();
   const e2eMocks = useE2eMocks();
 
   const effectiveUser = e2eMocks ? (e2eMocks.authenticated ? e2eMocks.mockUser : null) : user;
   const effectiveLoading = e2eMocks ? false : isLoading;
 
-  useEffect(() => {
-    if (!effectiveLoading && (!effectiveUser || effectiveUser.role !== "admin")) {
-      router.replace("/projects");
-    }
-  }, [effectiveLoading, effectiveUser, router]);
+  return {
+    effectiveUser,
+    effectiveLoading,
+  };
+}
 
-  if (effectiveLoading || !effectiveUser || effectiveUser.role !== "admin") {
-    return (
-      <div className="flex min-h-64 items-center justify-center">
-        <div className="text-[var(--text-secondary)]">{t("admin.page.loading")}</div>
+function AdminForbiddenState({ currentRole }: { currentRole: "pm" | "admin" }) {
+  const { t } = useDashboardLanguage();
+
+  return (
+    <div className="space-y-4">
+      <EmptyState
+        tone="danger"
+        title={t("admin.denied.title")}
+        description={t("admin.denied.description")}
+        actions={(
+          <>
+            <ActionLink href="/projects" variant="subtle" className="px-3">
+              {t("admin.denied.openProjects")}
+            </ActionLink>
+            <ActionLink href="/settings" variant="subtle" className="px-3">
+              {t("admin.denied.openAccount")}
+            </ActionLink>
+          </>
+        )}
+      />
+      <div className="grid gap-3 md:grid-cols-2">
+        <Surface tone="tint" padding="compact" className="space-y-2">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+            {t("admin.denied.currentRole")}
+          </p>
+          <RoleBadge role={currentRole} />
+        </Surface>
+        <Surface tone="tint" padding="compact" className="space-y-2">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+            {t("admin.denied.requiredRole")}
+          </p>
+          <RoleBadge role="admin" />
+        </Surface>
       </div>
-    );
-  }
-
-  return <>{children}</>;
+    </div>
+  );
 }
 
 function AdminModulePageShell({
@@ -107,6 +142,37 @@ function AdminModulePageShell({
       />
       {children}
     </div>
+  );
+}
+
+function AdminPageFrame({
+  testId,
+  title,
+  subtitle,
+  actions,
+  children,
+}: {
+  testId: string;
+  title: string;
+  subtitle: string;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  const { effectiveUser, effectiveLoading } = useAdminRouteAccessState();
+
+  if (effectiveLoading || !effectiveUser) {
+    return <AdminLoadingState />;
+  }
+
+  return (
+    <AdminModulePageShell
+      testId={testId}
+      title={title}
+      subtitle={subtitle}
+      actions={actions}
+    >
+      {effectiveUser.role === "admin" ? children : <AdminForbiddenState currentRole={effectiveUser.role} />}
+    </AdminModulePageShell>
   );
 }
 
@@ -184,26 +250,39 @@ function AdminOverviewContent() {
 }
 
 export default function AdminPage() {
+  const { t } = useDashboardLanguage();
   const searchParams = useSearchParams();
   const queenRunParam = searchParams.get("queenRun");
+  const { effectiveUser, effectiveLoading } = useAdminRouteAccessState();
 
   if (queenRunParam) {
     return <AdminPlatformPage />;
   }
 
-  return (
-    <AdminRouteGuard>
-      <AdminOverviewContent />
-    </AdminRouteGuard>
-  );
+  if (effectiveLoading || !effectiveUser) {
+    return <AdminLoadingState />;
+  }
+
+  if (effectiveUser.role !== "admin") {
+    return (
+      <AdminModulePageShell
+        testId="admin-overview-page"
+        title={t("admin.page.title")}
+        subtitle={t("admin.page.subtitle")}
+      >
+        <AdminForbiddenState currentRole={effectiveUser.role} />
+      </AdminModulePageShell>
+    );
+  }
+
+  return <AdminOverviewContent />;
 }
 
 export function AdminAccessPage() {
   const { t } = useDashboardLanguage();
 
   return (
-    <AdminRouteGuard>
-      <AdminModulePageShell
+    <AdminPageFrame
         testId="admin-access-page"
         title={t("route.adminAccess")}
         subtitle={t("route.adminAccessSubtitle")}
@@ -212,11 +291,10 @@ export function AdminAccessPage() {
             {t("admin.page.openAccount")}
           </ActionLink>
         )}
-      >
-        <UsersSection />
-        <InviteCodesSection />
-      </AdminModulePageShell>
-    </AdminRouteGuard>
+    >
+      <UsersSection />
+      <InviteCodesSection />
+    </AdminPageFrame>
   );
 }
 
@@ -235,8 +313,7 @@ export function AdminPlatformPage() {
   };
 
   return (
-    <AdminRouteGuard>
-      <AdminModulePageShell
+    <AdminPageFrame
         testId="admin-platform-page"
         title={t("route.adminPlatform")}
         subtitle={t("route.adminPlatformSubtitle")}
@@ -250,11 +327,10 @@ export function AdminPlatformPage() {
             </Button>
           </>
         )}
-      >
-        <QueenMonitorSection />
-        <OrphanedProjectsSection />
-      </AdminModulePageShell>
-    </AdminRouteGuard>
+    >
+      <QueenMonitorSection />
+      <OrphanedProjectsSection />
+    </AdminPageFrame>
   );
 }
 
@@ -262,16 +338,14 @@ export function AdminAiPage() {
   const { t } = useDashboardLanguage();
 
   return (
-    <AdminRouteGuard>
-      <AdminModulePageShell
+    <AdminPageFrame
         testId="admin-ai-page"
         title={t("route.adminAi")}
         subtitle={t("route.adminAiSubtitle")}
-      >
-        <PlatformAiSettingsSection />
-        <ProviderCatalogSection />
-      </AdminModulePageShell>
-    </AdminRouteGuard>
+    >
+      <PlatformAiSettingsSection />
+      <ProviderCatalogSection />
+    </AdminPageFrame>
   );
 }
 
