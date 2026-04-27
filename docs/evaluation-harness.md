@@ -76,6 +76,12 @@ role-based regression pack that covers roughly forty cases across:
 - Scout routing, Local Chat, and reply semantics
 - pipeline, history, scheduler, and shadow-eval behavior
 
+The repo also has a documented dogfooding path under
+`docs/dogfooding-test-scenario.md`, but the stable benchmark harness does not
+yet treat the full Monday-to-Sunday week as one checked-in pack. The current
+issue-shaping proposal for the smallest truthful benchmark slice lives in
+`docs/issue-drafts/dogfooding-core-benchmark-slice.md`.
+
 ## Commands
 
 Run the offline pack:

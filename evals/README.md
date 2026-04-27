@@ -67,6 +67,11 @@ The dedicated OpenHive agent-scenario pack covers deterministic checks for:
 - Scout skill subprocess invocation and end-to-end issue triage
 - Keeper approval and rejection branches for sandbox dev tasks
 
+That pack is intentionally narrower than the repo's documented dogfooding week.
+The current issue draft for the smallest truthful OpenHive-on-OpenHive
+benchmark slice lives in
+`docs/issue-drafts/dogfooding-core-benchmark-slice.md`.
+
 Generate a benchmark-backed pack from a local export:
 
 ```bash

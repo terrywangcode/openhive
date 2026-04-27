@@ -256,6 +256,20 @@ Use this workflow when you want review output tied to:
 - release-hardening and trust-boundary docs
 - actionable follow-up issues or doc updates instead of generic review notes
 
+## Implementation Workflow
+
+For repository-grounded implementation and bug-fix work, use the repo-local
+workflow file:
+
+- `codex-skills/openhive-implementation-workflow/SKILL.md`
+
+Use this workflow when you want implementation tied to:
+
+- bug-fix proof via regression tests first
+- narrow validation loops before broader repo-root validation
+- synchronized `packages/shared/`, server, and web updates when contracts change
+- OpenHive-specific runtime, gateway, and scope-isolation constraints
+
 ## Public-Surface Workflow
 
 For repository-grounded website, marketplace, and public-doc maintenance, use

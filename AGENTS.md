@@ -31,6 +31,8 @@ Quick links:
 - `docs/ARCHITECTURE.md` — concise architecture rules and boundaries
 - `docs/DEVELOPMENT.md` — canonical install, run, and validation commands
 - `docs/project-layout.md` — repository map
+- `codex-skills/openhive-codex-workflow/SKILL.md` — umbrella Codex workflow for routing, decomposition, and serial/parallel task orchestration
+- `codex-skills/openhive-implementation-workflow/SKILL.md` — repo-grounded implementation and bug-fix workflow
 - `codex-skills/openhive-review-workflow/SKILL.md` — repo-grounded review workflow
 - `codex-skills/openhive-public-surfaces/SKILL.md` — public docs, website, and marketplace sync workflow
 - `docs/prompts/README.md` — copy-paste prompt index for repo-local workflows
@@ -129,7 +131,11 @@ Prefer the repo-local workflow files when the task matches them:
   auto-registered Codex CLI `$skill-name` shortcuts. Open the matching
   `SKILL.md` file directly instead of relying on `$...` syntax.
 
+- Use `codex-skills/openhive-codex-workflow/SKILL.md` when starting a large,
+  ambiguous, or multi-lane OpenHive task and you need repo-grounded routing,
+  decomposition, or sub-agent orchestration.
 - Use `codex-skills/openhive-review-workflow/SKILL.md` for reviews, audits, release-hardening checks, and issue shaping.
+- Use `codex-skills/openhive-implementation-workflow/SKILL.md` for multi-file implementation, bug fixes, shared-contract changes, and dashboard changes that need repo-specific validation rules.
 - Use `codex-skills/openhive-public-surfaces/SKILL.md` for public docs, website, marketplace, and shared-context maintenance.
 - Use `docs/prompts/README.md` when you need copy-paste prompt entrypoints instead of free-form prompting.
 

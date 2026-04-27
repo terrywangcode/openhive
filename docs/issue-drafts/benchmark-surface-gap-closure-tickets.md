@@ -421,6 +421,85 @@ Current status:
   - `.artifacts/evals/gaia-live-search-provider-proof/20260426T050538.016753+0000-gaia-live-search-provider-proof-bgap05-search-provider-proof-clean`
   - `.artifacts/evals/terminal-bench-terminal-bench-artifact-workflows/20260424T065303.428843+0000-terminal-bench-terminal-bench-artifact-workflows-bgap07-artifact-pack-isolated-pair`
 
+## OH-BGAP-09 - Add a dogfooding core-loop benchmark pack for OpenHive-on-OpenHive coverage
+
+- Repo: `openhive`
+- Labels:
+  - `backend`
+  - `area:agent-runtime`
+  - `area:evals`
+  - `type:hardening`
+  - `P1`
+  - `release-impact`
+
+Summary:
+
+Add one stable offline benchmark pack that truthfully measures the minimum
+OpenHive-on-OpenHive control loop instead of treating narrow scenario tests as
+dogfooding coverage.
+
+Problem:
+
+- the release plan treats "Scenario 6: Dogfooding week" as a functional gate
+- the benchmark harness does not measure that path today
+- `openhive-agent-scenarios` remains intentionally narrow and does not say
+  enough about the internal OpenHive-on-OpenHive operating loop
+- the checked-in dogfooding-themed acceptance test is still narrower than the
+  full Monday-to-Sunday contract described in `docs/dogfooding-test-scenario.md`
+
+Scope:
+
+- add a new stable offline pack named `openhive-dogfooding-core`
+- back it with one new deterministic acceptance file and a versioned JSONL
+  dataset
+- benchmark only the smallest truthful dogfooding loop, not the full week
+- include the new pack in the repo-native benchmark suite and trend report
+- update eval docs so the boundary between narrow scenarios, dogfooding-core,
+  and the full dogfooding-week contract is explicit
+
+Acceptance criteria:
+
+- new files exist:
+  - `server/tests/test_acceptance/test_scenario_dogfooding_core.py`
+  - `evals/datasets/openhive_dogfooding_core_v1.jsonl`
+  - `evals/packs/openhive-dogfooding-core.json`
+- the new acceptance file seeds one shared `openhive-internal` topology
+  derived from `docs/dogfooding-test-scenario.md`
+- the pack includes the minimum truthful case set:
+  - health and planning handoff
+  - issue triage plus idempotency
+  - signal-to-dev-task repair loop
+  - delegation plus skill-upgrade evolution
+- the new pack runs green through:
+  - `python3 scripts/evals/run.py --pack evals/packs/openhive-dogfooding-core.json`
+- `scripts/evals/run_benchmark_suite.py` includes the new pack in its stable
+  offline set
+- `scripts/evals/report_benchmark_trends.py` includes the new pack in the
+  stable snapshot
+- docs distinguish:
+  - `openhive-agent-scenarios` as the narrow scenario regression pack
+  - `openhive-dogfooding-core` as the smallest truthful OpenHive-on-OpenHive
+    benchmark slice
+  - the full documented dogfooding week as broader than this benchmark
+- current issue-shaping source:
+  - `docs/issue-drafts/dogfooding-core-benchmark-slice.md`
+- implementation SPEC set:
+  - `docs/issue-drafts/dogfooding-core-benchmark-implementation-spec.md`
+  - `docs/issue-drafts/dogfooding-core-benchmark-implementation-checklist.md`
+  - `docs/issue-drafts/dogfooding-core-benchmark-file-plan.md`
+
+Depends on:
+
+- none
+
+Blocks:
+
+- none
+
+Current status:
+
+- `open`
+
 ## Recommended Order
 
 1. OH-BGAP-01
@@ -429,6 +508,7 @@ Current status:
 4. OH-BGAP-03 and OH-BGAP-05
 5. OH-BGAP-07
 6. OH-BGAP-08
+7. OH-BGAP-09
 
 ## Notes For Triage
 

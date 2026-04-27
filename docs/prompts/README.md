@@ -5,6 +5,9 @@ This directory stores copy-paste prompts for repeatable OpenHive workflows.
 Prefer the matching repo-local workflow file when you are using Codex inside this
 repository:
 
+- `codex-skills/openhive-codex-workflow/SKILL.md`
+- `codex-skills/openhive-implementation-workflow/SKILL.md`
+- `codex-skills/openhive-structural-spec/SKILL.md`
 - `codex-skills/openhive-review-workflow/SKILL.md`
 - `codex-skills/openhive-public-surfaces/SKILL.md`
 
@@ -14,6 +17,10 @@ and tell Codex to follow it.
 
 ## Available Prompt Packs
 
+- `docs/prompts/openhive-codex-workflow.md` — master orchestration prompts for
+  large, ambiguous, or multi-lane OpenHive work
+- `docs/prompts/openhive-structural-spec.md` — turn rough requirements into
+  structured implementation specs and delivery slices
 - `docs/prompts/openhive-review-workflow.md` — review, audit, release-hardening,
   and issue-shaping prompts
 - `docs/prompts/openhive-public-surfaces.md` — public docs, website,
@@ -26,6 +33,12 @@ and tell Codex to follow it.
 
 ## When To Use Which
 
+- Choose `openhive-codex-workflow` when the task is large, cross-cutting, or
+  ambiguous and you want Codex to route the work, break it into dependency-aware
+  slices, and orchestrate fresh-session sub-agents in serial and parallel waves.
+- Choose `openhive-structural-spec` when the task is primarily about shaping
+  rough requirements, backlog notes, or bugs into issue-ready specs and delivery
+  slices before implementation starts.
 - Choose `openhive-review-workflow` when the task is primarily about findings,
   regressions, architecture checks, release gates, or issue follow-through.
 - Choose `openhive-public-surfaces` when the task is primarily about updating
