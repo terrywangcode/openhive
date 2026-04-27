@@ -43,10 +43,12 @@ import type {
   PlatformAISettings_Output,
   QueenMonitorStatus,
   ReissueActivationResponse,
+  UpdateUserStatusRequest,
 } from "@/types/api";
 
 const EMPTY_RUNS: AgentRunListItem[] = [];
 type ActivationMode = NonNullable<AddUserRequest["activation_mode"]>;
+type ReactivationMode = Extract<UpdateUserStatusRequest["status"], "active" | "pending_activation">;
 
 type AdminModuleCard = {
   href: string;
@@ -1675,6 +1677,7 @@ function ProviderCatalogSection() {
 
 function UsersSection() {
   const { t, language } = useDashboardLanguage();
+  const { user: currentUser } = useAuth();
   const queryClient = useQueryClient();
   const e2eMocks = useE2eMocks();
   const [showCreateUserForm, setShowCreateUserForm] = useState(false);
@@ -1694,6 +1697,10 @@ function UsersSection() {
   const [activationCopyError, setActivationCopyError] = useState(false);
   const [resetTarget, setResetTarget] = useState<AuthorizedUser | null>(null);
   const [bindingTarget, setBindingTarget] = useState<AuthorizedUser | null>(null);
+  const [statusTarget, setStatusTarget] = useState<AuthorizedUser | null>(null);
+  const [reactivationMode, setReactivationMode] = useState<ReactivationMode>("active");
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
 
   const usersQuery = useQuery({
     queryKey: ["admin", "users"],
@@ -1713,6 +1720,8 @@ function UsersSection() {
     mutationFn: (data: AddUserRequest) => adminApi.addUser(data),
     onSuccess: (result) => {
       void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+      setStatusNotice(null);
+      setStatusError(null);
       setActivationNotice({
         user: result.user,
         activation_url: result.activation_url ?? null,
@@ -1741,6 +1750,8 @@ function UsersSection() {
     mutationFn: (username: string) => adminApi.reissueActivation(username),
     onSuccess: async (result: ReissueActivationResponse) => {
       await queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+      setStatusNotice(null);
+      setStatusError(null);
       setActivationNotice({
         user: result.user,
         activation_url: result.activation_url ?? null,
@@ -1753,6 +1764,37 @@ function UsersSection() {
     },
     onError: (result) => {
       setFormError(result instanceof ApiError ? result.message : t("admin.users.errors.reissueFailed"));
+    },
+  });
+
+  const updateUserStatus = useMutation({
+    mutationFn: ({ username, status }: { username: string; status: UpdateUserStatusRequest["status"] }) => (
+      adminApi.updateUserStatus(username, { status })
+    ),
+    onSuccess: async (result) => {
+      await queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+      setStatusTarget(null);
+      setStatusError(null);
+      if (result.activation_url) {
+        setActivationNotice({
+          user: result.user,
+          activation_url: result.activation_url,
+          context: "reissued",
+        });
+        setStatusNotice(null);
+        return;
+      }
+
+      setActivationNotice(null);
+      setStatusNotice(
+        result.user.status === "disabled"
+          ? t("admin.users.statusNotice.disabled", { username: result.user.username })
+          : t("admin.users.statusNotice.active", { username: result.user.username }),
+      );
+    },
+    onError: (result) => {
+      setStatusNotice(null);
+      setStatusError(result instanceof ApiError ? result.message : t("admin.users.errors.statusUpdateFailed"));
     },
   });
 
@@ -1773,7 +1815,19 @@ function UsersSection() {
       key: "status",
       header: t("admin.shared.status"),
       width: "w-[14%] min-w-[7rem]",
-      renderCell: (user) => <UserStatusBadge status={user.status ?? "active"} />,
+      renderCell: (user) => (
+        <div className="space-y-1">
+          <UserStatusBadge status={user.status ?? "active"} />
+          {user.status_changed_at ? (
+            <p className="text-[11px] leading-5 text-[var(--text-secondary)]">
+              {t("admin.users.statusChanged", {
+                value: formatTimestamp(language, user.status_changed_at),
+                user: user.status_changed_by ?? "--",
+              })}
+            </p>
+          ) : null}
+        </div>
+      ),
     },
     {
       key: "activation",
@@ -1807,14 +1861,14 @@ function UsersSection() {
     {
       key: "actions",
       header: t("admin.shared.actions"),
-      width: "w-[18%] min-w-[10.5rem]",
+      width: "w-[24%] min-w-[13rem]",
       renderCell: (user) => (
-        <div className="flex max-w-[11rem] flex-wrap items-center justify-end gap-2">
+        <div className="flex max-w-[14rem] flex-wrap items-center justify-end gap-2">
           <Button variant="ghost" size="sm" onClick={() => setBindingTarget(user)}>
             {user.feishu_user_id ? t("admin.users.actions.editFeishuId") : t("admin.users.actions.bindFeishuId")}
           </Button>
           {user.status === "pending_activation" ? <FeishuBindingTooltip /> : null}
-          <Button variant="ghost" size="sm" onClick={() => setResetTarget(user)}>
+          <Button variant="ghost" size="sm" onClick={() => setResetTarget(user)} disabled={user.status === "disabled"}>
             {t("admin.users.actions.resetPassword")}
           </Button>
           {user.status === "pending_activation" ? (
@@ -1827,6 +1881,34 @@ function UsersSection() {
               {reissueActivation.isPending ? t("admin.users.actions.reissuing") : t("admin.users.actions.reissueActivation")}
             </Button>
           ) : null}
+          {user.status === "disabled" ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={updateUserStatus.isPending}
+              onClick={() => {
+                setStatusNotice(null);
+                setStatusError(null);
+                setStatusTarget(user);
+                setReactivationMode("active");
+              }}
+            >
+              {t("admin.users.actions.reenable")}
+            </Button>
+          ) : (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={updateUserStatus.isPending || currentUser?.username === user.username}
+              onClick={() => {
+                setStatusNotice(null);
+                setStatusError(null);
+                setStatusTarget(user);
+              }}
+            >
+              {t("admin.users.actions.disable")}
+            </Button>
+          )}
         </div>
       ),
     },
@@ -1948,6 +2030,7 @@ function UsersSection() {
         ) : null}
 
         {formError ? <Notice tone="danger">{formError}</Notice> : null}
+        {statusNotice ? <Notice tone="success">{statusNotice}</Notice> : null}
 
         {visibleActivationNotice ? (
           <Surface tone="tint" className="space-y-4">
@@ -2012,7 +2095,14 @@ function UsersSection() {
                   onBind={(user) => setBindingTarget(user)}
                   onReset={(user) => setResetTarget(user)}
                   onReissue={(username) => reissueActivation.mutate(username)}
+                  onStatusChange={(user) => {
+                    setStatusNotice(null);
+                    setStatusError(null);
+                    setStatusTarget(user);
+                    setReactivationMode("active");
+                  }}
                   reissuingUsername={reissueActivation.isPending ? reissueActivation.variables ?? null : null}
+                  updatingStatusUsername={updateUserStatus.isPending ? updateUserStatus.variables?.username ?? null : null}
                 />
               </div>
               <div className="hidden md:block">
@@ -2031,6 +2121,23 @@ function UsersSection() {
 
       {bindingTarget ? <FeishuBindingModal user={bindingTarget} onClose={() => setBindingTarget(null)} /> : null}
       {resetTarget ? <ResetPasswordModal user={resetTarget} onClose={() => setResetTarget(null)} /> : null}
+      {statusTarget ? (
+        <UserStatusChangeModal
+          user={statusTarget}
+          reactivationMode={reactivationMode}
+          onReactivationModeChange={setReactivationMode}
+          isPending={updateUserStatus.isPending}
+          error={statusError}
+          onClose={() => {
+            setStatusError(null);
+            setStatusTarget(null);
+          }}
+          onConfirm={() => updateUserStatus.mutate({
+            username: statusTarget.username,
+            status: statusTarget.status === "disabled" ? reactivationMode : "disabled",
+          })}
+        />
+      ) : null}
     </section>
   );
 }
@@ -2297,13 +2404,17 @@ export function UsersMobileList({
   onBind,
   onReset,
   onReissue,
+  onStatusChange,
   reissuingUsername,
+  updatingStatusUsername,
 }: {
   users: AuthorizedUser[];
   onBind: (user: AuthorizedUser) => void;
   onReset: (user: AuthorizedUser) => void;
   onReissue: (username: string) => void;
+  onStatusChange: (user: AuthorizedUser) => void;
   reissuingUsername: string | null;
+  updatingStatusUsername: string | null;
 }) {
   const { t, language } = useDashboardLanguage();
   return (
@@ -2328,6 +2439,14 @@ export function UsersMobileList({
             <UserStatusBadge status={user.status ?? "active"} />
             <Chip tone="neutral">{t("admin.users.mobile.added", { value: formatDateOnly(language, user.created_at) })}</Chip>
           </div>
+          {user.status_changed_at ? (
+            <p className="mt-3 text-xs leading-5 text-[var(--text-secondary)]">
+              {t("admin.users.statusChanged", {
+                value: formatTimestamp(language, user.status_changed_at),
+                user: user.status_changed_by ?? "--",
+              })}
+            </p>
+          ) : null}
           <div className="mt-4 grid gap-2 sm:grid-cols-2">
             <MobileMetaCard label={t("admin.users.mobile.feishu")} value={user.feishu_user_id ?? "--"} mono />
             <MobileMetaCard label={t("admin.users.mobile.invitedBy")} value={user.invited_by ?? "--"} mono />
@@ -2343,7 +2462,7 @@ export function UsersMobileList({
             <Button variant="secondary" size="sm" className="w-full justify-center" onClick={() => onBind(user)}>
               {user.feishu_user_id ? t("admin.users.actions.editFeishuId") : t("admin.users.actions.bindFeishuId")}
             </Button>
-            <Button variant="secondary" size="sm" className="w-full justify-center" onClick={() => onReset(user)}>
+            <Button variant="secondary" size="sm" className="w-full justify-center" onClick={() => onReset(user)} disabled={user.status === "disabled"}>
               {t("admin.users.actions.resetPassword")}
             </Button>
             {user.status === "pending_activation" ? (
@@ -2356,6 +2475,15 @@ export function UsersMobileList({
                 {reissuingUsername === user.username ? t("admin.users.actions.reissuing") : t("admin.users.actions.reissueActivation")}
               </Button>
             ) : null}
+            <Button
+              variant="secondary"
+              size="sm"
+              className="w-full justify-center sm:col-span-2"
+              disabled={updatingStatusUsername === user.username}
+              onClick={() => onStatusChange(user)}
+            >
+              {user.status === "disabled" ? t("admin.users.actions.reenable") : t("admin.users.actions.disable")}
+            </Button>
           </div>
         </article>
       ))}
@@ -2639,6 +2767,9 @@ function ResetPasswordModal({
         ) : (
           <>
             {error ? <Notice tone="danger">{error}</Notice> : null}
+            <Surface tone="tint" padding="compact">
+              <p className="text-sm text-[var(--text-secondary)]">{t("admin.users.password.deliveryNote")}</p>
+            </Surface>
             <TextField
               label={t("admin.users.password.newPassword")}
               type="password"
@@ -2655,6 +2786,85 @@ function ResetPasswordModal({
               placeholder={t("admin.users.password.confirmPasswordPlaceholder")}
             />
           </>
+        )}
+      </div>
+    </Modal>
+  );
+}
+
+function UserStatusChangeModal({
+  user,
+  reactivationMode,
+  onReactivationModeChange,
+  isPending,
+  error,
+  onClose,
+  onConfirm,
+}: {
+  user: AuthorizedUser;
+  reactivationMode: ReactivationMode;
+  onReactivationModeChange: (value: ReactivationMode) => void;
+  isPending: boolean;
+  error: string | null;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  const { t } = useDashboardLanguage();
+  const reactivationTabs: readonly TabOption<ReactivationMode>[] = [
+    { value: "active", label: t("admin.users.statusChange.mode.active") },
+    { value: "pending_activation", label: t("admin.users.statusChange.mode.pending") },
+  ];
+  const isDisabled = user.status === "disabled";
+
+  return (
+    <Modal
+      open
+      title={isDisabled ? t("admin.users.statusChange.reenableTitle") : t("admin.users.statusChange.disableTitle")}
+      description={isDisabled
+        ? t("admin.users.statusChange.reenableDescription", { username: user.username })
+        : t("admin.users.statusChange.disableDescription", { username: user.username })}
+      onClose={onClose}
+      footer={(
+        <>
+          <Button type="button" variant="secondary" onClick={onClose} disabled={isPending}>
+            {t("admin.shared.cancel")}
+          </Button>
+          <Button type="button" onClick={onConfirm} disabled={isPending}>
+            {isPending
+              ? t("admin.shared.saving")
+              : (isDisabled ? t("admin.users.actions.reenable") : t("admin.users.actions.disable"))}
+          </Button>
+        </>
+      )}
+    >
+      <div className="space-y-4">
+        {error ? <Notice tone="danger">{error}</Notice> : null}
+        {isDisabled ? (
+          <>
+            <Tabs
+              value={reactivationMode}
+              options={reactivationTabs}
+              onChange={onReactivationModeChange}
+              ariaLabel={t("admin.users.statusChange.mode.ariaLabel")}
+            />
+            <Surface tone="tint" padding="compact">
+              <p className="text-sm text-[var(--text-secondary)]">
+                {reactivationMode === "pending_activation"
+                  ? t("admin.users.statusChange.pendingHelp")
+                  : t("admin.users.statusChange.activeHelp")}
+              </p>
+            </Surface>
+          </>
+        ) : (
+          <Surface tone="tint" padding="compact" className="space-y-3">
+            <p className="text-sm text-[var(--text-secondary)]">
+              {t("admin.users.statusChange.disableHelp")}
+            </p>
+            <ul className="list-disc space-y-2 pl-5 text-sm text-[var(--text-secondary)]">
+              <li>{t("admin.users.statusChange.disableSessionImpact")}</li>
+              <li>{t("admin.users.statusChange.disableProjectOwnerWarning")}</li>
+            </ul>
+          </Surface>
         )}
       </div>
     </Modal>

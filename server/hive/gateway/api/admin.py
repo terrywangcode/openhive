@@ -41,6 +41,8 @@ from packages.shared.api_types import (
     QueenMonitorStatus,
     ReissueActivationResponse,
     ResetPasswordRequest,
+    UpdateUserStatusRequest,
+    UpdateUserStatusResponse,
     SpanDetail,
     UpdateUserFeishuBindingRequest,
 )
@@ -60,7 +62,7 @@ from hive.agent.provider_catalog import (
     upsert_platform_provider_catalog,
 )
 from hive.db import queries
-from hive.db.models import AgentChange, AgentRun, InviteCode, LLMProviderCatalog, PlatformAuthorizedUser
+from hive.db.models import AgentChange, AgentRun, InviteCode, LLMProviderCatalog, PlatformAuthorizedUser, Project
 from hive.db.queries import (
     ExternalIdentityConflictError,
     bind_authorized_user_external_identity,
@@ -98,6 +100,8 @@ class _AuthorizedUserRow(Protocol):
     status: str
     activation_token: str | None
     activation_expires_at: datetime | None
+    status_changed_at: datetime | None
+    status_changed_by: str | None
     feishu_user_id: str | None
     invited_by: str | None
     created_at: datetime
@@ -257,6 +261,8 @@ def _serialize_authorized_user(user: PlatformAuthorizedUser) -> AuthorizedUser:
         role=_serialize_user_role(user_row.role),
         status=_serialize_user_status(user_row.status),
         activation_expires_at=user_row.activation_expires_at,
+        status_changed_at=user_row.status_changed_at,
+        status_changed_by=user_row.status_changed_by,
         feishu_user_id=user_row.feishu_user_id,
         invited_by=user_row.invited_by,
         created_at=user_row.created_at,
@@ -299,11 +305,39 @@ def get_projects_root() -> Path:
     return default_projects_root()
 
 
+def _next_activation_expiry() -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None, microsecond=0) + timedelta(hours=24)
+
+
+def _build_activation_url(*, dashboard_base_url: str, activation_token: str) -> str:
+    return f"{dashboard_base_url.rstrip('/')}/activate?token={activation_token}"
+
+
 def require_admin(current_user: dict = Depends(get_current_user)):
     """Require admin role."""
     if current_user["role"] != "admin":
         raise HTTPException(status_code=403, detail="Admin access required")
     return current_user
+
+
+async def _active_owned_project_ids(session: AsyncSession, *, username: str) -> list[str]:
+    result = await session.execute(
+        select(Project.id).where(
+            Project.pm_user_id == username,
+            Project.status == "active",
+        )
+    )
+    return [row[0] for row in result.all()]
+
+
+async def _active_admin_count(session: AsyncSession) -> int:
+    result = await session.execute(
+        select(PlatformAuthorizedUser).where(
+            PlatformAuthorizedUser.role == "admin",
+            PlatformAuthorizedUser.status == "active",
+        )
+    )
+    return len(result.scalars().all())
 
 
 def _serialize_orphaned_project(project: object) -> OrphanedProjectInfo:
@@ -782,11 +816,13 @@ async def add_user(
             password_hash=hash_password(request.password),
             role=request.role,
             status="active",
+            status_changed_at=datetime.now(UTC).replace(tzinfo=None, microsecond=0),
+            status_changed_by=admin["user_id"],
             invited_by=admin["user_id"],
         )
     else:
         activation_token = secrets.token_urlsafe(24)
-        activation_expires_at = datetime.now(UTC).replace(tzinfo=None, microsecond=0) + timedelta(hours=24)
+        activation_expires_at = _next_activation_expiry()
         user = PlatformAuthorizedUser(
             username=normalized_username,
             password_hash=hash_password(secrets.token_urlsafe(24)),
@@ -794,9 +830,14 @@ async def add_user(
             status="pending_activation",
             activation_token=activation_token,
             activation_expires_at=activation_expires_at,
+            status_changed_at=datetime.now(UTC).replace(tzinfo=None, microsecond=0),
+            status_changed_by=admin["user_id"],
             invited_by=admin["user_id"],
         )
-        activation_url = f"{dashboard_base_url.rstrip('/')}/activate?token={activation_token}"
+        activation_url = _build_activation_url(
+            dashboard_base_url=dashboard_base_url,
+            activation_token=activation_token,
+        )
 
     session.add(user)
     await session.commit()
@@ -835,11 +876,14 @@ async def reissue_user_activation(
         )
 
     user_row.activation_token = secrets.token_urlsafe(24)
-    user_row.activation_expires_at = datetime.now(UTC).replace(tzinfo=None, microsecond=0) + timedelta(hours=24)
+    user_row.activation_expires_at = _next_activation_expiry()
     await session.commit()
     await session.refresh(db_user)
 
-    activation_url = f"{dashboard_base_url.rstrip('/')}/activate?token={user_row.activation_token}"
+    activation_url = _build_activation_url(
+        dashboard_base_url=dashboard_base_url,
+        activation_token=user_row.activation_token,
+    )
     logger.info(
         "admin.user_activation_reissued",
         username=username,
@@ -848,6 +892,97 @@ async def reissue_user_activation(
     )
 
     return ReissueActivationResponse(
+        user=_serialize_authorized_user(db_user),
+        activation_url=activation_url,
+    )
+
+
+@router.patch("/users/{username}/status", response_model=UpdateUserStatusResponse)
+async def update_user_status(
+    username: str,
+    request: UpdateUserStatusRequest,
+    admin: dict = Depends(require_admin),
+    session: AsyncSession = Depends(get_db_session),
+    dashboard_base_url: str = Depends(get_dashboard_base_url),
+):
+    """Disable or re-enable one platform user without deleting audit history."""
+    result = await session.execute(select(PlatformAuthorizedUser).where(PlatformAuthorizedUser.username == username))
+    db_user = result.scalars().first()
+    if db_user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    user_row = _as_authorized_user_row(db_user)
+
+    requested_status = request.status
+    activation_url: str | None = None
+
+    if requested_status == "disabled":
+        if username == admin["user_id"]:
+            raise HTTPException(status_code=409, detail="Admins cannot disable their own account")
+        if user_row.status == "disabled":
+            raise HTTPException(status_code=409, detail="User is already disabled")
+
+        owned_project_ids = await _active_owned_project_ids(session, username=username)
+        if owned_project_ids:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Disable blocked because this user still owns active projects: "
+                    + ", ".join(owned_project_ids)
+                ),
+            )
+
+        if user_row.role == "admin" and user_row.status == "active":
+            if await _active_admin_count(session) <= 1:
+                raise HTTPException(status_code=409, detail="Cannot disable the last active admin")
+
+        user_row.status = "disabled"
+        user_row.activation_token = None
+        user_row.activation_expires_at = None
+    else:
+        if user_row.status != "disabled":
+            raise HTTPException(status_code=409, detail="Only disabled users can be re-enabled")
+
+        user_row.status = requested_status
+        if requested_status == "pending_activation":
+            user_row.activation_token = secrets.token_urlsafe(24)
+            user_row.activation_expires_at = _next_activation_expiry()
+            activation_url = _build_activation_url(
+                dashboard_base_url=dashboard_base_url,
+                activation_token=user_row.activation_token,
+            )
+        else:
+            user_row.activation_token = None
+            user_row.activation_expires_at = None
+
+    user_row.status_changed_at = datetime.now(UTC).replace(tzinfo=None, microsecond=0)
+    user_row.status_changed_by = admin["user_id"]
+
+    session.add(
+        AgentChange(
+            project_id=None,
+            agent_id=f"gateway:admin-user:{username}",
+            change_type="config_update",
+            description=f"Updated platform user status for {username} to {requested_status}",
+            diff_content=(
+                f"scope=platform_authorized_user\nusername={username}\n"
+                f"status={requested_status}\nupdated_by={admin['user_id']}"
+            ),
+            triggered_by="system",
+            approved_by=admin["user_id"],
+            status="applied",
+        )
+    )
+    await session.commit()
+    await session.refresh(db_user)
+
+    logger.info(
+        "admin.user_status_updated",
+        username=username,
+        status=requested_status,
+        by=admin["user_id"],
+    )
+
+    return UpdateUserStatusResponse(
         user=_serialize_authorized_user(db_user),
         activation_url=activation_url,
     )
@@ -909,6 +1044,8 @@ async def reset_user_password(
     if db_user is None:
         raise HTTPException(status_code=404, detail="User not found")
     user_row = _as_authorized_user_row(db_user)
+    if user_row.status == "disabled":
+        raise HTTPException(status_code=409, detail="Re-enable the user before resetting the password")
 
     user_row.password_hash = hash_password(request.new_password)
     await session.commit()

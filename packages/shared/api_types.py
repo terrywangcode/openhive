@@ -652,6 +652,8 @@ class AuthorizedUser(BaseModel):
     role: Literal["pm", "admin"]
     status: Literal["pending_activation", "active", "disabled"] = "active"
     activation_expires_at: datetime | None = None
+    status_changed_at: datetime | None = None
+    status_changed_by: str | None = None
     feishu_user_id: str | None = None
     invited_by: str | None = None
     created_at: datetime
@@ -695,6 +697,19 @@ class ReissueActivationResponse(BaseModel):
 
     user: AuthorizedUser
     activation_url: str
+
+
+class UpdateUserStatusRequest(BaseModel):
+    """Admin request to change one platform user's lifecycle status."""
+
+    status: Literal["disabled", "active", "pending_activation"]
+
+
+class UpdateUserStatusResponse(BaseModel):
+    """Result of changing one platform user's lifecycle status."""
+
+    user: AuthorizedUser
+    activation_url: str | None = None
 
 
 class ArchiveOrphanedProjectsRequest(BaseModel):

@@ -167,6 +167,16 @@ def test_platform_authorized_user_model_has_provider_aware_external_identity_fie
         )
 
 
+def test_platform_authorized_user_model_tracks_status_audit_metadata():
+    """platform_authorized_users must record lifecycle status audit metadata."""
+    from hive.db.models import PlatformAuthorizedUser
+
+    for name in ["status_changed_at", "status_changed_by"]:
+        assert _col(PlatformAuthorizedUser, name) is not None, (
+            f"PlatformAuthorizedUser is missing required field {name!r}."
+        )
+
+
 def test_project_pm_binding_model_has_project_scoped_provider_aware_binding():
     """project_pm_bindings must store Keeper pairing per project, not globally."""
     from hive.db.models import ProjectPmBinding

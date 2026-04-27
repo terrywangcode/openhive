@@ -51,6 +51,8 @@ class _AuthorizedUserRow(Protocol):
     external_user_id: str | None
     activation_token: str | None
     activation_expires_at: datetime | None
+    status_changed_at: datetime | None
+    status_changed_by: str | None
 
 
 # Dependency injection placeholders (will be set by app.py / main.py)
@@ -201,6 +203,8 @@ async def activate_account(
     user_row.name = body.name.strip() if body.name else None
     user_row.status = "active"
     user_row.activation_expires_at = None
+    user_row.status_changed_at = _utc_now_naive()
+    user_row.status_changed_by = normalized_username
     await session.commit()
 
     logger.info("auth.account_activated", username=user_row.username)

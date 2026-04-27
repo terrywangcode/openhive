@@ -90,6 +90,8 @@ import type {
   PromptTestRecord,
   ResetPasswordRequest,
   ReissueActivationResponse,
+  UpdateUserStatusRequest,
+  UpdateUserStatusResponse,
   ProjectSummary,
   QueenMonitorStatus,
   ScoutInfo,
@@ -1935,6 +1937,37 @@ async function resolveE2eMock<T>(
     } as T;
   }
 
+  if (path.match(/^\/api\/admin\/users\/[^/]+\/status$/) && method === "PATCH") {
+    const username = decodeURIComponent(path.split("/")[4] ?? "");
+    const body = options?.body && typeof options.body === "string"
+      ? JSON.parse(options.body) as UpdateUserStatusRequest
+      : { status: "disabled" } satisfies UpdateUserStatusRequest;
+    const updatedUser = (mocks.mockAdminUsers.find((user) => user.username === username) ?? mocks.mockAdminUsers[0]);
+    if (!updatedUser) {
+      return reject(404, "User not found");
+    }
+
+    const nextUser = {
+      ...updatedUser,
+      status: body.status,
+      activation_expires_at: body.status === "pending_activation" ? nextMockTimestamp(99) : null,
+      status_changed_at: nextMockTimestamp(100),
+      status_changed_by: mocks.mockUser.username,
+    } satisfies AuthorizedUser;
+
+    mocks.mockAdminUsers = mocks.mockAdminUsers.map((user) => (
+      user.username === username ? nextUser : user
+    ));
+    notifyE2eMocksChanged();
+
+    return {
+      user: cloneMock(nextUser),
+      activation_url: body.status === "pending_activation"
+        ? "http://127.0.0.1:3000/activate?token=mock-admin-status"
+        : null,
+    } as T;
+  }
+
   if (path === "/api/admin/invite-codes") {
     return (method === "GET" ? mocks.mockInviteCodes : mocks.mockInviteCodes[0]) as T;
   }
@@ -2992,6 +3025,12 @@ export const adminApi = {
   reissueActivation: (username: string): Promise<ReissueActivationResponse> =>
     apiClient.POST("/api/admin/users/{username}/reissue-activation", {
       params: { path: { username } },
+    }),
+
+  updateUserStatus: (username: string, data: UpdateUserStatusRequest): Promise<UpdateUserStatusResponse> =>
+    apiClient.PATCH("/api/admin/users/{username}/status", {
+      params: { path: { username } },
+      body: data,
     }),
 
   getQueenStatus: (): Promise<QueenMonitorStatus> =>

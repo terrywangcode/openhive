@@ -172,6 +172,44 @@ describe("typed DELETE facade calls", () => {
     });
   });
 
+  it("patches platform user lifecycle status through the admin API facade", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          user: {
+            username: "pm-disabled",
+            role: "pm",
+            status: "active",
+            activation_expires_at: null,
+            status_changed_at: "2026-04-27T09:00:00Z",
+            status_changed_by: "admin",
+            feishu_user_id: null,
+            invited_by: "admin",
+            created_at: "2026-04-10T09:00:00Z",
+          },
+          activation_url: null,
+        }),
+        {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json",
+          },
+        },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await adminApi.updateUserStatus("pm-disabled", { status: "active" });
+    expect(fetchMock).toHaveBeenCalledWith("/api/admin/users/pm-disabled/status", {
+      method: "PATCH",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ status: "active" }),
+    });
+  });
+
   it("assigns starter extension skills to a scout in e2e mock mode", async () => {
     document.cookie = "session_token=mock-session-token; path=/";
     const baselineMocks = getE2eMocks();
