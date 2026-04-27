@@ -4,6 +4,7 @@ import { useParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ConversationTranscript } from "@/components/conversation-transcript";
+import { ProjectReadOnlyBanner } from "@/components/project-read-only-banner";
 import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
 import { ActionLink } from "@/components/ui/action-link";
 import { Button } from "@/components/ui/button";
@@ -87,6 +88,7 @@ export default function LocalChatClientPage() {
         source: "web_direct",
         limit: 20,
       }),
+    enabled: !!project && project.status !== "archived",
   });
 
   const activeKeeperSessionId = useMemo(
@@ -97,6 +99,7 @@ export default function LocalChatClientPage() {
   const { data: rooms = [] } = useQuery({
     queryKey: ["local-chat-rooms", projectId],
     queryFn: () => projectsApi.listLocalChatRooms(projectId),
+    enabled: !!project && project.status !== "archived",
   });
 
   const activeRoomId = useMemo(
@@ -242,6 +245,39 @@ export default function LocalChatClientPage() {
       <div className="flex min-h-64 items-center justify-center">
         <div className="text-[var(--danger-primary)]">{t("localChat.page.failed")}</div>
       </div>
+    );
+  }
+
+  if (project.status === "archived") {
+    return (
+      <ProjectWorkspaceShell
+        project={project}
+        projectId={projectId}
+        title={project.project_name}
+        subtitle={t("localChat.page.subtitleCompact")}
+        actions={(
+          <>
+            <ActionLink href={`/projects/${projectId}/sessions`} variant="subtle" className="flex-1 justify-center sm:flex-none">{t("localChat.page.sessionArchive")}</ActionLink>
+            <ActionLink href={`/projects/${projectId}/settings`} variant="subtle" className="flex-1 justify-center sm:flex-none">{t("localChat.page.projectSettings")}</ActionLink>
+          </>
+        )}
+      >
+        <ProjectReadOnlyBanner
+          projectId={projectId}
+          title={t("projectOverview.archivedBanner.title")}
+          description={t("projectOverview.archivedBanner.description")}
+        />
+        <EmptyState
+          title={t("localChat.page.archivedTitle")}
+          description={t("localChat.page.archivedDescription")}
+          actions={(
+            <>
+              <ActionLink href={`/projects/${projectId}/sessions`} variant="accent">{t("localChat.page.sessionArchive")}</ActionLink>
+              <ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="subtle">{t("projectOverview.reviewQueue.detail.openAudit")}</ActionLink>
+            </>
+          )}
+        />
+      </ProjectWorkspaceShell>
     );
   }
 

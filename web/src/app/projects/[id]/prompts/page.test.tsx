@@ -71,6 +71,21 @@ describe("PromptTestsPage", () => {
     projectsApi.rejectPromptTest.mockResolvedValue({ ...promptTest, status: "rejected" });
   });
 
+
+
+  it("shows an archived inspection state without loading prompt tests", async () => {
+    projectsApi.get.mockResolvedValue({
+      ...project,
+      status: "archived",
+    });
+
+    renderWithClient(<PromptTestsPage />);
+
+    expect(await screen.findByRole("heading", { name: "Archived project inspection only" })).toBeInTheDocument();
+    expect(screen.getByText("Prompt review is unavailable for archived projects")).toBeInTheDocument();
+    expect(projectsApi.listPromptTests).not.toHaveBeenCalled();
+  });
+
   it("exposes governance and recovery actions from the prompt review page", async () => {
     renderWithClient(<PromptTestsPage />);
 

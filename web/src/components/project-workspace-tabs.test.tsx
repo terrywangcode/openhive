@@ -22,4 +22,17 @@ describe("ProjectWorkspaceTabs", () => {
     expect(screen.getByRole("navigation", { name: "Project console navigation" })).toHaveClass("lg:sticky");
     expect(screen.getByRole("navigation", { name: "Project console navigation" })).not.toHaveClass("sticky");
   });
+
+
+  it("hides runtime mutation tabs for archived projects", () => {
+    render(<ProjectWorkspaceTabs projectId="proj-001" projectStatus="archived" />);
+
+    expect(screen.getByRole("link", { name: "Overview" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Runs" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Configuration" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Local Chat" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Prompt Review" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Dev Tasks" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Govern")).not.toBeInTheDocument();
+  });
 });

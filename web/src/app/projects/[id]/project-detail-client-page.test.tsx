@@ -374,6 +374,57 @@ describe("ReviewQueueDetailPanel", () => {
 });
 
 describe("ProjectDetailPage", () => {
+
+
+  it("shows archived inspection copy and skips setup queries for archived projects", () => {
+    const projectDetail: ProjectDetail = {
+      agents: [],
+      created_at: "2026-04-10T00:00:00Z",
+      keeper_extension_assignments: [],
+      keeper_installed_skills: [],
+      keeper_skill_assignments: [],
+      pm_user_id: "pm-001",
+      project_id: "proj-001",
+      project_name: "Archived project",
+      recent_changes: [],
+      scouts: [],
+      status: "archived",
+    };
+    const seenQueryKeys: string[] = [];
+    const disabledQueryKeys: string[] = [];
+
+    reactQueryMocks.useQuery.mockImplementation(({ queryKey, enabled = true }: { queryKey: unknown[]; enabled?: boolean }) => {
+      seenQueryKeys.push(String(queryKey[0]));
+      if (queryKey[0] === "project") {
+        return { data: projectDetail, isPending: false, error: null };
+      }
+      if (!enabled) {
+        disabledQueryKeys.push(String(queryKey[0]));
+        return { data: undefined, isPending: false, error: null };
+      }
+      if (queryKey[0] === "changes") {
+        return { data: [] satisfies ChangeRecord[], isPending: false, error: null };
+      }
+      if (queryKey[0] === "post-run-review" && queryKey[2] === "candidates") {
+        return { data: [durableFactCandidate], isPending: false, error: null };
+      }
+      if (queryKey[0] === "post-run-review" && queryKey[2] === "summary") {
+        return { data: null, isPending: false, error: null };
+      }
+      throw new Error(`Unexpected query key: ${JSON.stringify(queryKey)}`);
+    });
+
+    renderWithDashboardLanguage(<ProjectDetailPage />);
+
+    expect(screen.getByRole("heading", { name: "Archived project inspection only" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Archived workspace status" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Local Chat" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve & apply" })).not.toBeInTheDocument();
+    expect(disabledQueryKeys).toContain("project-channels");
+    expect(disabledQueryKeys).toContain("project-sessions");
+    expect(disabledQueryKeys).toContain("project-local-chat-rooms");
+  });
+
   it("keeps runtime continuity note selection independent from the actionable review queue", async () => {
     const user = userEvent.setup();
     const projectDetail: ProjectDetail = {

@@ -254,6 +254,10 @@ Project-level navigation should read like a console, not a loose set of tabs.
   policy settings.
 - Keep `Monitoring` as the clear home for runs, sessions, traces, and usage
   rollups when those surfaces are project-scoped.
+- Archived project workspaces should switch to one shared read-only treatment: keep
+  overview, runs, sessions, monitoring, and settings reachable, but hide or gate
+  modules that would mutate live runtime state such as Local Chat, prompt review,
+  and dev-task approval.
 
 ## 11. Implementation Rules
 

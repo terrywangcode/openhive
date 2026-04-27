@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
@@ -223,6 +223,21 @@ describe("ProjectDevTasksPage", () => {
     });
   });
 
+
+
+  it("shows an archived inspection state without loading approval queues", async () => {
+    projectsApi.get.mockResolvedValue({
+      ...project,
+      status: "archived",
+    });
+
+    renderWithClient(<ProjectDevTasksPage />);
+
+    expect(await screen.findByRole("heading", { name: "Archived project inspection only" })).toBeInTheDocument();
+    expect(screen.getByText("Dev-task approvals are unavailable for archived projects")).toBeInTheDocument();
+    expect(projectsApi.listDevTasks).not.toHaveBeenCalled();
+  });
+
   it("renders the selected awaiting-approval task with evidence previews", async () => {
     renderWithClient(<ProjectDevTasksPage />);
 
@@ -248,6 +263,8 @@ describe("ProjectDevTasksPage", () => {
 
     await screen.findByText("Dev task review");
     await user.click(screen.getByRole("button", { name: "Reject patch" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Reject patch" }));
 
     await waitFor(() => {
       expect(projectsApi.approveDevTask).toHaveBeenCalledWith("proj-123", "task-2", {

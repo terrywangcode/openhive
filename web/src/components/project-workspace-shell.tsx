@@ -34,7 +34,7 @@ export function ProjectWorkspaceShell({
         actions={actions}
       />
       <ProjectSummaryStrip project={project} />
-      <ProjectWorkspaceTabs projectId={projectId} />
+      <ProjectWorkspaceTabs projectId={projectId} projectStatus={project.status} />
       {children}
     </div>
   );

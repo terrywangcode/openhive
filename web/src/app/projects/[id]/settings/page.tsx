@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
 import { ConsoleSectionDirectory } from "@/components/console-section-directory";
+import { ProjectReadOnlyBanner } from "@/components/project-read-only-banner";
 import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
 import { ActionLink } from "@/components/ui/action-link";
 import { Button } from "@/components/ui/button";
@@ -39,18 +40,20 @@ export default function ProjectSettingsPage() {
   const { user, isLoading: authLoading } = useAuth();
   const isAdmin = user?.role === "admin";
 
-  const { data: channels, isPending: channelsPending, error: channelsError } = useQuery({
-    queryKey: ["project-channels", projectId],
-    queryFn: () => channelsApi.list(projectId),
-  });
-
   const { data: project, isPending: projectPending, error: projectError } = useQuery({
     queryKey: ["project", projectId],
     queryFn: () => projectsApi.get(projectId),
-    enabled: !!channels,
   });
 
-  if (authLoading || channelsPending || projectPending) {
+  const archived = project?.status === "archived";
+
+  const { data: channels, isPending: channelsPending, error: channelsError } = useQuery({
+    queryKey: ["project-channels", projectId],
+    queryFn: () => channelsApi.list(projectId),
+    enabled: !!project && !archived,
+  });
+
+  if (authLoading || projectPending || (!archived && channelsPending)) {
     return (
       <div className="flex min-h-64 items-center justify-center">
         <div className="text-[var(--text-secondary)]">{t("projectSettings.page.loading")}</div>
@@ -58,7 +61,7 @@ export default function ProjectSettingsPage() {
     );
   }
 
-  if (channelsError || projectError || !project) {
+  if ((!archived && channelsError) || projectError || !project) {
     return (
       <div className="flex min-h-64 items-center justify-center">
         <div className="text-[var(--danger-primary)]">{t("projectSettings.page.failed")}</div>
@@ -109,31 +112,138 @@ export default function ProjectSettingsPage() {
         </p>
       </div>
 
+      {archived ? (
+        <ProjectReadOnlyBanner
+          projectId={projectId}
+          title={t("projectSettings.page.archivedBannerTitle")}
+          description={t("projectSettings.page.archivedBannerDescription")}
+          actions={
+            <>
+              <ActionLink href={`/projects/${projectId}`} variant="subtle">{t("projectSettings.page.archivedOpenOverview")}</ActionLink>
+              <ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="accent">{t("projectSettings.page.archivedOpenAudit")}</ActionLink>
+            </>
+          }
+        />
+      ) : null}
+
       <ConsoleSectionDirectory
         title={t("projectSettings.directory.title")}
         description={t("projectSettings.directory.description")}
         items={directoryItems}
       />
 
-      <ProjectSetupStatus
-        projectId={projectId}
-        channels={channels ?? []}
-        scouts={scouts}
-      />
-
-      <ProjectAiSettingsSection projectId={projectId} scouts={scouts} />
-
-      {isAdmin ? (
-        <ProjectSkillGovernanceSection projectId={projectId} project={project} />
+      {archived ? (
+        <ArchivedSettingsReadOnlySections
+          projectId={projectId}
+          showSkillGovernance={isAdmin}
+        />
       ) : (
-        <ProjectExtensionOperationsSection projectId={projectId} project={project} />
-      )}
+        <>
+          <ProjectSetupStatus
+            projectId={projectId}
+            channels={channels ?? []}
+            scouts={scouts}
+          />
 
-      <div className="grid gap-6 xl:grid-cols-[1.05fr_0.95fr]">
-        <ChannelsSection projectId={projectId} channels={channels ?? []} scouts={scouts} />
-        <ScoutsSection projectId={projectId} channels={channels ?? []} scouts={scouts} />
-      </div>
+          <ProjectAiSettingsSection projectId={projectId} scouts={scouts} />
+
+          {isAdmin ? (
+            <ProjectSkillGovernanceSection projectId={projectId} project={project} />
+          ) : (
+            <ProjectExtensionOperationsSection projectId={projectId} project={project} />
+          )}
+
+          <div className="grid gap-6 xl:grid-cols-[1.05fr_0.95fr]">
+            <ChannelsSection projectId={projectId} channels={channels ?? []} scouts={scouts} />
+            <ScoutsSection projectId={projectId} channels={channels ?? []} scouts={scouts} />
+          </div>
+        </>
+      )}
     </ProjectWorkspaceShell>
+  );
+}
+
+function ArchivedSettingsReadOnlySections({
+  projectId,
+  showSkillGovernance,
+}: {
+  projectId: string;
+  showSkillGovernance: boolean;
+}) {
+  const { t } = useDashboardLanguage();
+
+  return (
+    <div className="space-y-6">
+      <ReadOnlySettingsSection
+        id="configuration-status"
+        title={t("projectSettings.setup.title")}
+        description={t("projectSettings.setup.description")}
+        note={t("projectSettings.page.archivedSetupNote")}
+        actions={(
+          <>
+            <ActionLink href={`/projects/${projectId}`} variant="subtle">{t("projectSettings.page.archivedOpenOverview")}</ActionLink>
+            <ActionLink href={`/projects/${projectId}/sessions`} variant="subtle">{t("projectOverview.reviewQueue.detail.openSessions")}</ActionLink>
+          </>
+        )}
+      />
+      <ReadOnlySettingsSection
+        id="project-ai-settings"
+        title={t("projectSettings.ai.title")}
+        description={t("projectSettings.ai.description")}
+        note={t("projectSettings.page.archivedAiNote")}
+        actions={<ActionLink href={`/projects/${projectId}/runs`} variant="subtle">{t("workspace.tabs.runs")}</ActionLink>}
+      />
+      <ReadOnlySettingsSection
+        id={showSkillGovernance ? "project-skill-governance" : "project-extension-operations"}
+        title={showSkillGovernance ? t("projectSettings.skills.title") : t("projectSettings.extensions.title")}
+        description={showSkillGovernance ? t("projectSettings.skills.description") : t("projectSettings.extensions.description")}
+        note={showSkillGovernance ? t("projectSettings.page.archivedSkillsNote") : t("projectSettings.page.archivedExtensionsNote")}
+        actions={<ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="subtle">{t("projectSettings.page.archivedOpenAudit")}</ActionLink>}
+      />
+      <div className="grid gap-6 xl:grid-cols-[1.05fr_0.95fr]">
+        <ReadOnlySettingsSection
+          id="project-channels"
+          title={t("projectSettings.channels.title")}
+          description={t("projectSettings.channels.description")}
+          note={t("projectSettings.page.archivedChannelsNote")}
+        />
+        <ReadOnlySettingsSection
+          id="project-scouts"
+          title={t("projectSettings.scouts.title")}
+          description={t("projectSettings.scouts.description")}
+          note={t("projectSettings.page.archivedScoutsNote")}
+        />
+      </div>
+    </div>
+  );
+}
+
+function ReadOnlySettingsSection({
+  id,
+  title,
+  description,
+  note,
+  actions,
+}: {
+  id: string;
+  title: string;
+  description: string;
+  note: string;
+  actions?: ReactNode;
+}) {
+  return (
+    <Surface id={id} className="space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="max-w-3xl">
+          <h2 className="text-lg font-semibold text-[var(--text-primary)]">{title}</h2>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">{description}</p>
+        </div>
+        {actions ? <div className="flex flex-wrap gap-2">{actions}</div> : null}
+      </div>
+      <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-4 py-4 text-sm leading-6 text-[var(--text-secondary)]">
+        {note}
+      </div>
+    </Surface>
   );
 }
 
