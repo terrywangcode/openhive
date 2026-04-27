@@ -38,7 +38,10 @@ from run import run_pack  # noqa: E402
 from run_live_pack import ServiceSpec, ensure_services_ready, stop_managed_services  # noqa: E402
 from run_live_benchmark import run_live_benchmark  # noqa: E402
 
-OFFLINE_PACK_PATH = "evals/packs/openhive-agent-scenarios.json"
+STABLE_OFFLINE_PACK_PATHS = (
+    "evals/packs/openhive-agent-scenarios.json",
+    "evals/packs/openhive-dogfooding-core.json",
+)
 DEFAULT_GENERATED_OUTPUT_ROOT = ".artifacts/evals/generated"
 DEFAULT_SAMPLE_WORKSPACE_ROOT = ".artifacts/evals/sample-workspaces"
 DEFAULT_SAMPLE_REPORT_PATH = ".artifacts/evals/sample-benchmark-report.md"
@@ -162,15 +165,16 @@ def run_benchmark_suite(
     managed_services = []
 
     if not skip_offline:
-        offline_runs.append(
-            run_pack(
-                pack_path=resolve_repo_path(OFFLINE_PACK_PATH, root=base),
-                label=label,
-                metadata=metadata,
-                record_root_override=str(record_root),
-                root=base,
+        for pack_path in STABLE_OFFLINE_PACK_PATHS:
+            offline_runs.append(
+                run_pack(
+                    pack_path=resolve_repo_path(pack_path, root=base),
+                    label=label,
+                    metadata=metadata,
+                    record_root_override=str(record_root),
+                    root=base,
+                )
             )
-        )
 
     try:
         if not skip_live and ensure_local_services:

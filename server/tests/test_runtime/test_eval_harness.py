@@ -1345,6 +1345,10 @@ def test_sample_benchmark_report_defaults_include_artifact_workflow_slice() -> N
     assert "terminal-bench-artifact-workflow-samples" in eval_sample_report.DEFAULT_PACK_IDS
 
 
+def test_benchmark_trend_report_defaults_include_dogfooding_core() -> None:
+    assert "openhive-dogfooding-core" in eval_trend_report.DEFAULT_PACK_IDS
+
+
 def test_benchmark_trend_report_summarizes_recent_history(tmp_path: Path) -> None:
     history_dir = tmp_path / "history"
     history_dir.mkdir(parents=True, exist_ok=True)
@@ -1385,6 +1389,22 @@ def test_benchmark_trend_report_summarizes_recent_history(tmp_path: Path) -> Non
             },
         },
     ]
+    dogfooding_rows = [
+        {
+            "run_id": "dogfood-1",
+            "pack_id": "openhive-dogfooding-core",
+            "display_name": "OpenHive Dogfooding Core",
+            "label": "baseline",
+            "finished_at": "2026-04-21T00:02:00+00:00",
+            "counts": {"total": 4, "passed": 4, "failed": 0, "skipped": 0, "pass_rate": 100.0},
+            "git": {"commit": "d" * 40},
+            "rollups": {
+                "by_capability": [
+                    {"capability": "coordination", "passed": 4, "failed": 0, "skipped": 0, "pass_rate": 100.0}
+                ]
+            },
+        }
+    ]
     gaia_probe_rows = [
         {
             "run_id": "probe-1",
@@ -1405,23 +1425,30 @@ def test_benchmark_trend_report_summarizes_recent_history(tmp_path: Path) -> Non
         "\n".join(json.dumps(row) for row in openhive_rows) + "\n",
         encoding="utf-8",
     )
+    (history_dir / "openhive-dogfooding-core.jsonl").write_text(
+        "\n".join(json.dumps(row) for row in dogfooding_rows) + "\n",
+        encoding="utf-8",
+    )
     (history_dir / "gaia-memory-probes.jsonl").write_text(
         "\n".join(json.dumps(row) for row in gaia_probe_rows) + "\n",
         encoding="utf-8",
     )
 
     report = eval_trend_report.build_benchmark_trend_report(
-        pack_ids=["openhive-agent-scenarios"],
+        pack_ids=["openhive-agent-scenarios", "openhive-dogfooding-core"],
         probe_pack_ids=["gaia-memory-probes"],
         record_root=tmp_path,
         limit=5,
     )
 
+    assert "Stable packs requested: 2" in report
     assert "Stable aggregate pass rate: 100.0%" in report
     assert "`openhive-agent-scenarios`" in report
+    assert "`openhive-dogfooding-core`" in report
     assert "16.67pp" in report
     assert "Stable Capability Snapshot" in report
     assert "Capability snapshot: decision 100.0%" in report
+    assert "coordination 100.0%" in report
     assert "Probe packs stay separate from the stable aggregate" in report
     assert "`scenario-2`" in report
 
@@ -4145,14 +4172,15 @@ def test_run_benchmark_suite_offline_only_writes_reports(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    captured: dict[str, object] = {}
+    captured: dict[str, object] = {"pack_paths": []}
 
     def _fake_run_pack(**kwargs: object) -> dict[str, object]:
-        captured["run_pack_kwargs"] = kwargs
+        captured["pack_paths"].append(str(kwargs["pack_path"]))
+        pack_name = Path(str(kwargs["pack_path"])).stem
         return {
-            "pack": {"pack_id": "openhive-agent-scenarios"},
-            "run": {"run_id": "offline-run"},
-            "summary": {"total": 6, "passed": 6, "failed": 0, "skipped": 0, "pass_rate": 100.0},
+            "pack": {"pack_id": pack_name},
+            "run": {"run_id": f"{pack_name}-run"},
+            "summary": {"total": 4, "passed": 4, "failed": 0, "skipped": 0, "pass_rate": 100.0},
         }
 
     monkeypatch.setattr(eval_benchmark_suite, "run_pack", _fake_run_pack)
@@ -4213,11 +4241,16 @@ def test_run_benchmark_suite_offline_only_writes_reports(
         tmp_path / ".artifacts" / "evals" / "benchmark-trend-report.md"
     ).read_text(encoding="utf-8") == "# trend report\n"
     assert result["workspace_result"] is None
-    assert result["offline_runs"][0]["pack_id"] == "openhive-agent-scenarios"
+    assert [row["pack_id"] for row in result["offline_runs"]] == [
+        "openhive-agent-scenarios",
+        "openhive-dogfooding-core",
+    ]
     assert result["live_runs"] == []
     assert Path(tmp_path / result["suite_summary_path"]).exists()
-    pack_path = captured["run_pack_kwargs"]["pack_path"]
-    assert Path(pack_path).name == "openhive-agent-scenarios.json"
+    assert [Path(path).name for path in captured["pack_paths"]] == [
+        "openhive-agent-scenarios.json",
+        "openhive-dogfooding-core.json",
+    ]
 
 
 def test_run_benchmark_suite_live_path_ensures_services_and_sets_timeout_env(
@@ -4229,10 +4262,10 @@ def test_run_benchmark_suite_live_path_ensures_services_and_sets_timeout_env(
     monkeypatch.setattr(
         eval_benchmark_suite,
         "run_pack",
-        lambda **_: {
-            "pack": {"pack_id": "openhive-agent-scenarios"},
+        lambda **kwargs: {
+            "pack": {"pack_id": Path(str(kwargs["pack_path"])).stem},
             "run": {"run_id": "offline-run"},
-            "summary": {"total": 6, "passed": 6, "failed": 0, "skipped": 0, "pass_rate": 100.0},
+            "summary": {"total": 4, "passed": 4, "failed": 0, "skipped": 0, "pass_rate": 100.0},
         },
     )
     monkeypatch.setattr(
@@ -4300,6 +4333,10 @@ def test_run_benchmark_suite_live_path_ensures_services_and_sets_timeout_env(
     assert [spec.name for spec in service_specs] == ["backend", "sandbox"]
     assert observed["timeouts"] == ["45.0"] * 8
     assert os.environ.get("HIVE_EVAL_TIMEOUT_SEC") != "45.0"
+    assert [row["pack_id"] for row in result["offline_runs"]] == [
+        "openhive-agent-scenarios",
+        "openhive-dogfooding-core",
+    ]
     assert len(result["live_runs"]) == 8
 
 
@@ -4312,10 +4349,10 @@ def test_run_benchmark_suite_agent_only_skips_workspace_materialization(
     monkeypatch.setattr(
         eval_benchmark_suite,
         "run_pack",
-        lambda **_: {
-            "pack": {"pack_id": "openhive-agent-scenarios"},
+        lambda **kwargs: {
+            "pack": {"pack_id": Path(str(kwargs["pack_path"])).stem},
             "run": {"run_id": "offline-run"},
-            "summary": {"total": 6, "passed": 6, "failed": 0, "skipped": 0, "pass_rate": 100.0},
+            "summary": {"total": 4, "passed": 4, "failed": 0, "skipped": 0, "pass_rate": 100.0},
         },
     )
     monkeypatch.setattr(eval_benchmark_suite, "ensure_services_ready", lambda **_: [])
@@ -4366,6 +4403,10 @@ def test_run_benchmark_suite_agent_only_skips_workspace_materialization(
     )
 
     assert result["workspace_result"] is None
+    assert [row["pack_id"] for row in result["offline_runs"]] == [
+        "openhive-agent-scenarios",
+        "openhive-dogfooding-core",
+    ]
     assert observed["pack_ids"] == [
         "gaia-smoke-samples",
         "gaia-tool-use-samples",
