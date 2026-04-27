@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from hive.browser import playwright_backend
 from hive.browser.errors import (
     BrowserElementRefStaleError,
     BrowserRuntimeUnavailableError,
@@ -159,3 +160,27 @@ async def test_playwright_backend_rejects_invalid_startup_payload(tmp_path: Path
 
     with pytest.raises(BrowserRuntimeUnavailableError):
         await backend.open_session(session_id="sess-1", start_url="http://127.0.0.1:8765/index.html")
+
+
+def test_playwright_backend_default_command_uses_sibling_worktree_playwright_install(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo_root = tmp_path / "worktree-a"
+    helper_path = repo_root / "server" / "hive" / "browser" / "playwright_driver.mjs"
+    helper_path.parent.mkdir(parents=True, exist_ok=True)
+    helper_path.write_text("// helper\n", encoding="utf-8")
+
+    sibling_root = tmp_path / "worktree-b"
+    sibling_module = sibling_root / "web" / "node_modules" / "playwright" / "index.mjs"
+    sibling_module.parent.mkdir(parents=True, exist_ok=True)
+    sibling_module.write_text("// playwright\n", encoding="utf-8")
+
+    monkeypatch.setattr(playwright_backend, "_git_worktree_roots", lambda _: (sibling_root,))
+    command = PlaywrightBrowserBackend._default_command(repo_root=repo_root)
+
+    assert command == [
+        "node",
+        str(helper_path),
+        str(sibling_module),
+    ]

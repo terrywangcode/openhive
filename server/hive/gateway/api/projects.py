@@ -207,6 +207,16 @@ def _validated_metric_name(metric_name: str) -> str:
     return metric_name
 
 
+def _is_project_owned_runtime_agent_id(*, project_id: str, agent_id: str) -> bool:
+    prefixes = (
+        f"keeper:{project_id}",
+        f"scout:{project_id}:",
+        f"worker:{project_id}:",
+        f"gateway:post-run-review:{project_id}",
+    )
+    return agent_id.startswith(prefixes)
+
+
 type _ChangeRiskLevel = Literal["low", "medium", "high"]
 type _ChangeType = Literal[
     "config_update",
@@ -910,6 +920,15 @@ class ProjectInstalledSkillContentUpdateRequest(BaseModel):
     target_agent_id: str = Field(min_length=1)
     skill_markdown: str = Field(min_length=1)
     script_content: str = Field(min_length=1)
+
+
+class ProjectRuntimeReleaseResult(BaseModel):
+    """Return one explicit project-scoped runtime release action."""
+
+    released_count: int
+    released_agent_ids: list[str] = Field(default_factory=list)
+    remaining_active_count: int = 0
+    remaining_active_agent_ids: list[str] = Field(default_factory=list)
 
 
 class _BufferedLocalChatMessenger:
@@ -3907,6 +3926,43 @@ async def post_local_chat_room_message(
         room,
         conversation=conversation,
         scout_agent_id=scout_agent_id,
+    )
+
+
+@router.post("/{project_id}/runtime/release-active-agents", response_model=ProjectRuntimeReleaseResult)
+async def release_project_runtime_agents(
+    project_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    pool=Depends(get_pool),
+) -> ProjectRuntimeReleaseResult:
+    """Release active runtime agents that belong to one project."""
+    await _get_project_for_user(project_id, current_user, session)
+    active_agents = await pool.list_agents()
+    released_agent_ids: list[str] = []
+    for item in active_agents:
+        agent_id = item.get("agent_id")
+        if not isinstance(agent_id, str) or not _is_project_owned_runtime_agent_id(
+            project_id=project_id,
+            agent_id=agent_id,
+        ):
+            continue
+        await pool.release(agent_id)
+        released_agent_ids.append(agent_id)
+    remaining_active_agent_ids: list[str] = []
+    for item in await pool.list_agents():
+        agent_id = item.get("agent_id")
+        if not isinstance(agent_id, str) or not _is_project_owned_runtime_agent_id(
+            project_id=project_id,
+            agent_id=agent_id,
+        ):
+            continue
+        remaining_active_agent_ids.append(agent_id)
+    return ProjectRuntimeReleaseResult(
+        released_count=len(released_agent_ids),
+        released_agent_ids=released_agent_ids,
+        remaining_active_count=len(remaining_active_agent_ids),
+        remaining_active_agent_ids=remaining_active_agent_ids,
     )
 
 

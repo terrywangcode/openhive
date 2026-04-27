@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import os
 import shutil
+import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 from string import Template
 
 import structlog
-from dotenv import dotenv_values
+from dotenv import dotenv_values, load_dotenv
 from sqlalchemy.engine import make_url
 
 logger = structlog.get_logger("hive.runtime_workspace")
@@ -28,27 +29,68 @@ _REPO_ROOT = _resolve_repo_root(Path(__file__))
 _RUNTIME_SEEDS_ROOT = _REPO_ROOT / "server" / "runtime-seeds"
 _LEGACY_PROJECTS_ROOT = _REPO_ROOT / "server" / "projects"
 _LEGACY_EXTENSIONS_ROOT = _REPO_ROOT / "server" / "extensions"
+_REPO_ENV_PATH_ENV = "OPENHIVE_REPO_ENV_PATH"
 
 
 def projects_root_from_workspace_root(workspace_root: Path | None) -> Path:
     """Resolve the runtime `projects/` directory from a workspace root."""
+    repo_root = _REPO_ROOT
+    if workspace_root is not None and not workspace_root.is_absolute():
+        loaded_env_path = os.getenv(_REPO_ENV_PATH_ENV, "").strip()
+        if loaded_env_path:
+            repo_root = Path(loaded_env_path).parent
+    return _projects_root_from_workspace_root(workspace_root, repo_root=repo_root)
+
+
+def _projects_root_from_workspace_root(workspace_root: Path | None, *, repo_root: Path) -> Path:
+    """Resolve the runtime `projects/` directory from a workspace root and repo base."""
     if workspace_root is None:
-        return _REPO_ROOT / "projects"
+        return repo_root / "projects"
     if workspace_root == Path("projects"):
-        return _REPO_ROOT / "projects"
-    normalized_root = workspace_root if workspace_root.is_absolute() else _REPO_ROOT / workspace_root
+        return repo_root / "projects"
+    normalized_root = workspace_root if workspace_root.is_absolute() else repo_root / workspace_root
     return normalized_root / "projects"
 
 
 def default_projects_root() -> Path:
     """Return the effective runtime projects root for the current process."""
     raw_workspace = os.getenv("HIVE_WORKSPACE", "").strip()
-    if not raw_workspace:
-        env_path = _REPO_ROOT / ".env"
-        if env_path.exists():
+    workspace_repo_root = _REPO_ROOT
+    if raw_workspace:
+        loaded_env_path = os.getenv(_REPO_ENV_PATH_ENV, "").strip()
+        if loaded_env_path:
+            workspace_repo_root = Path(loaded_env_path).parent
+    else:
+        env_path = resolve_repo_env_path()
+        if env_path is not None:
             raw_workspace = str(dotenv_values(env_path).get("HIVE_WORKSPACE", "") or "").strip()
+            workspace_repo_root = env_path.parent
     workspace_root = Path(raw_workspace) if raw_workspace else None
-    return projects_root_from_workspace_root(workspace_root)
+    return _projects_root_from_workspace_root(workspace_root, repo_root=workspace_repo_root)
+
+
+def resolve_repo_env_path(repo_root: Path | None = None) -> Path | None:
+    """Return the most relevant repo `.env`, falling back across sibling worktrees."""
+    base = _REPO_ROOT if repo_root is None else repo_root
+    candidate = base / ".env"
+    if candidate.exists():
+        return candidate
+
+    for worktree_root in _git_worktree_roots(base):
+        sibling_env = worktree_root / ".env"
+        if sibling_env.exists():
+            return sibling_env
+    return None
+
+
+def load_repo_env(repo_root: Path | None = None, *, override: bool = False) -> Path | None:
+    """Load the repo `.env` into `os.environ`, including sibling-worktree fallback."""
+    env_path = resolve_repo_env_path(repo_root)
+    if env_path is None:
+        return None
+    load_dotenv(env_path, override=override)
+    os.environ[_REPO_ENV_PATH_ENV] = str(env_path)
+    return env_path
 
 
 def default_runtime_root() -> Path:
@@ -204,3 +246,33 @@ def _copy_tree_if_missing(source_root: Path, target_root: Path) -> None:
         if target_path.exists():
             continue
         shutil.copy2(source_path, target_path)
+
+
+def _git_worktree_roots(repo_root: Path) -> list[Path]:
+    """Return sibling worktree roots for the same git checkout, excluding *repo_root*."""
+    try:
+        completed = subprocess.run(
+            ["git", "worktree", "list", "--porcelain"],
+            cwd=repo_root,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    except OSError:
+        return []
+    if completed.returncode != 0:
+        return []
+
+    roots: list[Path] = []
+    normalized_repo_root = repo_root.resolve()
+    for line in completed.stdout.splitlines():
+        if not line.startswith("worktree "):
+            continue
+        raw_path = line.removeprefix("worktree ").strip()
+        if not raw_path:
+            continue
+        candidate = Path(raw_path).resolve()
+        if candidate == normalized_repo_root:
+            continue
+        roots.append(candidate)
+    return roots

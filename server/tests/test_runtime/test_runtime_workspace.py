@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 from hive import runtime_workspace
@@ -20,6 +21,23 @@ def test_projects_root_from_workspace_root_uses_projects_suffix() -> None:
         runtime_workspace._REPO_ROOT = original_repo_root
 
 
+def test_projects_root_from_workspace_root_honors_loaded_repo_env_path(monkeypatch, tmp_path: Path) -> None:
+    repo_root = tmp_path / "worktree-a"
+    sibling_root = tmp_path / "worktree-b"
+    repo_root.mkdir(parents=True)
+    sibling_root.mkdir(parents=True)
+    original_repo_root = runtime_workspace._REPO_ROOT
+    runtime_workspace._REPO_ROOT = repo_root
+    monkeypatch.setenv(runtime_workspace._REPO_ENV_PATH_ENV, str(sibling_root / ".env"))
+    try:
+        assert (
+            runtime_workspace.projects_root_from_workspace_root(Path(".runtime"))
+            == sibling_root / ".runtime" / "projects"
+        )
+    finally:
+        runtime_workspace._REPO_ROOT = original_repo_root
+
+
 def test_default_projects_root_honors_hive_workspace_env(monkeypatch) -> None:
     repo_root = Path("/tmp/openhive-repo")
     original_repo_root = runtime_workspace._REPO_ROOT
@@ -27,6 +45,21 @@ def test_default_projects_root_honors_hive_workspace_env(monkeypatch) -> None:
     monkeypatch.setenv("HIVE_WORKSPACE", ".runtime")
     try:
         assert runtime_workspace.default_projects_root() == repo_root / ".runtime" / "projects"
+    finally:
+        runtime_workspace._REPO_ROOT = original_repo_root
+
+
+def test_default_projects_root_honors_loaded_repo_env_path_for_relative_workspace(monkeypatch, tmp_path: Path) -> None:
+    repo_root = tmp_path / "worktree-a"
+    sibling_root = tmp_path / "worktree-b"
+    repo_root.mkdir(parents=True)
+    sibling_root.mkdir(parents=True)
+    original_repo_root = runtime_workspace._REPO_ROOT
+    runtime_workspace._REPO_ROOT = repo_root
+    monkeypatch.setenv("HIVE_WORKSPACE", ".runtime")
+    monkeypatch.setenv(runtime_workspace._REPO_ENV_PATH_ENV, str(sibling_root / ".env"))
+    try:
+        assert runtime_workspace.default_projects_root() == sibling_root / ".runtime" / "projects"
     finally:
         runtime_workspace._REPO_ROOT = original_repo_root
 
@@ -40,6 +73,72 @@ def test_default_projects_root_reads_repo_env_file_when_process_env_missing(monk
     monkeypatch.delenv("HIVE_WORKSPACE", raising=False)
     try:
         assert runtime_workspace.default_projects_root() == repo_root / ".runtime" / "projects"
+    finally:
+        runtime_workspace._REPO_ROOT = original_repo_root
+
+
+def test_resolve_repo_env_path_falls_back_to_sibling_worktree(monkeypatch, tmp_path: Path) -> None:
+    repo_root = tmp_path / "worktree-a"
+    sibling_root = tmp_path / "worktree-b"
+    repo_root.mkdir(parents=True)
+    sibling_root.mkdir(parents=True)
+    (sibling_root / ".env").write_text("HIVE_WORKSPACE=.runtime\n", encoding="utf-8")
+
+    original_repo_root = runtime_workspace._REPO_ROOT
+    runtime_workspace._REPO_ROOT = repo_root
+
+    def _fake_run(command: list[str], **kwargs):
+        assert command == ["git", "worktree", "list", "--porcelain"]
+        return subprocess.CompletedProcess(
+            command,
+            0,
+            stdout=(
+                f"worktree {repo_root}\n"
+                "HEAD abc\n"
+                f"worktree {sibling_root}\n"
+                "HEAD def\n"
+            ),
+            stderr="",
+        )
+
+    monkeypatch.setattr(runtime_workspace.subprocess, "run", _fake_run)
+    try:
+        assert runtime_workspace.resolve_repo_env_path() == sibling_root / ".env"
+    finally:
+        runtime_workspace._REPO_ROOT = original_repo_root
+
+
+def test_default_projects_root_reads_sibling_worktree_env_file_when_current_worktree_has_none(
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    repo_root = tmp_path / "worktree-a"
+    sibling_root = tmp_path / "worktree-b"
+    repo_root.mkdir(parents=True)
+    sibling_root.mkdir(parents=True)
+    (sibling_root / ".env").write_text("HIVE_WORKSPACE=.runtime\n", encoding="utf-8")
+
+    original_repo_root = runtime_workspace._REPO_ROOT
+    runtime_workspace._REPO_ROOT = repo_root
+    monkeypatch.delenv("HIVE_WORKSPACE", raising=False)
+
+    def _fake_run(command: list[str], **kwargs):
+        assert command == ["git", "worktree", "list", "--porcelain"]
+        return subprocess.CompletedProcess(
+            command,
+            0,
+            stdout=(
+                f"worktree {repo_root}\n"
+                "HEAD abc\n"
+                f"worktree {sibling_root}\n"
+                "HEAD def\n"
+            ),
+            stderr="",
+        )
+
+    monkeypatch.setattr(runtime_workspace.subprocess, "run", _fake_run)
+    try:
+        assert runtime_workspace.default_projects_root() == sibling_root / ".runtime" / "projects"
     finally:
         runtime_workspace._REPO_ROOT = original_repo_root
 

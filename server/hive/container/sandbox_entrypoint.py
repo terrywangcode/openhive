@@ -31,6 +31,10 @@ _REPO_ROOT = str(_REPO_ROOT_PATH)
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
+from hive.runtime_workspace import load_repo_env
+
+load_repo_env(_REPO_ROOT_PATH)
+
 from hive.agent.providers import MODEL_REGISTRY
 from hive.config import get_settings
 from hive.container.dev_task_runtime import SandboxTaskRuntime

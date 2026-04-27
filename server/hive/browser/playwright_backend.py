@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -40,8 +41,9 @@ class PlaywrightBrowserBackend:
         command: list[str] | None = None,
         env: dict[str, str] | None = None,
         request_timeout_sec: float = 30.0,
+        repo_root: Path | None = None,
     ) -> None:
-        self._command = command or self._default_command()
+        self._command = command or self._default_command(repo_root=repo_root)
         self._env = env
         self._request_timeout_sec = max(request_timeout_sec, 1.0)
         self._process: asyncio.subprocess.Process | None = None
@@ -155,18 +157,63 @@ class PlaywrightBrowserBackend:
         raise BrowserRuntimeUnavailableError(message)
 
     @staticmethod
-    def _default_command() -> list[str]:
-        repo_root = Path(__file__).resolve().parents[3]
-        helper_path = repo_root / "server" / "hive" / "browser" / "playwright_driver.mjs"
-        playwright_module = repo_root / "web" / "node_modules" / "playwright" / "index.mjs"
+    def _default_command(*, repo_root: Path | None = None) -> list[str]:
+        resolved_repo_root = repo_root or Path(__file__).resolve().parents[3]
+        helper_path = resolved_repo_root / "server" / "hive" / "browser" / "playwright_driver.mjs"
+        playwright_module = _resolve_repo_asset(
+            resolved_repo_root,
+            Path("web") / "node_modules" / "playwright" / "index.mjs",
+        )
         if not helper_path.exists():
             raise BrowserRuntimeUnavailableError(f"Playwright helper script is missing: {helper_path}")
-        if not playwright_module.exists():
+        if playwright_module is None:
             raise BrowserRuntimeUnavailableError(
-                "Playwright Node package is unavailable. Expected web/node_modules/playwright/index.mjs."
+                "Playwright Node package is unavailable. Expected web/node_modules/playwright/index.mjs "
+                "in this worktree or a sibling worktree."
             )
         return [
             "node",
             str(helper_path),
             str(playwright_module),
         ]
+
+
+def _resolve_repo_asset(repo_root: Path, relative_path: Path) -> Path | None:
+    candidate = repo_root / relative_path
+    if candidate.exists():
+        return candidate
+
+    for worktree_root in _git_worktree_roots(repo_root):
+        sibling_candidate = worktree_root / relative_path
+        if sibling_candidate.exists():
+            return sibling_candidate
+    return None
+
+
+def _git_worktree_roots(repo_root: Path) -> tuple[Path, ...]:
+    try:
+        completed = subprocess.run(
+            ["git", "worktree", "list", "--porcelain"],
+            cwd=repo_root,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    except OSError:
+        return ()
+    if completed.returncode != 0:
+        return ()
+
+    roots: list[Path] = []
+    normalized_repo_root = repo_root.resolve()
+    for line in completed.stdout.splitlines():
+        if not line.startswith("worktree "):
+            continue
+        raw_path = line.removeprefix("worktree ").strip()
+        if not raw_path:
+            continue
+        candidate = Path(raw_path).resolve()
+        if candidate == normalized_repo_root:
+            continue
+        roots.append(candidate)
+    return tuple(roots)
