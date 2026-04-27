@@ -18,7 +18,11 @@ from report_sample_benchmarks import (  # noqa: E402
     DEFAULT_PROBE_PACK_IDS,
 )
 
-DEFAULT_PACK_IDS = ("openhive-agent-scenarios", *DEFAULT_SAMPLE_PACK_IDS)
+DEFAULT_PACK_IDS = (
+    "openhive-agent-scenarios",
+    "openhive-dogfooding-core",
+    *DEFAULT_SAMPLE_PACK_IDS,
+)
 
 
 def build_benchmark_trend_report(

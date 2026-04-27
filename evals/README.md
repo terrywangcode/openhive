@@ -41,6 +41,7 @@ Run one pack and persist a record:
 python3 scripts/evals/run.py --pack evals/packs/openhive-core-offline.json
 python3 scripts/evals/run.py --pack evals/packs/openhive-core-smoke.json
 python3 scripts/evals/run.py --pack evals/packs/openhive-agent-scenarios.json
+python3 scripts/evals/run.py --pack evals/packs/openhive-dogfooding-core.json
 python3 scripts/evals/run.py --pack evals/packs/openhive-live-operator.json --label local-live
 ```
 
@@ -67,7 +68,20 @@ The dedicated OpenHive agent-scenario pack covers deterministic checks for:
 - Scout skill subprocess invocation and end-to-end issue triage
 - Keeper approval and rejection branches for sandbox dev tasks
 
-That pack is intentionally narrower than the repo's documented dogfooding week.
+The dedicated `openhive-dogfooding-core` pack covers the smallest truthful
+OpenHive-on-OpenHive operating loop across Queen, Keeper, and Scouts:
+
+- Queen health check plus Keeper planning handoff
+- Scout issue triage plus duplicate-message idempotency
+- Keeper signal-to-dev-task repair loop
+- Keeper delegation plus skill-evolution path
+
+These two repo-native packs have different scopes:
+
+- `openhive-agent-scenarios` stays the narrow scenario regression pack
+- `openhive-dogfooding-core` is the smallest truthful internal benchmark slice
+- the full documented dogfooding week remains broader than either pack
+
 The current issue draft for the smallest truthful OpenHive-on-OpenHive
 benchmark slice lives in
 `docs/issue-drafts/dogfooding-core-benchmark-slice.md`.
@@ -154,8 +168,8 @@ That command will:
 3. run the generated pack against the live OpenHive APIs
 4. write a per-run `history-report.md` next to the run artifacts
 
-Run the repo-native scenario pack plus the sampled live benchmark suite in one
-command:
+Run the stable offline repo-native packs plus the sampled live benchmark suite
+in one command:
 
 ```bash
 python3 scripts/evals/run_benchmark_suite.py \
@@ -166,11 +180,12 @@ python3 scripts/evals/run_benchmark_suite.py \
 That suite command will:
 
 1. run `evals/packs/openhive-agent-scenarios.json`
-2. materialize local sample workspaces under `.artifacts/evals/sample-workspaces/`
-3. run the GAIA, Keeper-web, Terminal-Bench, and SWE-Bench smoke samples against the live OpenHive APIs
-4. optionally run probe packs such as `gaia-memory-probes`
-5. refresh both `.artifacts/evals/sample-benchmark-report.md` and `.artifacts/evals/benchmark-trend-report.md`
-6. write a suite summary record under `.artifacts/evals/suites/`
+2. run `evals/packs/openhive-dogfooding-core.json`
+3. materialize local sample workspaces under `.artifacts/evals/sample-workspaces/`
+4. run the GAIA, Keeper-web, Terminal-Bench, and SWE-Bench smoke samples against the live OpenHive APIs
+5. optionally run probe packs such as `gaia-memory-probes`
+6. refresh both `.artifacts/evals/sample-benchmark-report.md` and `.artifacts/evals/benchmark-trend-report.md`
+7. write a suite summary record under `.artifacts/evals/suites/`
 
 Profile templates now point at repo-native live runners:
 

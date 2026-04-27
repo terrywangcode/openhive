@@ -25,12 +25,12 @@ _REPO_ROOT = str(Path(__file__).resolve().parent.parent.parent)
 if _REPO_ROOT not in sys.path:
     sys.path.insert(0, _REPO_ROOT)
 
-# Load .env into os.environ so credential_resolver can access all keys.
-# pydantic-settings only populates model fields, not os.environ.
-from dotenv import load_dotenv
+# Load repo env into os.environ so credential_resolver can access all keys.
+# Fresh git worktrees often do not carry the untracked `.env`, so fall back to
+# a sibling worktree from the same git checkout when possible.
+from hive.runtime_workspace import load_repo_env
 
-load_dotenv(Path(_REPO_ROOT) / ".env")
-load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+load_repo_env(Path(_REPO_ROOT))
 
 import structlog
 from fastapi import FastAPI, Request

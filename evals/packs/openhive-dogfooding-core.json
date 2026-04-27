@@ -1,0 +1,8 @@
+{
+  "pack_id": "openhive-dogfooding-core",
+  "display_name": "OpenHive Dogfooding Core",
+  "description": "Deterministic offline coverage for the minimum truthful OpenHive-on-OpenHive operating loop across Queen, Keeper, and Scouts.",
+  "dataset_path": "evals/datasets/openhive_dogfooding_core_v1.jsonl",
+  "default_timeout_sec": 300,
+  "record_root": ".artifacts/evals"
+}

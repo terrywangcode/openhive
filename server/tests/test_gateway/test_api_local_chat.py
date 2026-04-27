@@ -279,6 +279,48 @@ def test_post_local_chat_room_message_persists_send_message_tool_output_without_
     pool.release.assert_awaited_once_with("scout:proj1:room_1")
 
 
+def test_release_project_runtime_agents_releases_project_owned_pool_entries():
+    db = AsyncMock()
+    pool = MagicMock()
+    pool.list_agents = AsyncMock(
+        side_effect=[
+            [
+                {"agent_id": "keeper:proj1", "role": "keeper"},
+                {"agent_id": "scout:proj1:room_1", "role": "scout"},
+                {"agent_id": "worker:proj1:writer:abcd1234", "role": "worker"},
+                {"agent_id": "keeper:proj2", "role": "keeper"},
+                {"agent_id": "queen", "role": "queen"},
+            ],
+            [
+                {"agent_id": "keeper:proj2", "role": "keeper"},
+                {"agent_id": "queen", "role": "queen"},
+            ],
+        ]
+    )
+    pool.release = AsyncMock()
+
+    with patch("hive.gateway.api.projects._get_project_for_user", AsyncMock(return_value=_project())):
+        client = _client(db, {"user_id": "pm_user", "role": "pm"}, pool=pool)
+        resp = client.post("/api/projects/proj1/runtime/release-active-agents")
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "released_count": 3,
+        "released_agent_ids": [
+            "keeper:proj1",
+            "scout:proj1:room_1",
+            "worker:proj1:writer:abcd1234",
+        ],
+        "remaining_active_count": 0,
+        "remaining_active_agent_ids": [],
+    }
+    assert [call.args[0] for call in pool.release.await_args_list] == [
+        "keeper:proj1",
+        "scout:proj1:room_1",
+        "worker:proj1:writer:abcd1234",
+    ]
+
+
 def test_post_local_chat_room_message_returns_room_detail_when_scout_setup_fails():
     db = AsyncMock()
     db.add = MagicMock()

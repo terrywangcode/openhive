@@ -17,7 +17,13 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from common import ensure_directory, parse_metadata, repo_root, resolve_repo_path  # noqa: E402,I001
+from common import (  # noqa: E402,I001
+    ensure_directory,
+    parse_metadata,
+    repo_root,
+    resolve_live_runtime_projects_root,
+    resolve_repo_path,
+)
 from materialize_benchmark_project_skills import materialize_benchmark_project_skills  # noqa: E402
 from materialize_sample_workspaces import materialize_sample_workspaces  # noqa: E402
 from materialize_runtime_builtin_skills import materialize_runtime_builtin_skills  # noqa: E402
@@ -84,7 +90,7 @@ def run_live_benchmark(
         root=base,
     )
     benchmark_skill_result = materialize_benchmark_project_skills(
-        project_root=resolve_repo_path(f".runtime/projects/{project_id}", root=base),
+        project_root=resolve_live_runtime_projects_root(root=base) / project_id,
         fixture_root=resolve_repo_path(".artifacts/evals/skill-fixtures", root=base),
     )
     _preflight_login(
@@ -172,6 +178,12 @@ def run_live_benchmark(
             record_root_override=record_root,
             root=base,
         )
+    _release_project_active_agents(
+        api_base_url=api_base_url,
+        username=username,
+        password=password,
+        project_id=project_id,
+    )
 
     history_report = build_history_report(
         pack_id=payload["pack"]["pack_id"],
@@ -192,6 +204,7 @@ def run_live_benchmark(
         baseline_active_agents=_active_agent_count(pre_run_health),
         timeout_sec=IDLE_RECOVERY_TIMEOUT_SEC,
         poll_interval_sec=IDLE_RECOVERY_POLL_SEC,
+        project_id=project_id,
     )
     health_report_path = run_dir / "platform-health.json"
     health_report_path.write_text(
@@ -230,6 +243,30 @@ def _preflight_login(*, api_base_url: str, username: str, password: str) -> None
         password=password,
     )
     client.login()
+
+
+def _release_project_active_agents(
+    *,
+    api_base_url: str,
+    username: str,
+    password: str,
+    project_id: str,
+) -> dict[str, Any]:
+    client = LiveApiClient(
+        base_url=api_base_url,
+        username=username,
+        password=password,
+    )
+    client.login()
+    return expect_success(
+        request_json_with_retry(
+            client,
+            "POST",
+            f"/api/projects/{project_id}/runtime/release-active-agents",
+            context="release project runtime agents",
+        ),
+        context="release project runtime agents",
+    )
 
 
 def _reset_keeper_benchmark_skill_state(
@@ -508,6 +545,13 @@ def _active_agent_count(health: dict[str, Any]) -> int:
     return active
 
 
+def _remaining_project_active_count(release_result: dict[str, Any]) -> int:
+    remaining = release_result.get("remaining_active_count")
+    if not isinstance(remaining, int):
+        raise RuntimeError(f"Project runtime release response is missing remaining_active_count: {release_result!r}")
+    return remaining
+
+
 def _await_platform_idle_state(
     *,
     api_base_url: str,
@@ -516,6 +560,7 @@ def _await_platform_idle_state(
     baseline_active_agents: int,
     timeout_sec: float,
     poll_interval_sec: float,
+    project_id: str | None = None,
 ) -> dict[str, Any]:
     started = time.monotonic()
     deadline = started + max(timeout_sec, 0.0)
@@ -528,19 +573,44 @@ def _await_platform_idle_state(
             password=password,
         )
         active_agents = _active_agent_count(health)
+        project_release_result = None
+        remaining_project_active_agents = None
+        if project_id:
+            project_release_result = _release_project_active_agents(
+                api_base_url=api_base_url,
+                username=username,
+                password=password,
+                project_id=project_id,
+            )
+            remaining_project_active_agents = _remaining_project_active_count(project_release_result)
         elapsed_sec = max(time.monotonic() - started, 0.0)
-        observations.append(
-            {
-                "elapsed_sec": round(elapsed_sec, 3),
-                "active_agents": active_agents,
-                "status": health.get("status"),
-                "db": health.get("db"),
-            }
-        )
+        observation: dict[str, Any] = {
+            "elapsed_sec": round(elapsed_sec, 3),
+            "active_agents": active_agents,
+            "status": health.get("status"),
+            "db": health.get("db"),
+        }
+        if project_release_result is not None:
+            observation["released_project_agent_count"] = project_release_result.get("released_count")
+            observation["remaining_project_active_count"] = remaining_project_active_agents
+            observation["remaining_project_active_agent_ids"] = project_release_result.get(
+                "remaining_active_agent_ids",
+                [],
+            )
+        observations.append(observation)
         if active_agents <= baseline_active_agents:
             return {
                 "baseline_active_agents": baseline_active_agents,
                 "idle_recovered": True,
+                "recovery_scope": "platform",
+                "duration_sec": round(elapsed_sec, 3),
+                "observations": observations,
+            }
+        if remaining_project_active_agents == 0:
+            return {
+                "baseline_active_agents": baseline_active_agents,
+                "idle_recovered": True,
+                "recovery_scope": "project",
                 "duration_sec": round(elapsed_sec, 3),
                 "observations": observations,
             }
@@ -548,6 +618,7 @@ def _await_platform_idle_state(
             return {
                 "baseline_active_agents": baseline_active_agents,
                 "idle_recovered": False,
+                "recovery_scope": "platform",
                 "duration_sec": round(elapsed_sec, 3),
                 "observations": observations,
             }

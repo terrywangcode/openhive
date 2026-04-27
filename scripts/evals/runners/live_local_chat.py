@@ -14,6 +14,7 @@ SCRIPT_DIR = Path(__file__).resolve().parents[1]
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
+from common import resolve_live_runtime_projects_root  # noqa: E402
 from live_api import LiveApiClient, expect_success, request_json_with_retry  # noqa: E402
 
 
@@ -216,8 +217,7 @@ def _effective_timeout_sec(*, case: dict[str, Any], default_timeout_sec: float) 
 
 
 def _sync_room_skill_state(*, case: dict[str, Any], project_id: str, room_id: str) -> None:
-    repo_root = Path(__file__).resolve().parents[3]
-    config_path = repo_root / ".runtime" / "projects" / project_id / "groups" / f"webgrp:{room_id}" / "config.yaml"
+    config_path = resolve_live_runtime_projects_root(root=Path(__file__).resolve().parents[3]) / project_id / "groups" / f"webgrp:{room_id}" / "config.yaml"
     if not config_path.exists():
         return
 
@@ -282,8 +282,7 @@ def _case_requires_tool(case: dict[str, Any], tool_name: str) -> bool:
 
 
 def _room_has_enabled_extension(*, project_id: str, room_id: str, extension_id: str) -> bool:
-    repo_root = Path(__file__).resolve().parents[3]
-    config_path = repo_root / ".runtime" / "projects" / project_id / "groups" / f"webgrp:{room_id}" / "config.yaml"
+    config_path = resolve_live_runtime_projects_root(root=Path(__file__).resolve().parents[3]) / project_id / "groups" / f"webgrp:{room_id}" / "config.yaml"
     if not config_path.exists():
         return False
 

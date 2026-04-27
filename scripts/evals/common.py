@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -52,6 +53,44 @@ def resolve_repo_path(raw_path: str | Path, *, root: Path | None = None) -> Path
     if path.is_absolute():
         return path
     return base / path
+
+
+def resolve_repo_env_path(*, root: Path | None = None) -> Path | None:
+    """Return the most relevant repo `.env`, falling back across sibling worktrees."""
+    base = repo_root() if root is None else root
+    candidate = base / ".env"
+    if candidate.exists():
+        return candidate
+
+    for worktree_root in _git_worktree_roots(base):
+        sibling_env = worktree_root / ".env"
+        if sibling_env.exists():
+            return sibling_env
+    return None
+
+
+def resolve_live_runtime_root(*, root: Path | None = None) -> Path:
+    """Resolve the runtime root used by the live backend, even from a fresh worktree."""
+    base = repo_root() if root is None else root
+    raw_workspace = os.environ.get("HIVE_WORKSPACE", "").strip()
+    if raw_workspace:
+        return _workspace_root_from_value(raw_workspace, repo_base=base)
+
+    env_path = resolve_repo_env_path(root=base)
+    if env_path is not None:
+        raw_workspace = _read_env_value(env_path, "HIVE_WORKSPACE")
+        if raw_workspace:
+            return _workspace_root_from_value(raw_workspace, repo_base=env_path.parent)
+
+    return base / ".runtime"
+
+
+def resolve_live_runtime_projects_root(*, root: Path | None = None) -> Path:
+    """Resolve the live backend runtime `projects/` directory."""
+    workspace_root = resolve_live_runtime_root(root=root)
+    if workspace_root.name == "projects":
+        return workspace_root
+    return workspace_root / "projects"
 
 
 def load_pack(pack_path: Path, *, root: Path | None = None) -> EvalPack:
@@ -191,6 +230,54 @@ def _git_command(command: list[str], *, cwd: Path) -> str | None:
     if completed.returncode != 0:
         return None
     return completed.stdout.strip()
+
+
+def _git_worktree_roots(repo_root: Path) -> list[Path]:
+    completed = subprocess.run(
+        ["git", "worktree", "list", "--porcelain"],
+        cwd=repo_root,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if completed.returncode != 0:
+        return []
+
+    roots: list[Path] = []
+    normalized_repo_root = repo_root.resolve()
+    for line in completed.stdout.splitlines():
+        if not line.startswith("worktree "):
+            continue
+        raw_path = line[len("worktree ") :].strip()
+        if not raw_path:
+            continue
+        candidate = Path(raw_path).resolve()
+        if candidate == normalized_repo_root:
+            continue
+        roots.append(candidate)
+    return roots
+
+
+def _read_env_value(env_path: Path, key: str) -> str:
+    prefix = f"{key}="
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#") or not stripped.startswith(prefix):
+            continue
+        value = stripped[len(prefix) :].strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+            return value[1:-1]
+        return value
+    return ""
+
+
+def _workspace_root_from_value(raw_workspace: str, *, repo_base: Path) -> Path:
+    workspace_path = Path(raw_workspace)
+    if workspace_path.is_absolute():
+        return workspace_path
+    if workspace_path == Path("projects"):
+        return repo_base / "projects"
+    return repo_base / workspace_path
 
 
 def _as_non_empty_string(value: Any, field_name: str) -> str:
