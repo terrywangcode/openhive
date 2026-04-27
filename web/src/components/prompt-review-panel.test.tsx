@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PromptReviewPanel } from "./prompt-review-panel";
 import type { PromptTestRecord } from "@/types/api";
@@ -93,6 +93,34 @@ describe("PromptReviewPanel", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "Approve and promote" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("heading", { name: "Approve prompt promotion" })).toBeInTheDocument();
+
+    await user.click(within(dialog).getAllByRole("button", { name: "Approve and promote" })[0]!);
     expect(onApprove).toHaveBeenCalledWith("test-1");
+  });
+
+  it("opens a rejection confirmation before calling onReject", async () => {
+    const user = userEvent.setup();
+    const onReject = vi.fn();
+
+    render(
+      <PromptReviewPanel
+        tests={tests}
+        selectedTestId="test-1"
+        onSelectTest={vi.fn()}
+        onApprove={vi.fn()}
+        onReject={onReject}
+        busy={false}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Reject candidate" }));
+
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("The current production prompt stays in place for this pipeline.")).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(onReject).not.toHaveBeenCalled();
   });
 });

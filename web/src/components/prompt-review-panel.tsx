@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
+import { RiskyActionDialog } from "@/components/ui/risky-action-dialog";
 import { Surface } from "@/components/ui/surface";
 import { cx } from "@/components/ui/cx";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -48,6 +49,7 @@ export function PromptReviewPanel({
   busy,
 }: PromptReviewPanelProps) {
   const [showChangedOnly, setShowChangedOnly] = useState(true);
+  const [decisionDialog, setDecisionDialog] = useState<"approve" | "reject" | null>(null);
   const { language, t } = useDashboardLanguage();
 
   const selectedTest =
@@ -244,14 +246,14 @@ export function PromptReviewPanel({
                 <Button
                   type="button"
                   variant="secondary"
-                  onClick={() => onReject(selectedTest.test_id)}
+                  onClick={() => setDecisionDialog("reject")}
                   disabled={busy}
                 >
                   {t("promptReview.panel.reject")}
                 </Button>
                 <Button
                   type="button"
-                  onClick={() => onApprove(selectedTest.test_id)}
+                  onClick={() => setDecisionDialog("approve")}
                   disabled={busy}
                 >
                   {t("promptReview.panel.approve")}
@@ -263,6 +265,45 @@ export function PromptReviewPanel({
           </div>
         </Surface>
       </section>
+
+      {selectedTest.status === "pending" && decisionDialog ? (
+        <RiskyActionDialog
+          open
+          tone={decisionDialog === "approve" ? "approve" : "danger"}
+          title={decisionDialog === "approve"
+            ? t("promptReview.panel.dialog.approveTitle")
+            : t("promptReview.panel.dialog.rejectTitle")}
+          description={decisionDialog === "approve"
+            ? t("promptReview.panel.dialog.approveDescription")
+            : t("promptReview.panel.dialog.rejectDescription")}
+          targetLabel={t("promptReview.panel.dialog.targetLabel")}
+          targetValue={`${selectedTest.pipeline_id} - ${selectedTest.test_id}`}
+          consequences={decisionDialog === "approve"
+            ? [
+              t("promptReview.panel.dialog.approveImpactPromote"),
+              t("promptReview.panel.dialog.approveImpactAudit"),
+            ]
+            : [
+              t("promptReview.panel.dialog.rejectImpactKeepProduction"),
+              t("promptReview.panel.dialog.rejectImpactAudit"),
+            ]}
+          confirmLabel={decisionDialog === "approve"
+            ? t("promptReview.panel.approve")
+            : t("promptReview.panel.reject")}
+          pendingLabel={decisionDialog === "approve"
+            ? t("promptReview.panel.dialog.approving")
+            : t("promptReview.panel.dialog.rejecting")}
+          cancelLabel={t("promptReview.panel.dialog.cancel")}
+          onClose={() => setDecisionDialog(null)}
+          onConfirm={() => {
+            if (decisionDialog === "approve") {
+              onApprove(selectedTest.test_id);
+            } else {
+              onReject(selectedTest.test_id);
+            }
+          }}
+        />
+      ) : null}
     </div>
   );
 }
