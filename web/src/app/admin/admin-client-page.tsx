@@ -1,7 +1,7 @@
 "use client";
 
-import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { type ReactNode, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ConsoleSectionDirectory } from "@/components/console-section-directory";
 import { RunDetailPanel } from "@/components/run-detail";
@@ -52,34 +52,78 @@ type ActivationMode = NonNullable<AddUserRequest["activation_mode"]>;
 export default function AdminPage() {
   const { t, language } = useDashboardLanguage();
   const { user, isLoading } = useAuth();
-  const router = useRouter();
   const queryClient = useQueryClient();
   const e2eMocks = useE2eMocks();
+  const effectiveUser = e2eMocks ? (e2eMocks.authenticated ? e2eMocks.mockUser : null) : user;
+  const effectiveLoading = e2eMocks ? false : isLoading;
+  const adminAccessEnabled = effectiveUser?.role === "admin";
   const [isRefreshing, setIsRefreshing] = useState(false);
+
   const usersQuery = useQuery({
     queryKey: ["admin", "users"],
     queryFn: () => adminApi.listUsers(),
-    enabled: !e2eMocks,
+    enabled: !e2eMocks && adminAccessEnabled,
   });
   const inviteCodesQuery = useQuery({
     queryKey: ["admin", "invite-codes"],
     queryFn: () => adminApi.listInviteCodes(),
-    enabled: !e2eMocks,
+    enabled: !e2eMocks && adminAccessEnabled,
   });
 
-  const effectiveUser = e2eMocks ? (e2eMocks.authenticated ? e2eMocks.mockUser : null) : user;
-  const effectiveLoading = e2eMocks ? false : isLoading;
-
-  useEffect(() => {
-    if (!effectiveLoading && (!effectiveUser || effectiveUser.role !== "admin")) {
-      router.replace("/projects");
-    }
-  }, [effectiveLoading, effectiveUser, router]);
-
-  if (effectiveLoading || !effectiveUser || effectiveUser.role !== "admin") {
+  if (effectiveLoading || !effectiveUser) {
     return (
       <div className="flex min-h-64 items-center justify-center">
         <div className="text-[var(--text-secondary)]">{t("admin.page.loading")}</div>
+      </div>
+    );
+  }
+
+  if (!adminAccessEnabled) {
+    return (
+      <div data-testid="admin-forbidden-state" className="space-y-6">
+        <PageHeader
+          kicker={t("admin.page.kicker")}
+          title={t("admin.forbidden.pageTitle")}
+          subtitle={t("admin.forbidden.pageSubtitle")}
+          shellContextVisible
+        />
+        <Surface tone="tint" className="space-y-5">
+          <EmptyState
+            tone="info"
+            title={t("admin.forbidden.title")}
+            description={t("admin.forbidden.description")}
+            actions={(
+              <>
+                <ActionLink href="/projects" variant="subtle" className="px-3">
+                  {t("admin.forbidden.backToProjects")}
+                </ActionLink>
+                <ActionLink href="/settings" variant="subtle" className="px-3">
+                  {t("admin.forbidden.openSettings")}
+                </ActionLink>
+              </>
+            )}
+          />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Surface tone="muted" padding="compact" className="space-y-2 shadow-none">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+                {t("admin.forbidden.currentRoleLabel")}
+              </p>
+              <div className="flex items-center gap-2">
+                <RoleBadge role={effectiveUser.role} />
+                <span className="text-sm text-[var(--text-secondary)]">{effectiveUser.username}</span>
+              </div>
+            </Surface>
+            <Surface tone="muted" padding="compact" className="space-y-2 shadow-none">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+                {t("admin.forbidden.requiredRoleLabel")}
+              </p>
+              <div className="flex items-center gap-2">
+                <RoleBadge role="admin" />
+                <span className="text-sm text-[var(--text-secondary)]">{t("admin.forbidden.requiredRoleDescription")}</span>
+              </div>
+            </Surface>
+          </div>
+        </Surface>
       </div>
     );
   }
