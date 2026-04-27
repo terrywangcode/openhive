@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
 import { DevTaskReviewPanel } from "@/components/dev-task-review-panel";
+import { ProjectReadOnlyBanner } from "@/components/project-read-only-banner";
 import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
 import { ActionLink } from "@/components/ui/action-link";
 import { Chip } from "@/components/ui/chip";
@@ -28,6 +29,7 @@ export default function ProjectDevTasksPage() {
   const { data: tasks, isPending: tasksPending, error: tasksError } = useQuery({
     queryKey: ["project-dev-tasks", projectId],
     queryFn: () => projectsApi.listDevTasks(projectId, { limit: 100 }),
+    enabled: !!project && project.status !== "archived",
     refetchInterval: 5_000,
   });
 
@@ -46,7 +48,7 @@ export default function ProjectDevTasksPage() {
   const { data: selectedTask } = useQuery({
     queryKey: ["project-dev-task", projectId, selectedTaskId],
     queryFn: () => projectsApi.getDevTask(projectId, selectedTaskId as string),
-    enabled: !!selectedTaskId,
+    enabled: !!selectedTaskId && project?.status !== "archived",
     refetchInterval: (query) => {
       const taskStatus = query.state.data?.status;
       return taskStatus === "queued" || taskStatus === "running" ? 5_000 : false;
@@ -56,7 +58,7 @@ export default function ProjectDevTasksPage() {
   const { data: artifacts } = useQuery({
     queryKey: ["project-dev-task-artifacts", projectId, selectedTaskId],
     queryFn: () => projectsApi.listDevTaskArtifacts(projectId, selectedTaskId as string),
-    enabled: !!selectedTaskId,
+    enabled: !!selectedTaskId && project?.status !== "archived",
   });
 
   const summaryArtifactId = artifacts?.find((artifact) => artifact.kind === "summary")?.artifact_id ?? null;
@@ -65,19 +67,19 @@ export default function ProjectDevTasksPage() {
   const { data: summaryArtifact } = useQuery({
     queryKey: ["project-dev-task-artifact-content", projectId, selectedTaskId, summaryArtifactId],
     queryFn: () => projectsApi.getDevTaskArtifactContent(projectId, selectedTaskId as string, summaryArtifactId as string),
-    enabled: !!selectedTaskId && !!summaryArtifactId,
+    enabled: !!selectedTaskId && !!summaryArtifactId && project?.status !== "archived",
   });
 
   const { data: patchArtifact } = useQuery({
     queryKey: ["project-dev-task-artifact-content", projectId, selectedTaskId, patchArtifactId],
     queryFn: () => projectsApi.getDevTaskArtifactContent(projectId, selectedTaskId as string, patchArtifactId as string),
-    enabled: !!selectedTaskId && !!patchArtifactId,
+    enabled: !!selectedTaskId && !!patchArtifactId && project?.status !== "archived",
   });
 
   const { data: runtimeEvents } = useQuery({
     queryKey: ["project-dev-task-runtime-events", projectId, selectedTaskId],
     queryFn: () => projectsApi.listDevTaskRuntimeEvents(projectId, selectedTaskId as string),
-    enabled: !!selectedTaskId,
+    enabled: !!selectedTaskId && project?.status !== "archived",
     refetchInterval: selectedTask?.status === "queued" || selectedTask?.status === "running" ? 5_000 : false,
   });
 
@@ -95,7 +97,7 @@ export default function ProjectDevTasksPage() {
     },
   });
 
-  if (projectPending || tasksPending) {
+  if (projectPending || (project?.status !== "archived" && tasksPending)) {
     return (
       <PageLoader
         title={t("devTasks.page.loadingTitle")}
@@ -111,6 +113,47 @@ export default function ProjectDevTasksPage() {
         description={t("devTasks.page.failedDescription")}
         tone="danger"
       />
+    );
+  }
+
+  if (project.status === "archived") {
+    return (
+      <ProjectWorkspaceShell
+        project={project}
+        projectId={projectId}
+        title={project.project_name}
+        subtitle={t("devTasks.page.subtitle")}
+        actions={(
+          <>
+            <ActionLink href={`/projects/${projectId}/runs`} variant="subtle" className="flex-1 justify-center sm:flex-none">
+              {t("devTasks.page.openRuns")}
+            </ActionLink>
+            <ActionLink href={`/projects/${projectId}/settings`} variant="subtle" className="flex-1 justify-center sm:flex-none">
+              {t("workspace.tabs.settings")}
+            </ActionLink>
+          </>
+        )}
+      >
+        <ProjectReadOnlyBanner
+          projectId={projectId}
+          title={t("projectOverview.archivedBanner.title")}
+          description={t("projectOverview.archivedBanner.description")}
+        />
+        <EmptyState
+          title={t("devTasks.page.archivedTitle")}
+          description={t("devTasks.page.archivedDescription")}
+          actions={(
+            <>
+              <ActionLink href={`/projects/${projectId}/runs`} variant="accent">
+                {t("devTasks.page.openRuns")}
+              </ActionLink>
+              <ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="subtle">
+                {t("projectOverview.reviewQueue.detail.openAudit")}
+              </ActionLink>
+            </>
+          )}
+        />
+      </ProjectWorkspaceShell>
     );
   }
 

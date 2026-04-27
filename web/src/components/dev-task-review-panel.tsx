@@ -1,8 +1,10 @@
 "use client";
 
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { EmptyState } from "@/components/ui/empty-state";
+import { RiskyActionDialog } from "@/components/ui/risky-action-dialog";
 import { Surface } from "@/components/ui/surface";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
@@ -41,6 +43,7 @@ export function DevTaskReviewPanel({
   onApprove,
   onReject,
 }: DevTaskReviewPanelProps) {
+  const [decisionDialog, setDecisionDialog] = useState<"approve" | "reject" | null>(null);
   const { language, t } = useDashboardLanguage();
   const selectedTask =
     tasks.find((task) => task.id === selectedTaskId) ??
@@ -304,10 +307,10 @@ export function DevTaskReviewPanel({
 
             {selectedTask.status === "awaiting_approval" ? (
               <div className="flex flex-wrap gap-3">
-                <Button type="button" variant="secondary" disabled={busy} onClick={() => onReject(selectedTask.id)}>
+                <Button type="button" variant="secondary" disabled={busy} onClick={() => setDecisionDialog("reject")}>
                   {t("devTasks.panel.reject")}
                 </Button>
-                <Button type="button" disabled={busy} onClick={() => onApprove(selectedTask.id)}>
+                <Button type="button" disabled={busy} onClick={() => setDecisionDialog("approve")}>
                   {t("devTasks.panel.approve")}
                 </Button>
               </div>
@@ -317,6 +320,45 @@ export function DevTaskReviewPanel({
           </div>
         </Surface>
       </section>
+
+      {selectedTask.status === "awaiting_approval" && decisionDialog ? (
+        <RiskyActionDialog
+          open
+          tone={decisionDialog === "approve" ? "approve" : "danger"}
+          title={decisionDialog === "approve"
+            ? t("devTasks.panel.dialog.approveTitle")
+            : t("devTasks.panel.dialog.rejectTitle")}
+          description={decisionDialog === "approve"
+            ? t("devTasks.panel.dialog.approveDescription")
+            : t("devTasks.panel.dialog.rejectDescription")}
+          targetLabel={t("devTasks.panel.dialog.targetLabel")}
+          targetValue={`${selectedTask.task_type} - ${selectedTask.id}`}
+          consequences={decisionDialog === "approve"
+            ? [
+              t("devTasks.panel.dialog.approveImpactApply"),
+              t("devTasks.panel.dialog.approveImpactAudit"),
+            ]
+            : [
+              t("devTasks.panel.dialog.rejectImpactHold"),
+              t("devTasks.panel.dialog.rejectImpactAudit"),
+            ]}
+          confirmLabel={decisionDialog === "approve"
+            ? t("devTasks.panel.approve")
+            : t("devTasks.panel.reject")}
+          pendingLabel={decisionDialog === "approve"
+            ? t("devTasks.panel.dialog.approving")
+            : t("devTasks.panel.dialog.rejecting")}
+          cancelLabel={t("devTasks.panel.dialog.cancel")}
+          onClose={() => setDecisionDialog(null)}
+          onConfirm={() => {
+            if (decisionDialog === "approve") {
+              onApprove(selectedTask.id);
+            } else {
+              onReject(selectedTask.id);
+            }
+          }}
+        />
+      ) : null}
     </div>
   );
 }

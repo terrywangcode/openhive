@@ -171,6 +171,22 @@ describe("LocalChatClientPage", () => {
     projectsApi.getLocalChatRoom.mockResolvedValue(null);
   });
 
+
+
+  it("shows an archived inspection state without starting chat queries", async () => {
+    projectsApi.get.mockResolvedValue({
+      ...project,
+      status: "archived",
+    });
+
+    renderWithClient(<LocalChatClientPage />);
+
+    expect(await screen.findByRole("heading", { name: "Archived project inspection only" })).toBeInTheDocument();
+    expect(screen.getByText("Local Chat is unavailable for archived projects")).toBeInTheDocument();
+    expect(projectsApi.listSessions).not.toHaveBeenCalled();
+    expect(projectsApi.listLocalChatRooms).not.toHaveBeenCalled();
+  });
+
   it("puts the transcript before the keeper composer so replies stay close to the latest context", async () => {
     renderWithClient(<LocalChatClientPage />);
 

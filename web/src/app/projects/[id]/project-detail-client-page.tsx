@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams, useSearchParams } from "next/navigation";
 import { AgentStatusBadge } from "@/components/agent-status";
 import { ChangeDiff } from "@/components/change-diff";
+import { ProjectReadOnlyBanner } from "@/components/project-read-only-banner";
 import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
 import { ActionLink } from "@/components/ui/action-link";
 import { Button } from "@/components/ui/button";
@@ -162,19 +163,19 @@ export default function ProjectDetailPage() {
   const channelsQuery = useQuery({
     queryKey: ["project-channels", projectId],
     queryFn: () => channelsApi.list(projectId),
-    enabled: !e2eMocks && !sampleWorkspace && !!projectQuery.data,
+    enabled: !e2eMocks && !sampleWorkspace && !!projectQuery.data && projectQuery.data.status !== "archived",
   });
 
   const keeperSessionsQuery = useQuery({
     queryKey: ["project-sessions", projectId, "web_direct"],
     queryFn: () => projectsApi.listSessions(projectId, { source: "web_direct", limit: 20 }),
-    enabled: !e2eMocks && !sampleWorkspace && !!projectQuery.data,
+    enabled: !e2eMocks && !sampleWorkspace && !!projectQuery.data && projectQuery.data.status !== "archived",
   });
 
   const localChatRoomsQuery = useQuery({
     queryKey: ["project-local-chat-rooms", projectId],
     queryFn: () => projectsApi.listLocalChatRooms(projectId),
-    enabled: !e2eMocks && !sampleWorkspace && !!projectQuery.data,
+    enabled: !e2eMocks && !sampleWorkspace && !!projectQuery.data && projectQuery.data.status !== "archived",
   });
 
   const project = sampleWorkspace?.project ?? (e2eMocks ? e2eMocks.mockProjectDetail : projectQuery.data);
@@ -349,8 +350,9 @@ export default function ProjectDetailPage() {
     );
   }
 
+  const archived = project.status === "archived";
   const pairingCommand = pairingCode ? `pair ${pairingCode.code}` : "";
-  const showSetupDetails = setupDetailsExpanded || isNewlyCreated || pairingCode != null || pairingError != null;
+  const showSetupDetails = !archived && (setupDetailsExpanded || isNewlyCreated || pairingCode != null || pairingError != null);
   const keeperSkillAssignments = getKeeperSkillAssignments(project);
 
   async function copyPairingCommand() {
@@ -376,29 +378,51 @@ export default function ProjectDetailPage() {
       title={project.project_name}
       subtitle={t("projectOverview.page.subtitle")}
       actions={(
-        <>
-          <ActionLink href={`/projects/${projectId}/local-chat`} variant="accent" className="flex-1 justify-center sm:flex-none">{t("projectOverview.setupChecklist.openLocalChat")}</ActionLink>
-          <ActionLink href={`/projects/${projectId}/usage`} variant="subtle" className="flex-1 justify-center sm:flex-none">{t("workspace.tabs.monitoring")}</ActionLink>
-          <ActionLink href={`/projects/${projectId}/settings`} variant="subtle" className="flex-1 justify-center sm:flex-none">{t("projectOverview.setupChecklist.openSettings")}</ActionLink>
-        </>
+        archived
+          ? (
+            <>
+              <ActionLink href={`/projects/${projectId}/runs`} variant="subtle" className="flex-1 justify-center sm:flex-none">{t("workspace.tabs.runs")}</ActionLink>
+              <ActionLink href={`/projects/${projectId}/sessions`} variant="subtle" className="flex-1 justify-center sm:flex-none">{t("workspace.tabs.sessions")}</ActionLink>
+              <ActionLink href={`/projects/${projectId}/settings`} variant="subtle" className="flex-1 justify-center sm:flex-none">{t("workspace.tabs.settings")}</ActionLink>
+            </>
+          )
+          : (
+            <>
+              <ActionLink href={`/projects/${projectId}/local-chat`} variant="accent" className="flex-1 justify-center sm:flex-none">{t("projectOverview.setupChecklist.openLocalChat")}</ActionLink>
+              <ActionLink href={`/projects/${projectId}/usage`} variant="subtle" className="flex-1 justify-center sm:flex-none">{t("workspace.tabs.monitoring")}</ActionLink>
+              <ActionLink href={`/projects/${projectId}/settings`} variant="subtle" className="flex-1 justify-center sm:flex-none">{t("projectOverview.setupChecklist.openSettings")}</ActionLink>
+            </>
+          )
       )}
     >
-      {isNewlyCreated ? <ProjectCreatedNotice projectId={projectId} createdFromSample={createdFromSample} /> : null}
+      {archived ? (
+        <ProjectReadOnlyBanner
+          projectId={projectId}
+          title={t("projectOverview.archivedBanner.title")}
+          description={t("projectOverview.archivedBanner.description")}
+        />
+      ) : null}
 
-      <ProjectSetupPanel
-        projectId={projectId}
-        setupProgress={setupProgress}
-        setupSteps={setupSteps}
-        showDetails={showSetupDetails}
-        onToggleDetails={() => setSetupDetailsExpanded((current) => !current)}
-        pairingCode={pairingCode}
-        pairingCommand={pairingCommand}
-        pairingError={pairingError}
-        pairingCopyState={pairingCopyState}
-        onGeneratePairing={() => createPairingCode.mutate()}
-        generatingPairing={createPairingCode.isPending}
-        onCopyPairing={() => void copyPairingCommand()}
-      />
+      {isNewlyCreated && !archived ? <ProjectCreatedNotice projectId={projectId} createdFromSample={createdFromSample} /> : null}
+
+      {archived ? (
+        <ArchivedProjectInspectionPanel projectId={projectId} />
+      ) : (
+        <ProjectSetupPanel
+          projectId={projectId}
+          setupProgress={setupProgress}
+          setupSteps={setupSteps}
+          showDetails={showSetupDetails}
+          onToggleDetails={() => setSetupDetailsExpanded((current) => !current)}
+          pairingCode={pairingCode}
+          pairingCommand={pairingCommand}
+          pairingError={pairingError}
+          pairingCopyState={pairingCopyState}
+          onGeneratePairing={() => createPairingCode.mutate()}
+          generatingPairing={createPairingCode.isPending}
+          onCopyPairing={() => void copyPairingCommand()}
+        />
+      )}
 
       <section className="grid gap-6 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
         <Surface className="min-w-0 space-y-4">
@@ -436,10 +460,10 @@ export default function ProjectDetailPage() {
                     reviewActing={reviewChange.isPending && changeActionTargetId === change.change_id}
                     reviewActionResult={changeActionTargetId === change.change_id ? changeActionResult : null}
                     reviewActionError={changeActionTargetId === change.change_id ? changeActionError : null}
-                    onApproveChange={(displayedChange.status === "pending" || displayedChange.status === "failed")
+                    onApproveChange={!archived && (displayedChange.status === "pending" || displayedChange.status === "failed")
                       ? () => reviewChange.mutate({ changeId: displayedChange.change_id, approved: true })
                       : undefined}
-                    onRejectChange={(displayedChange.status === "pending" || displayedChange.status === "failed")
+                    onRejectChange={!archived && (displayedChange.status === "pending" || displayedChange.status === "failed")
                       ? () => reviewChange.mutate({ changeId: displayedChange.change_id, approved: false })
                       : undefined}
                   />
@@ -468,12 +492,14 @@ export default function ProjectDetailPage() {
             <EmptyState
               title={t("projectOverview.reviewQueue.emptyTitle")}
               description={t("projectOverview.reviewQueue.emptyDescription")}
-              actions={(
-                <>
-                  <ActionLink href={`/projects/${projectId}/local-chat`} variant="accent">{t("projectOverview.setupChecklist.openLocalChat")}</ActionLink>
-                  <ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="subtle">{t("projectOverview.reviewQueue.detail.openAudit")}</ActionLink>
-                </>
-              )}
+              actions={archived
+                ? <ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="accent">{t("projectOverview.reviewQueue.detail.openAudit")}</ActionLink>
+                : (
+                  <>
+                    <ActionLink href={`/projects/${projectId}/local-chat`} variant="accent">{t("projectOverview.setupChecklist.openLocalChat")}</ActionLink>
+                    <ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="subtle">{t("projectOverview.reviewQueue.detail.openAudit")}</ActionLink>
+                  </>
+                )}
             />
           ) : (
             <div className="space-y-4">
@@ -508,6 +534,7 @@ export default function ProjectDetailPage() {
                   actionResult={activeReviewCandidate.candidate_id === reviewActionResult?.reviewed_candidate.candidate_id ? reviewActionResult : null}
                   actionError={activeReviewCandidate.candidate_id === selectedReviewCandidateId ? reviewActionError : null}
                   acting={reviewCandidate.isPending}
+                  readOnly={archived}
                   onApprove={() => reviewCandidate.mutate({ candidateId: activeReviewCandidate.candidate_id, approved: true })}
                   onReject={() => reviewCandidate.mutate({ candidateId: activeReviewCandidate.candidate_id, approved: false })}
                 />
@@ -551,6 +578,7 @@ export default function ProjectDetailPage() {
                 actionResult={activeContinuityCandidate.candidate_id === reviewActionResult?.reviewed_candidate.candidate_id ? reviewActionResult : null}
                 actionError={activeContinuityCandidate.candidate_id === selectedContinuityCandidateId ? reviewActionError : null}
                 acting={reviewCandidate.isPending}
+                readOnly={archived}
                 onApprove={() => reviewCandidate.mutate({ candidateId: activeContinuityCandidate.candidate_id, approved: true })}
                 onReject={() => reviewCandidate.mutate({ candidateId: activeContinuityCandidate.candidate_id, approved: false })}
               />
@@ -575,8 +603,10 @@ export default function ProjectDetailPage() {
         {project.agents.length === 0 ? (
           <EmptyState
             title={t("projectOverview.agents.emptyTitle")}
-            description={t("projectOverview.agents.emptyDescription")}
-            actions={<ActionLink href={`/projects/${projectId}/local-chat`} variant="subtle">{t("projectOverview.setupChecklist.openLocalChat")}</ActionLink>}
+            description={archived ? t("projectOverview.agents.archivedEmptyDescription") : t("projectOverview.agents.emptyDescription")}
+            actions={archived
+              ? <ActionLink href={`/projects/${projectId}/sessions`} variant="subtle">{t("projectOverview.reviewQueue.detail.openSessions")}</ActionLink>
+              : <ActionLink href={`/projects/${projectId}/local-chat`} variant="subtle">{t("projectOverview.setupChecklist.openLocalChat")}</ActionLink>}
           />
         ) : (
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -602,8 +632,10 @@ export default function ProjectDetailPage() {
         {project.scouts.length === 0 ? (
           <EmptyState
             title={t("projectOverview.scouts.emptyTitle")}
-            description={t("projectOverview.scouts.emptyDescription")}
-            actions={<ActionLink href={`/projects/${projectId}/settings`} variant="subtle">{t("projectOverview.setupChecklist.openSettings")}</ActionLink>}
+            description={archived ? t("projectOverview.scouts.archivedEmptyDescription") : t("projectOverview.scouts.emptyDescription")}
+            actions={archived
+              ? <ActionLink href={`/projects/${projectId}/runs`} variant="subtle">{t("workspace.tabs.runs")}</ActionLink>
+              : <ActionLink href={`/projects/${projectId}/settings`} variant="subtle">{t("projectOverview.setupChecklist.openSettings")}</ActionLink>}
           />
         ) : (
           <>
@@ -663,6 +695,47 @@ function ProjectCreatedNotice({
           <ActionLink href={`/projects/${projectId}/local-chat`} variant="accent">{t("projects.createdLocalChat")}</ActionLink>
           <ActionLink href={`/projects/${projectId}/settings`} variant="subtle">{t("projects.createdSettings")}</ActionLink>
         </div>
+      </div>
+    </Surface>
+  );
+}
+
+function ArchivedProjectInspectionPanel({
+  projectId,
+}: {
+  projectId: string;
+}) {
+  const { t } = useDashboardLanguage();
+
+  return (
+    <Surface tone="tint" className="space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="max-w-3xl">
+          <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("projectOverview.archivedInspection.title")}</h2>
+          <p className="mt-1 text-sm leading-6 text-[var(--text-secondary)]">
+            {t("projectOverview.archivedInspection.description")}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <ActionLink href={`/projects/${projectId}/sessions`} variant="subtle">{t("projectOverview.reviewQueue.detail.openSessions")}</ActionLink>
+          <ActionLink href={`/projects/${projectId}/runs`} variant="subtle">{t("workspace.tabs.runs")}</ActionLink>
+          <ActionLink href={`/projects/${projectId}/settings`} variant="subtle">{t("workspace.tabs.settings")}</ActionLink>
+        </div>
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <Surface tone="muted" padding="compact" className="space-y-2 shadow-none">
+          <h3 className="text-sm font-semibold text-[var(--text-primary)]">{t("projectOverview.archivedInspection.workflowsTitle")}</h3>
+          <p className="text-sm leading-6 text-[var(--text-secondary)]">
+            {t("projectOverview.archivedInspection.workflowsDescription")}
+          </p>
+        </Surface>
+        <Surface tone="muted" padding="compact" className="space-y-2 shadow-none">
+          <h3 className="text-sm font-semibold text-[var(--text-primary)]">{t("projectOverview.archivedInspection.configTitle")}</h3>
+          <p className="text-sm leading-6 text-[var(--text-secondary)]">
+            {t("projectOverview.archivedInspection.configDescription")}
+          </p>
+        </Surface>
       </div>
     </Surface>
   );
@@ -1276,6 +1349,7 @@ export function ReviewQueueDetailPanel({
   acting,
   onApprove,
   onReject,
+  readOnly = false,
 }: {
   item: PostRunReviewCandidate;
   projectId: string;
@@ -1284,6 +1358,7 @@ export function ReviewQueueDetailPanel({
   acting: boolean;
   onApprove: () => void;
   onReject: () => void;
+  readOnly?: boolean;
 }) {
   const { language, t } = useDashboardLanguage();
   const actionAvailability = getReviewActionAvailability(item, t);
@@ -1455,30 +1530,32 @@ export function ReviewQueueDetailPanel({
             {t("projectOverview.reviewQueue.detail.reviewAction")}
           </p>
           <p className="mt-2 text-sm leading-6 text-[var(--text-secondary)]">
-            {getReviewActionHelpText(item, t)}
+            {readOnly ? t("projectOverview.reviewQueue.detail.archivedReadOnly") : getReviewActionHelpText(item, t)}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            disabled={!actionAvailability.canApprove || acting}
-            onClick={onApprove}
-          >
-            {getApproveActionLabel(item, t)}
-          </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            disabled={!actionAvailability.canReject || acting}
-            onClick={onReject}
-          >
-            {getRejectActionLabel(item, t)}
-          </Button>
-        </div>
-        {actionAvailability.unavailableMessage ? (
+        {readOnly ? null : (
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              disabled={!actionAvailability.canApprove || acting}
+              onClick={onApprove}
+            >
+              {getApproveActionLabel(item, t)}
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={!actionAvailability.canReject || acting}
+              onClick={onReject}
+            >
+              {getRejectActionLabel(item, t)}
+            </Button>
+          </div>
+        )}
+        {!readOnly && actionAvailability.unavailableMessage ? (
           <p className="text-sm text-[var(--text-secondary)]">{actionAvailability.unavailableMessage}</p>
         ) : null}
       </div>

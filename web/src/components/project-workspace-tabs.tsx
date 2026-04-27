@@ -4,18 +4,29 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cx } from "@/components/ui/cx";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
+import type { ProjectDetail } from "@/types/api";
 
-export function ProjectWorkspaceTabs({ projectId }: { projectId: string }) {
+export function ProjectWorkspaceTabs({
+  projectId,
+  projectStatus = "active",
+}: {
+  projectId: string;
+  projectStatus?: ProjectDetail["status"];
+}) {
   const pathname = usePathname();
   const { t } = useDashboardLanguage();
   const basePath = `/projects/${projectId}`;
+
+  const archived = projectStatus === "archived";
 
   const sections = [
     {
       label: t("workspace.group.workflows"),
       items: [
         { label: t("workspace.tabs.overview"), href: basePath, active: pathname === basePath },
-        { label: t("workspace.tabs.localChat"), href: `${basePath}/local-chat`, active: pathname.startsWith(`${basePath}/local-chat`) },
+        ...(!archived
+          ? [{ label: t("workspace.tabs.localChat"), href: `${basePath}/local-chat`, active: pathname.startsWith(`${basePath}/local-chat`) }]
+          : []),
       ],
     },
     {
@@ -26,13 +37,15 @@ export function ProjectWorkspaceTabs({ projectId }: { projectId: string }) {
         { label: t("workspace.tabs.monitoring"), href: `${basePath}/usage`, active: pathname.startsWith(`${basePath}/usage`) },
       ],
     },
-    {
-      label: t("workspace.group.govern"),
-      items: [
-        { label: t("workspace.tabs.prompts"), href: `${basePath}/prompts`, active: pathname.startsWith(`${basePath}/prompts`) },
-        { label: t("workspace.tabs.devTasks"), href: `${basePath}/dev-tasks`, active: pathname.startsWith(`${basePath}/dev-tasks`) },
-      ],
-    },
+    ...(!archived
+      ? [{
+        label: t("workspace.group.govern"),
+        items: [
+          { label: t("workspace.tabs.prompts"), href: `${basePath}/prompts`, active: pathname.startsWith(`${basePath}/prompts`) },
+          { label: t("workspace.tabs.devTasks"), href: `${basePath}/dev-tasks`, active: pathname.startsWith(`${basePath}/dev-tasks`) },
+        ],
+      }]
+      : []),
     {
       label: t("workspace.group.configure"),
       items: [

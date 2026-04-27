@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
 import { PromptReviewPanel } from "@/components/prompt-review-panel";
+import { ProjectReadOnlyBanner } from "@/components/project-read-only-banner";
 import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
 import { ActionLink } from "@/components/ui/action-link";
 import { Chip } from "@/components/ui/chip";
@@ -27,6 +28,7 @@ export default function PromptTestsPage() {
   const { data: tests, isPending: testsPending, error: testsError } = useQuery({
     queryKey: ["prompt-tests", projectId],
     queryFn: () => projectsApi.listPromptTests(projectId),
+    enabled: !!project && project.status !== "archived",
   });
 
   const approveMutation = useMutation({
@@ -47,7 +49,7 @@ export default function PromptTestsPage() {
     ? manualSelectedTestId
     : preferredSelection;
 
-  if (projectPending || testsPending) {
+  if (projectPending || (project?.status !== "archived" && testsPending)) {
     return (
       <div className="flex min-h-64 items-center justify-center">
         <div className="text-[var(--text-secondary)]">{t("promptReview.page.loading")}</div>
@@ -60,6 +62,47 @@ export default function PromptTestsPage() {
       <div className="flex min-h-64 items-center justify-center">
         <div className="text-[var(--danger-primary)]">{t("promptReview.page.failed")}</div>
       </div>
+    );
+  }
+
+  if (project.status === "archived") {
+    return (
+      <ProjectWorkspaceShell
+        project={project}
+        projectId={projectId}
+        title={project.project_name}
+        subtitle={t("promptReview.page.subtitle")}
+        actions={(
+          <>
+            <ActionLink href={`/projects/${projectId}/runs`} variant="subtle" className="flex-1 justify-center sm:flex-none">
+              {t("promptReview.page.openRuns")}
+            </ActionLink>
+            <ActionLink href={`/projects/${projectId}/settings`} variant="subtle" className="flex-1 justify-center sm:flex-none">
+              {t("promptReview.page.openConfiguration")}
+            </ActionLink>
+          </>
+        )}
+      >
+        <ProjectReadOnlyBanner
+          projectId={projectId}
+          title={t("projectOverview.archivedBanner.title")}
+          description={t("projectOverview.archivedBanner.description")}
+        />
+        <EmptyState
+          title={t("promptReview.page.archivedTitle")}
+          description={t("promptReview.page.archivedDescription")}
+          actions={(
+            <>
+              <ActionLink href={`/projects/${projectId}/runs`} variant="accent">
+                {t("promptReview.page.openRuns")}
+              </ActionLink>
+              <ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="subtle">
+                {t("projectOverview.reviewQueue.detail.openAudit")}
+              </ActionLink>
+            </>
+          )}
+        />
+      </ProjectWorkspaceShell>
     );
   }
 
