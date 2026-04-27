@@ -3,7 +3,6 @@
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ConsoleSectionDirectory } from "@/components/console-section-directory";
 import { RunDetailPanel } from "@/components/run-detail";
 import { ActionLink } from "@/components/ui/action-link";
 import { Button } from "@/components/ui/button";
@@ -49,23 +48,17 @@ import type {
 const EMPTY_RUNS: AgentRunListItem[] = [];
 type ActivationMode = NonNullable<AddUserRequest["activation_mode"]>;
 
-export default function AdminPage() {
-  const { t, language } = useDashboardLanguage();
+type AdminModuleCard = {
+  href: string;
+  title: string;
+  description: string;
+};
+
+function AdminRouteGuard({ children }: { children: ReactNode }) {
+  const { t } = useDashboardLanguage();
   const { user, isLoading } = useAuth();
   const router = useRouter();
-  const queryClient = useQueryClient();
   const e2eMocks = useE2eMocks();
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const usersQuery = useQuery({
-    queryKey: ["admin", "users"],
-    queryFn: () => adminApi.listUsers(),
-    enabled: !e2eMocks,
-  });
-  const inviteCodesQuery = useQuery({
-    queryKey: ["admin", "invite-codes"],
-    queryFn: () => adminApi.listInviteCodes(),
-    enabled: !e2eMocks,
-  });
 
   const effectiveUser = e2eMocks ? (e2eMocks.authenticated ? e2eMocks.mockUser : null) : user;
   const effectiveLoading = e2eMocks ? false : isLoading;
@@ -84,6 +77,154 @@ export default function AdminPage() {
     );
   }
 
+  return <>{children}</>;
+}
+
+function AdminModulePageShell({
+  testId,
+  title,
+  subtitle,
+  actions,
+  children,
+}: {
+  testId: string;
+  title: string;
+  subtitle: string;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
+  const { t } = useDashboardLanguage();
+
+  return (
+    <div data-testid={testId} className="space-y-6">
+      <PageHeader
+        kicker={t("app.admin")}
+        title={title}
+        subtitle={subtitle}
+        shellContextVisible
+        actionsClassName="w-full justify-between sm:w-auto sm:justify-end"
+        actions={actions}
+      />
+      {children}
+    </div>
+  );
+}
+
+function AdminOverviewCard({ href, title, description }: AdminModuleCard) {
+  const { t } = useDashboardLanguage();
+
+  return (
+    <Surface className="flex h-full flex-col gap-4" padding="compact">
+      <div className="space-y-2">
+        <h2 className="text-base font-semibold text-[var(--text-primary)]">{title}</h2>
+        <p className="text-sm text-[var(--text-secondary)]">{description}</p>
+      </div>
+      <div className="mt-auto">
+        <ActionLink href={href} variant="subtle" className="px-3" aria-label={`${t("admin.page.openModule")}: ${title}`}>
+          {t("admin.page.openModule")}
+        </ActionLink>
+      </div>
+    </Surface>
+  );
+}
+
+function AdminOverviewContent() {
+  const { t } = useDashboardLanguage();
+  const cards: AdminModuleCard[] = [
+    {
+      href: "/admin/access",
+      title: t("route.adminAccess"),
+      description: t("route.adminAccessSubtitle"),
+    },
+    {
+      href: "/admin/platform",
+      title: t("route.adminPlatform"),
+      description: t("route.adminPlatformSubtitle"),
+    },
+    {
+      href: "/admin/ai",
+      title: t("route.adminAi"),
+      description: t("route.adminAiSubtitle"),
+    },
+  ];
+
+  return (
+    <AdminModulePageShell
+      testId="admin-overview-page"
+      title={t("admin.page.title")}
+      subtitle={t("admin.page.subtitle")}
+      actions={(
+        <ActionLink href="/audit?scope=platform" variant="subtle" className="px-3">
+          {t("admin.page.platformAudit")}
+        </ActionLink>
+      )}
+    >
+      <Surface tone="tint" className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="space-y-1">
+          <h2 className="text-base font-semibold text-[var(--text-primary)]">{t("settings.account")}</h2>
+          <p className="text-sm text-[var(--text-secondary)]">{t("admin.page.accountBoundary")}</p>
+        </div>
+        <ActionLink href="/settings" variant="subtle" className="px-3">
+          {t("admin.page.openAccount")}
+        </ActionLink>
+      </Surface>
+
+      <div className="grid gap-4 xl:grid-cols-3">
+        {cards.map((card) => (
+          <AdminOverviewCard
+            key={card.href}
+            href={card.href}
+            title={card.title}
+            description={card.description}
+          />
+        ))}
+      </div>
+    </AdminModulePageShell>
+  );
+}
+
+export default function AdminPage() {
+  const searchParams = useSearchParams();
+  const queenRunParam = searchParams.get("queenRun");
+
+  if (queenRunParam) {
+    return <AdminPlatformPage />;
+  }
+
+  return (
+    <AdminRouteGuard>
+      <AdminOverviewContent />
+    </AdminRouteGuard>
+  );
+}
+
+export function AdminAccessPage() {
+  const { t } = useDashboardLanguage();
+
+  return (
+    <AdminRouteGuard>
+      <AdminModulePageShell
+        testId="admin-access-page"
+        title={t("route.adminAccess")}
+        subtitle={t("route.adminAccessSubtitle")}
+        actions={(
+          <ActionLink href="/settings" variant="subtle" className="px-3">
+            {t("admin.page.openAccount")}
+          </ActionLink>
+        )}
+      >
+        <UsersSection />
+        <InviteCodesSection />
+      </AdminModulePageShell>
+    </AdminRouteGuard>
+  );
+}
+
+export function AdminPlatformPage() {
+  const { t } = useDashboardLanguage();
+  const queryClient = useQueryClient();
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
   const handleRefresh = async () => {
     setIsRefreshing(true);
     try {
@@ -93,27 +234,12 @@ export default function AdminPage() {
     }
   };
 
-  const overviewUsers = e2eMocks ? e2eMocks.mockAdminUsers : (usersQuery.data ?? []);
-  const overviewInviteCodes = e2eMocks ? e2eMocks.mockInviteCodes : (inviteCodesQuery.data ?? []);
-  const pendingActivationCount = overviewUsers.filter((account) => account.status === "pending_activation").length;
-  const activeInviteCodeCount = overviewInviteCodes.filter((code) => code.status === "active").length;
-  const directoryItems = [
-    { id: "queen-monitor", title: t("admin.queen.title"), description: t("admin.queen.description") },
-    { id: "runtime-maintenance", title: t("admin.maintenance.title"), description: t("admin.maintenance.description") },
-    { id: "invite-codes", title: t("admin.invites.title"), description: t("admin.invites.description") },
-    { id: "authorized-users", title: t("admin.users.title"), description: t("admin.users.description") },
-    { id: "platform-ai-settings", title: t("admin.ai.title"), description: t("admin.ai.description") },
-    { id: "provider-management", title: t("admin.providers.title"), description: t("admin.providers.description") },
-  ];
-
   return (
-    <div data-testid="admin-page-container" className="space-y-6">
-      <PageHeader
-        kicker={t("admin.page.kicker")}
-        title={t("admin.page.title")}
-        subtitle={t("admin.page.subtitle")}
-        shellContextVisible
-        actionsClassName="w-full justify-between sm:w-auto sm:justify-end"
+    <AdminRouteGuard>
+      <AdminModulePageShell
+        testId="admin-platform-page"
+        title={t("route.adminPlatform")}
+        subtitle={t("route.adminPlatformSubtitle")}
         actions={(
           <>
             <ActionLink href="/audit?scope=platform" variant="subtle" className="px-3">
@@ -124,56 +250,28 @@ export default function AdminPage() {
             </Button>
           </>
         )}
-      />
+      >
+        <QueenMonitorSection />
+        <OrphanedProjectsSection />
+      </AdminModulePageShell>
+    </AdminRouteGuard>
+  );
+}
 
-      <Surface tone="tint" className="space-y-5">
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-            {t("admin.overview.kicker")}
-          </p>
-          <h2 className="mt-1 text-base font-semibold text-[var(--text-primary)]">{t("admin.overview.title")}</h2>
-          <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            {t("admin.overview.description")}
-          </p>
-        </div>
-        <div className="grid gap-3 md:grid-cols-3">
-          <AdminStatCard
-            label={t("admin.overview.authorizedUsers")}
-            value={t("admin.overview.authorizedUsersValue", {
-              count: formatDashboardNumber(language, overviewUsers.length),
-            })}
-            tone="neutral"
-          />
-          <AdminStatCard
-            label={t("admin.overview.pendingActivation")}
-            value={t("admin.overview.pendingActivationValue", {
-              count: formatDashboardNumber(language, pendingActivationCount),
-            })}
-            tone={pendingActivationCount > 0 ? "warning" : "success"}
-          />
-          <AdminStatCard
-            label={t("admin.overview.activeInviteCodes")}
-            value={t("admin.overview.activeInviteCodesValue", {
-              count: formatDashboardNumber(language, activeInviteCodeCount),
-            })}
-            tone={activeInviteCodeCount > 0 ? "info" : "neutral"}
-          />
-        </div>
-      </Surface>
+export function AdminAiPage() {
+  const { t } = useDashboardLanguage();
 
-      <ConsoleSectionDirectory
-        title={t("admin.directory.title")}
-        description={t("admin.directory.description")}
-        items={directoryItems}
-      />
-
-      <QueenMonitorSection />
-      <OrphanedProjectsSection />
-      <InviteCodesSection />
-      <UsersSection />
-      <PlatformAiSettingsSection />
-      <ProviderCatalogSection />
-    </div>
+  return (
+    <AdminRouteGuard>
+      <AdminModulePageShell
+        testId="admin-ai-page"
+        title={t("route.adminAi")}
+        subtitle={t("route.adminAiSubtitle")}
+      >
+        <PlatformAiSettingsSection />
+        <ProviderCatalogSection />
+      </AdminModulePageShell>
+    </AdminRouteGuard>
   );
 }
 

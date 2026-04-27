@@ -98,6 +98,37 @@ function ShieldIcon(props: SVGProps<SVGSVGElement>) {
   );
 }
 
+function UsersIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true" {...props}>
+      <circle cx="7" cy="7" r="2.25" />
+      <path d="M3.75 14.5c.7-2 2.2-3 4.25-3s3.55 1 4.25 3" />
+      <circle cx="14.25" cy="7.25" r="1.75" />
+      <path d="M12.75 14.5c.45-1.25 1.45-2.05 2.9-2.35" />
+    </svg>
+  );
+}
+
+function TerminalIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true" {...props}>
+      <rect x="3" y="4" width="14" height="12" rx="2" />
+      <path d="m6.25 8.25 2 1.75-2 1.75" />
+      <path d="M10.25 12.25h3.5" />
+    </svg>
+  );
+}
+
+function SparkIcon(props: SVGProps<SVGSVGElement>) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true" {...props}>
+      <path d="m10 2.75 1.1 3.35 3.4 1.15-3.4 1.1L10 11.75l-1.1-3.4-3.4-1.1 3.4-1.15z" />
+      <path d="m14.25 11.5.65 1.95 1.85.65-1.85.6-.65 1.95-.6-1.95-1.9-.6 1.9-.65z" />
+      <path d="m5.5 11.5.55 1.6 1.7.55-1.7.55-.55 1.65-.55-1.65-1.7-.55 1.7-.55z" />
+    </svg>
+  );
+}
+
 function ExtensionIcon(props: SVGProps<SVGSVGElement>) {
   return (
     <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true" {...props}>
@@ -152,13 +183,43 @@ const NAV_SECTIONS: DashboardNavSectionDefinition[] = [
         icon: ExtensionIcon,
         match: (pathname) => pathname === "/extensions" || pathname.startsWith("/extensions/"),
       },
+    ],
+  },
+  {
+    id: "admin",
+    labelKey: "app.admin",
+    items: [
       {
         href: "/admin",
         labelKey: "route.admin",
         descriptionKey: "route.adminSubtitle",
         icon: ShieldIcon,
         adminOnly: true,
-        match: (pathname) => pathname === "/admin" || pathname.startsWith("/admin/"),
+        match: (pathname) => pathname === "/admin",
+      },
+      {
+        href: "/admin/access",
+        labelKey: "route.adminAccess",
+        descriptionKey: "route.adminAccessSubtitle",
+        icon: UsersIcon,
+        adminOnly: true,
+        match: (pathname) => pathname === "/admin/access" || pathname.startsWith("/admin/access/"),
+      },
+      {
+        href: "/admin/platform",
+        labelKey: "route.adminPlatform",
+        descriptionKey: "route.adminPlatformSubtitle",
+        icon: TerminalIcon,
+        adminOnly: true,
+        match: (pathname) => pathname === "/admin/platform" || pathname.startsWith("/admin/platform/"),
+      },
+      {
+        href: "/admin/ai",
+        labelKey: "route.adminAi",
+        descriptionKey: "route.adminAiSubtitle",
+        icon: SparkIcon,
+        adminOnly: true,
+        match: (pathname) => pathname === "/admin/ai" || pathname.startsWith("/admin/ai/"),
       },
     ],
   },
@@ -295,6 +356,30 @@ export function getRouteContext(
     return {
       label: translateDashboardText(language, "route.settings"),
       subtitle: translateDashboardText(language, "route.settingsSubtitle"),
+    };
+  }
+  if (pathname.startsWith("/admin/access")) {
+    return {
+      label: translateDashboardText(language, "route.adminAccess"),
+      subtitle: translateDashboardText(language, "route.adminAccessSubtitle"),
+      parentLabel: translateDashboardText(language, "route.admin"),
+      parentHref: "/admin",
+    };
+  }
+  if (pathname.startsWith("/admin/platform")) {
+    return {
+      label: translateDashboardText(language, "route.adminPlatform"),
+      subtitle: translateDashboardText(language, "route.adminPlatformSubtitle"),
+      parentLabel: translateDashboardText(language, "route.admin"),
+      parentHref: "/admin",
+    };
+  }
+  if (pathname.startsWith("/admin/ai")) {
+    return {
+      label: translateDashboardText(language, "route.adminAi"),
+      subtitle: translateDashboardText(language, "route.adminAiSubtitle"),
+      parentLabel: translateDashboardText(language, "route.admin"),
+      parentHref: "/admin",
     };
   }
   if (pathname.startsWith("/admin")) {

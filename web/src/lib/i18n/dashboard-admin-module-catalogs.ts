@@ -37,9 +37,12 @@ export const aiSettingsModuleMessages = defineDashboardModuleMessages({
 
 export const adminModuleMessages = defineDashboardModuleMessages({
   en: {
-    "admin.page.kicker": "Admin",
-    "admin.page.title": "Admin",
-    "admin.page.subtitle": "Queen monitoring, platform AI governance, user activation, and GatewayBot admission stay together in one admin surface.",
+    "admin.page.kicker": "Admin overview",
+    "admin.page.title": "Platform administration",
+    "admin.page.subtitle": "Choose a focused admin module instead of scanning one long control plane.",
+    "admin.page.accountBoundary": "Account at /settings stays self-service for the signed-in user.",
+    "admin.page.openAccount": "Open Account",
+    "admin.page.openModule": "Open module",
     "admin.page.platformAudit": "Platform audit",
     "admin.page.refresh": "Refresh",
     "admin.page.refreshing": "Refreshing...",
@@ -378,9 +381,12 @@ export const adminModuleMessages = defineDashboardModuleMessages({
     "admin.shared.secretBindingStatus.pending": "pending",
   },
   "zh-CN": {
-    "admin.page.kicker": "管理",
-    "admin.page.title": "管理",
-    "admin.page.subtitle": "Queen 监控、平台级 AI 治理、用户激活与 GatewayBot 准入集中在同一个管理界面中。",
+    "admin.page.kicker": "管理总览",
+    "admin.page.title": "平台管理",
+    "admin.page.subtitle": "先选择聚焦的管理模块，而不是在一个很长的控制面板中查找。",
+    "admin.page.accountBoundary": "“账户”页 `/settings` 仍然只服务于当前登录用户的自助设置。",
+    "admin.page.openAccount": "打开账户",
+    "admin.page.openModule": "打开模块",
     "admin.page.platformAudit": "平台审计",
     "admin.page.refresh": "刷新",
     "admin.page.refreshing": "刷新中...",

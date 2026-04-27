@@ -25,15 +25,46 @@ describe("dashboard navigation helpers", () => {
     const labels = sections.flatMap((section) => section.items.map((item) => item.label));
 
     expect(sectionLabels).toEqual(["Operate", "Manage"]);
-    expect(labels).not.toContain("Admin");
+    expect(labels).not.toContain("Users & Access");
     expect(labels).toContain("Extensions");
   });
 
-  it("shows the admin navigation item for admins", () => {
+  it("shows the focused admin navigation module entries for admins", () => {
     const sections = getDashboardNavSections(adminUser);
+    const sectionLabels = sections.map((section) => section.label);
     const labels = sections.flatMap((section) => section.items.map((item) => item.label));
 
+    expect(sectionLabels).toEqual(["Operate", "Manage", "Admin"]);
     expect(labels).toContain("Admin");
+    expect(labels).toContain("Users & Access");
+    expect(labels).toContain("Platform Ops");
+    expect(labels).toContain("AI Governance");
+  });
+
+  it("matches the correct admin route item for each focused admin module", () => {
+    const sections = getDashboardNavSections(adminUser);
+    const adminItems = sections.find((section) => section.label === "Admin")?.items ?? [];
+
+    expect(adminItems.find((item) => item.href === "/admin/access")?.match("/admin/access")).toBe(true);
+    expect(adminItems.find((item) => item.href === "/admin/platform")?.match("/admin/platform")).toBe(true);
+    expect(adminItems.find((item) => item.href === "/admin/ai")?.match("/admin/ai")).toBe(true);
+    expect(adminItems.find((item) => item.href === "/admin")?.match("/admin/platform")).toBe(false);
+  });
+
+  it("returns focused route context for admin child routes", () => {
+    expect(getRouteContext("/admin/access")).toEqual({
+      label: "Users & Access",
+      subtitle: "Manage platform access, activation, onboarding, and account lifecycle. Personal preferences stay in Account.",
+      parentLabel: "Admin",
+      parentHref: "/admin",
+    });
+
+    expect(getRouteContext("/admin/platform")).toEqual({
+      label: "Platform Ops",
+      subtitle: "Monitor Queen, clean up runtime state, and move into platform audit from one operational surface.",
+      parentLabel: "Admin",
+      parentHref: "/admin",
+    });
   });
 
   it("keeps login and activation routes outside the authenticated shell", () => {
@@ -84,6 +115,15 @@ describe("dashboard navigation helpers", () => {
     expect(getRouteContext("/settings", "zh-CN")).toEqual({
       label: "账户",
       subtitle: "管理账户语言、密码和控制台偏好。",
+    });
+  });
+
+  it("translates admin child route context labels when the dashboard language changes", () => {
+    expect(getRouteContext("/admin/ai", "zh-CN")).toEqual({
+      label: "AI 治理",
+      subtitle: "管理平台级 AI 配置档、供应商状态和已批准模型可用性。",
+      parentLabel: "管理",
+      parentHref: "/admin",
     });
   });
 });
