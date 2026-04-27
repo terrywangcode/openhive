@@ -11,6 +11,7 @@ import { Chip } from "@/components/ui/chip";
 import { SelectField } from "@/components/ui/select-field";
 import { Surface } from "@/components/ui/surface";
 import { TextField } from "@/components/ui/text-field";
+import { ProjectExtensionAuthorizationSection } from "@/components/project-extension-authorization-section";
 import { buildOverrideOptionsWithTranslator, buildProfileOptionsWithTranslator } from "@/lib/ai-settings";
 import { ApiError, channelsApi, projectsApi, scoutsApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
@@ -79,10 +80,15 @@ export default function ProjectSettingsPage() {
       description: t("projectSettings.ai.description"),
     },
     {
-      id: isAdmin ? "project-skill-governance" : "project-extension-operations",
-      title: isAdmin ? t("projectSettings.skills.title") : t("projectSettings.extensions.title"),
-      description: isAdmin ? t("projectSettings.skills.description") : t("projectSettings.extensions.description"),
+      id: isAdmin ? "project-extension-grants" : "project-extension-operations",
+      title: isAdmin ? t("projectSettings.extensionGrants.title") : t("projectSettings.extensions.title"),
+      description: isAdmin ? t("projectSettings.extensionGrants.description") : t("projectSettings.extensions.description"),
     },
+    ...(isAdmin ? [{
+      id: "project-skill-governance",
+      title: t("projectSettings.skills.title"),
+      description: t("projectSettings.skills.description"),
+    }] : []),
     {
       id: "project-channels",
       title: t("projectSettings.channels.title"),
@@ -124,7 +130,10 @@ export default function ProjectSettingsPage() {
       <ProjectAiSettingsSection projectId={projectId} scouts={scouts} />
 
       {isAdmin ? (
-        <ProjectSkillGovernanceSection projectId={projectId} project={project} />
+        <>
+          <ProjectExtensionAuthorizationSection projectId={projectId} project={project} />
+          <ProjectSkillGovernanceSection projectId={projectId} project={project} />
+        </>
       ) : (
         <ProjectExtensionOperationsSection projectId={projectId} project={project} />
       )}
