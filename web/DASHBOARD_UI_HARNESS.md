@@ -187,6 +187,14 @@ Target hierarchy:
   a decorative flourish.
 - Modals should use the same surface, spacing, and action-row logic as the rest
   of the dashboard.
+- Risky actions must follow one shared taxonomy:
+  - low-risk: immediate actions with undo-safe or clearly reversible impact do
+    not need a confirmation dialog
+  - destructive: deletes, unassignments, secret clears, and other durable
+    removals must use the shared `RiskyActionDialog`
+  - governed-approval: approvals, rejections, retries, and other review
+    decisions with cross-surface impact should also use `RiskyActionDialog`,
+    with role-aware copy and any required reason or confirmation phrase
 - Primary dark buttons must keep sufficient contrast, including white text when
   using dark fills.
 - Button size, corner radius, icon size, and spacing should come from shared
