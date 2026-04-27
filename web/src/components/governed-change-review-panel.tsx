@@ -1,7 +1,9 @@
 "use client";
 
+import { useState } from "react";
 import { ActionLink } from "@/components/ui/action-link";
 import { Button } from "@/components/ui/button";
+import { RiskyActionDialog } from "@/components/ui/risky-action-dialog";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import type { ChangeDecisionResult, ChangeRecord } from "@/types/api";
 
@@ -24,6 +26,7 @@ export function GovernedChangeReviewPanel({
   onApprove,
   onReject,
 }: GovernedChangeReviewPanelProps) {
+  const [decisionDialog, setDecisionDialog] = useState<"approve" | "reject" | null>(null);
   const { t } = useDashboardLanguage();
   const reviewable = (change.status === "pending" || change.status === "failed") && onApprove && onReject;
   const targetProjectId = projectId ?? change.project_id ?? null;
@@ -77,15 +80,64 @@ export function GovernedChangeReviewPanel({
 
       {reviewable ? (
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="primary" size="sm" disabled={acting} onClick={onApprove}>
+          <Button type="button" variant="primary" size="sm" disabled={acting} onClick={() => setDecisionDialog("approve")}>
             {change.status === "failed"
               ? t("projectCommon.change.review.retry")
               : t("projectCommon.change.review.approve")}
           </Button>
-          <Button type="button" variant="secondary" size="sm" disabled={acting} onClick={onReject}>
+          <Button type="button" variant="secondary" size="sm" disabled={acting} onClick={() => setDecisionDialog("reject")}>
             {t("projectCommon.change.review.reject")}
           </Button>
         </div>
+      ) : null}
+
+      {reviewable && decisionDialog ? (
+        <RiskyActionDialog
+          open
+          tone={decisionDialog === "approve" ? "approve" : "danger"}
+          title={decisionDialog === "approve"
+            ? (change.status === "failed"
+              ? t("projectCommon.change.review.dialog.retryTitle")
+              : t("projectCommon.change.review.dialog.approveTitle"))
+            : t("projectCommon.change.review.dialog.rejectTitle")}
+          description={decisionDialog === "approve"
+            ? (change.status === "failed"
+              ? t("projectCommon.change.review.dialog.retryDescription")
+              : t("projectCommon.change.review.dialog.approveDescription"))
+            : t("projectCommon.change.review.dialog.rejectDescription")}
+          targetLabel={t("projectCommon.change.review.dialog.targetLabel")}
+          targetValue={change.change_id}
+          consequences={decisionDialog === "approve"
+            ? [
+              change.status === "failed"
+                ? t("projectCommon.change.review.dialog.retryImpactApply")
+                : t("projectCommon.change.review.dialog.approveImpactApply"),
+              t("projectCommon.change.review.dialog.approveImpactAudit"),
+            ]
+            : [
+              t("projectCommon.change.review.dialog.rejectImpactHold"),
+              t("projectCommon.change.review.dialog.rejectImpactAudit"),
+            ]}
+          confirmLabel={decisionDialog === "approve"
+            ? (change.status === "failed"
+              ? t("projectCommon.change.review.retry")
+              : t("projectCommon.change.review.approve"))
+            : t("projectCommon.change.review.reject")}
+          pendingLabel={decisionDialog === "approve"
+            ? (change.status === "failed"
+              ? t("projectCommon.change.review.dialog.retrying")
+              : t("projectCommon.change.review.dialog.approving"))
+            : t("projectCommon.change.review.dialog.rejecting")}
+          cancelLabel={t("projectCommon.change.review.dialog.cancel")}
+          onClose={() => setDecisionDialog(null)}
+          onConfirm={() => {
+            if (decisionDialog === "approve") {
+              onApprove?.();
+            } else {
+              onReject?.();
+            }
+          }}
+        />
       ) : null}
     </div>
   );
