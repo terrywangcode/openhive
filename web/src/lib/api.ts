@@ -1112,7 +1112,16 @@ async function resolveE2eMock<T>(
   }
 
   if (path === "/api/projects") {
-    return (method === "GET" ? mocks.mockProjects : mocks.mockProjects[0]) as T;
+    if (method === "GET") {
+      const requestedStatuses = url.searchParams.getAll("status");
+      const visibleStatuses = new Set(
+        requestedStatuses.length > 0 ? requestedStatuses : ["active"],
+      );
+      return cloneMock(
+        mocks.mockProjects.filter((project) => visibleStatuses.has(project.status)),
+      ) as T;
+    }
+    return mocks.mockProjects[0] as T;
   }
 
   if (path === `/api/projects/${mocks.mockProjectDetail.project_id}`) {
@@ -2375,8 +2384,14 @@ async function resolveE2eMock<T>(
 // ============================================================================
 
 export const projectsApi = {
-  list: (): Promise<ProjectSummary[]> =>
-    apiClient.GET("/api/projects"),
+  list: (scope?: { statuses?: ProjectSummary["status"][] }): Promise<ProjectSummary[]> =>
+    apiClient.GET("/api/projects", {
+      params: {
+        query: scope?.statuses && scope.statuses.length > 0
+          ? { status: scope.statuses }
+          : {},
+      },
+    }),
 
   create: (data: CreateProjectRequest): Promise<ProjectSummary> =>
     apiClient.POST("/api/projects", { body: data }),

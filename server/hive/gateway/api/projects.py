@@ -1316,19 +1316,21 @@ async def list_templates(workspace: Path = Depends(get_workspace)):
 
 @router.get("", response_model=list[ProjectSummary])
 async def list_projects(
+    status: list[_ProjectStatus] | None = Query(default=None),
     current_user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ):
     """Get list of projects accessible to current user."""
     user_id = current_user["user_id"]
     role = current_user["role"]
+    requested_statuses = tuple(dict.fromkeys(status or ["active"]))
 
     if role == "admin":
-        stmt = select(Project).where(Project.status == "active")
+        stmt = select(Project).where(Project.status.in_(requested_statuses))
     else:
         stmt = select(Project).where(
             Project.pm_user_id == user_id,
-            Project.status == "active",
+            Project.status.in_(requested_statuses),
         )
 
     result = await session.execute(stmt)

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { adminApi, channelsApi, extensionsApi, scoutsApi, type ApiError } from "@/lib/api";
+import { adminApi, channelsApi, extensionsApi, projectsApi, scoutsApi, type ApiError } from "@/lib/api";
 import { getE2eMocks } from "@/lib/e2e-mocks";
 
 describe("typed DELETE facade calls", () => {
@@ -178,6 +178,27 @@ describe("typed DELETE facade calls", () => {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ project_ids: ["bg08_local_proof_1776476801"] }),
+    });
+  });
+
+  it("supports explicit project lifecycle discovery filters through the projects API facade", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify([]), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json",
+        },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await projectsApi.list({ statuses: ["active", "archived"] });
+    expect(fetchMock).toHaveBeenCalledWith("/api/projects?status=active&status=archived", {
+      method: "GET",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+      },
     });
   });
 

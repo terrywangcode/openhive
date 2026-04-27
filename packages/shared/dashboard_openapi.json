@@ -8765,6 +8765,14 @@
         ],
         "type": "string"
       },
+      "_ProjectStatus": {
+        "enum": [
+          "active",
+          "archived",
+          "paused"
+        ],
+        "type": "string"
+      },
       "hive__container__sandbox_api__DevTaskApprovalRequest": {
         "description": "Typed payload for approving or rejecting one dev task patch.",
         "properties": {
@@ -11492,6 +11500,27 @@
       "get": {
         "description": "Get list of projects accessible to current user.",
         "operationId": "list_projects_api_projects_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/_ProjectStatus"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -11506,6 +11535,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           }
         },
         "summary": "List Projects",

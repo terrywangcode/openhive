@@ -417,6 +417,36 @@ async def test_list_projects_pm_sees_own_projects():
 
 
 @pytest.mark.asyncio
+async def test_list_projects_pm_can_request_archived_discovery():
+    """PM can opt into archived project discovery for their own workspaces."""
+    active_project = _make_project(id="proj_active", name="Active Project", status="active")
+    archived_project = _make_project(id="proj_archived", name="Archived Project", status="archived")
+    active_keeper = _make_agent(project_id="proj_active")
+    archived_keeper = _make_agent(id="keeper:proj_archived", project_id="proj_archived", status="stopped")
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result([active_project, archived_project]),
+        _scalar_result([active_keeper]),
+        _scalar_result([archived_keeper]),
+    ]
+    session.scalar = AsyncMock(side_effect=[1, 0, 0, 0])
+
+    app = FastAPI()
+    app.include_router(router)
+
+    pm_user = {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: pm_user
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/?status=active&status=archived")
+
+    assert resp.status_code == 200
+    assert [project["status"] for project in resp.json()] == ["active", "archived"]
+
+
+@pytest.mark.asyncio
 async def test_list_projects_returns_empty_for_pm_without_projects():
     """PM with no projects gets empty list."""
     session = AsyncMock()
@@ -1980,6 +2010,49 @@ async def test_list_projects_admin_sees_all_projects():
     data = resp.json()
     assert len(data) == 1
     assert data[0]["pm_user_id"] == "ou_someone_else"
+
+
+@pytest.mark.asyncio
+async def test_list_projects_admin_can_filter_to_archived_only():
+    """Admin can discover archived projects explicitly through the list contract."""
+    archived_project = _make_project(
+        id="proj_archived",
+        name="Archived Project",
+        status="archived",
+        pm_user_id="ou_pm2",
+    )
+    archived_keeper = _make_agent(id="keeper:proj_archived", project_id="proj_archived", status="stopped")
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result([archived_project]),
+        _scalar_result([archived_keeper]),
+    ]
+    session.scalar = AsyncMock(side_effect=[0, 0])
+
+    app = FastAPI()
+    app.include_router(router)
+
+    admin_user = {"user_id": "ou_admin", "role": "admin"}
+    app.dependency_overrides[get_current_user] = lambda: admin_user
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/?status=archived")
+
+    assert resp.status_code == 200
+    assert resp.json() == [{
+        "project_id": "proj_archived",
+        "project_name": "Archived Project",
+        "status": "archived",
+        "pm_user_id": "ou_pm2",
+        "keeper_status": "stopped",
+        "scout_count": 0,
+        "pipeline_status": None,
+        "today_signal_count": 0,
+        "pending_signal_count": 0,
+        "created_at": "2026-01-01T00:00:00",
+    }]
 
 
 # ---------------------------------------------------------------------------

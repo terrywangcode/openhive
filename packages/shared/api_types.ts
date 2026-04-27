@@ -1479,6 +1479,8 @@ export type _PostRunReviewCandidateStatus = "applied" | "approved" | "expired" |
 
 export type _PostRunReviewCandidateType = "continuity_note" | "durable_fact" | "installed_skill_patch";
 
+export type _ProjectStatus = "active" | "archived" | "paused";
+
 export interface hive__container__sandbox_api__DevTaskApprovalRequest {
   approved: boolean;
   approved_by: string;
@@ -1777,6 +1779,7 @@ export interface components {
     WorkspaceWriteResponse: WorkspaceWriteResponse;
     _PostRunReviewCandidateStatus: _PostRunReviewCandidateStatus;
     _PostRunReviewCandidateType: _PostRunReviewCandidateType;
+    _ProjectStatus: _ProjectStatus;
     hive__container__sandbox_api__DevTaskApprovalRequest: hive__container__sandbox_api__DevTaskApprovalRequest;
     hive__container__sandbox_api__DevTaskArtifactContent: hive__container__sandbox_api__DevTaskArtifactContent;
     hive__container__sandbox_api__DevTaskArtifactInfo: hive__container__sandbox_api__DevTaskArtifactInfo;
@@ -1915,7 +1918,7 @@ export interface paths {
     post: { parameters: { header?: { authorization?: string | null } }; requestBody: { content: { "application/json": RelayChatRequest } }; responses: { 200: { content: { "application/json": RelayChatResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects": {
-    get: { responses: { 200: { content: { "application/json": ProjectSummary[] } } } };
+    get: { parameters: { query?: { status?: _ProjectStatus[] | null } }; responses: { 200: { content: { "application/json": ProjectSummary[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
     post: { requestBody: { content: { "application/json": CreateProjectRequest } }; responses: { 201: { content: { "application/json": ProjectSummary } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/account-token-usage": {

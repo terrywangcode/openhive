@@ -122,3 +122,23 @@ Current stable skipped reasons are:
 
 Frontend consumers should prefer the structured lists for rendering inspect and
 audit pivots, and treat the legacy ID arrays as compatibility fallback only.
+
+## Project lifecycle discovery
+
+The Projects index now has an explicit lifecycle discovery contract instead of
+implying that only active workspaces exist.
+
+- Endpoint: `GET /api/projects`
+- Query parameter: repeated `status`
+  - allowed values: `active`, `paused`, `archived`
+  - omitted `status` keeps the existing default and returns active projects
+    only
+  - repeat `status` to opt into broader discovery, for example:
+    - `/api/projects?status=archived`
+    - `/api/projects?status=active&status=archived`
+    - `/api/projects?status=active&status=paused&status=archived`
+
+The list response still uses the existing `ProjectSummary` shape. The lifecycle
+scope is controlled entirely by the query contract, so dashboard clients can
+adopt archived or paused discoverability explicitly instead of receiving a
+silent default expansion.
