@@ -28,7 +28,11 @@ import {
 } from "@/lib/sample-workspace";
 import type { SampleProjectCreateDraft } from "@/lib/sample-workspace-types";
 import type { PlatformHealth, ProjectSummary, TemplateInfo } from "@/types/api";
-import { hasActiveProjectFilters } from "./state";
+import {
+  hasActiveProjectFilters,
+  resolveProjectStatusScope,
+  type ProjectStatusFilter,
+} from "./state";
 
 const E2E_PLATFORM_HEALTH: PlatformHealth = {
   status: "ok",
@@ -61,6 +65,7 @@ export default function ProjectsPage() {
   const e2eMocks = useE2eMocks();
   const [manualModalOpen, setManualModalOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<ProjectStatusFilter>("active");
   const [keeperFilter, setKeeperFilter] = useState<KeeperFilter>("all");
   const [page, setPage] = useState(1);
   const [projectName, setProjectName] = useState("");
@@ -77,8 +82,8 @@ export default function ProjectsPage() {
   });
 
   const projectsQuery = useQuery({
-    queryKey: ["projects"],
-    queryFn: () => projectsApi.list(),
+    queryKey: ["projects", statusFilter],
+    queryFn: () => projectsApi.list({ statuses: resolveProjectStatusScope(statusFilter) }),
     enabled: !e2eMocks,
     refetchInterval: 30_000,
   });
@@ -138,12 +143,13 @@ export default function ProjectsPage() {
         || project.project_name.toLowerCase().includes(normalizedQuery)
         || project.pm_user_id.toLowerCase().includes(normalizedQuery)
         || project.project_id.toLowerCase().includes(normalizedQuery);
+      const matchesStatus = statusFilter === "all" || project.status === statusFilter;
       const matchesKeeper = keeperFilter === "all"
         || (keeperFilter === "active" && project.keeper_status === "active")
         || (keeperFilter === "needs_setup" && project.keeper_status !== "active");
-      return matchesQuery && matchesKeeper;
+      return matchesQuery && matchesStatus && matchesKeeper;
     });
-  }, [projects, query, keeperFilter]);
+  }, [projects, query, statusFilter, keeperFilter]);
 
   const pagedProjects = useMemo(() => {
     const start = (page - 1) * PAGE_SIZE;
@@ -179,6 +185,7 @@ export default function ProjectsPage() {
   ];
   const hasActiveFilters = hasActiveProjectFilters({
     query,
+    statusFilter,
     keeperFilter,
   });
   const showSetupGuide = typeof window !== "undefined"
@@ -213,6 +220,7 @@ export default function ProjectsPage() {
 
   const resetProjectFilters = () => {
     setQuery("");
+    setStatusFilter("active");
     setKeeperFilter("all");
     setPage(1);
   };
@@ -396,6 +404,24 @@ export default function ProjectsPage() {
                     containerClassName="min-w-[14rem] flex-1"
                   />
                   <SelectField
+                    label={t("projects.filters.projectStatus")}
+                    value={statusFilter}
+                    onChange={(event) => {
+                      setStatusFilter(event.target.value as ProjectStatusFilter);
+                      setPage(1);
+                    }}
+                    options={[
+                      { value: "active", label: t("projects.filterStatusActive") },
+                      { value: "all", label: t("projects.filterStatusAll") },
+                      { value: "paused", label: t("projects.filterStatusPaused") },
+                      { value: "archived", label: t("projects.filterStatusArchived") },
+                    ]}
+                    controlSize="sm"
+                    hideLabel
+                    containerClassName="min-w-[12rem]"
+                  >
+                  </SelectField>
+                  <SelectField
                     label={t("projects.filters.keeperStatus")}
                     value={keeperFilter}
                     onChange={(event) => {
@@ -425,9 +451,6 @@ export default function ProjectsPage() {
                   </Button>
                 </div>
               </div>
-              <p className="text-xs leading-5 text-[var(--text-tertiary)]">
-                {t("projects.activeScopeNotice")}
-              </p>
 
               {filteredProjects.length === 0 ? (
                 <EmptyState
