@@ -76,6 +76,17 @@ role-based regression pack that covers roughly forty cases across:
 - Scout routing, Local Chat, and reply semantics
 - pipeline, history, scheduler, and shadow-eval behavior
 
+The repo-native stable offline benchmark lane now has two complementary packs:
+
+- `openhive-agent-scenarios` — the narrow deterministic regression pack for
+  memory, issue triage, and dev-task approval branches
+- `openhive-dogfooding-core` — the smallest truthful OpenHive-on-OpenHive
+  operating loop across Queen, Keeper, and Scouts
+
+The broader Monday-to-Sunday contract in `docs/dogfooding-test-scenario.md`
+still remains larger than either stable pack. `openhive-dogfooding-core` is
+not a claim that the full dogfooding week is benchmarked.
+
 ## Commands
 
 Run the offline pack:
@@ -88,6 +99,12 @@ Run the live pack:
 
 ```bash
 make eval-live
+```
+
+Run the dedicated repo-native dogfooding-core pack:
+
+```bash
+make eval-dogfooding-core
 ```
 
 `make eval-live` now wraps the pack with `scripts/evals/run_live_pack.py`,
@@ -112,6 +129,15 @@ Render the latest longitudinal markdown summary:
 ```bash
 make eval-report pack=openhive-core-offline
 ```
+
+Run the stable offline suite without live samples:
+
+```bash
+python3 scripts/evals/run_benchmark_suite.py --skip-live
+```
+
+That offline-only suite now runs both `openhive-agent-scenarios` and
+`openhive-dogfooding-core` before refreshing the trend report.
 
 Generate a benchmark-backed pack from a local export plus one execution profile:
 
