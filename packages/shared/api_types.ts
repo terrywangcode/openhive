@@ -188,7 +188,16 @@ export interface ArchiveOrphanedProjectsRequest {
 
 export interface ArchiveOrphanedProjectsResponse {
   archived_project_ids?: string[];
+  archived_projects?: ArchivedOrphanedProjectResult[];
+  audit_agent_id?: string | null;
+  audit_change_id?: string | null;
   skipped_project_ids?: string[];
+  skipped_projects?: SkippedOrphanedProjectResult[];
+}
+
+export interface ArchivedOrphanedProjectResult {
+  project_id: string;
+  project_name: string;
 }
 
 export interface AssignCapabilityBundleRequest {
@@ -1210,6 +1219,13 @@ export interface SignalRecord {
   status: "ignored" | "pending" | "processed";
 }
 
+export interface SkippedOrphanedProjectResult {
+  message: string;
+  project_id: string;
+  project_name?: string | null;
+  reason: "already_archived" | "not_active" | "not_currently_orphaned" | "project_not_found" | "runtime_config_present";
+}
+
 export interface SpanDetail {
   attributes?: Record<string, string | number | boolean | string[] | number[] | boolean[] | null>;
   duration_ms: number;
@@ -1601,6 +1617,7 @@ export interface components {
     AgentStatus: AgentStatus;
     ArchiveOrphanedProjectsRequest: ArchiveOrphanedProjectsRequest;
     ArchiveOrphanedProjectsResponse: ArchiveOrphanedProjectsResponse;
+    ArchivedOrphanedProjectResult: ArchivedOrphanedProjectResult;
     AssignCapabilityBundleRequest: AssignCapabilityBundleRequest;
     AssignExtensionRequest: AssignExtensionRequest;
     AuthorizedProjectExtensionItem: AuthorizedProjectExtensionItem;
@@ -1726,6 +1743,7 @@ export interface components {
     SetExtensionEnabledRequest: SetExtensionEnabledRequest;
     SetExtensionEnabledResponse: SetExtensionEnabledResponse;
     SignalRecord: SignalRecord;
+    SkippedOrphanedProjectResult: SkippedOrphanedProjectResult;
     SpanDetail: SpanDetail;
     SyncMarketplaceSourceResponse: SyncMarketplaceSourceResponse;
     TemplateInfo: TemplateInfo;

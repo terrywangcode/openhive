@@ -583,9 +583,18 @@ def test_archive_orphaned_projects_archives_requested_ids_and_audits(tmp_path: P
     healthy_dir = tmp_path / "healthy_proj"
     healthy_dir.mkdir()
     (healthy_dir / "config.yaml").write_text("project:\n  id: healthy_proj\n", encoding="utf-8")
-    session.execute.return_value = _scalar_result([orphaned_project, healthy_project])
+    session.execute.side_effect = [
+        _scalar_result([orphaned_project, healthy_project]),
+        _scalar_result([orphaned_project, healthy_project]),
+    ]
     session.commit = AsyncMock()
     session.add = MagicMock()
+
+    async def _flush():
+        audit_row = session.add.call_args_list[-1].args[0]
+        audit_row.id = 101
+
+    session.flush = AsyncMock(side_effect=_flush)
     app.dependency_overrides[get_projects_root] = lambda: tmp_path
 
     client = TestClient(app)
@@ -596,11 +605,34 @@ def test_archive_orphaned_projects_archives_requested_ids_and_audits(tmp_path: P
 
     assert resp.status_code == 200
     assert resp.json() == {
+        "archived_projects": [
+            {
+                "project_id": "orphaned_proj",
+                "project_name": "Orphaned Proj",
+            },
+        ],
+        "skipped_projects": [
+            {
+                "project_id": "healthy_proj",
+                "project_name": "Healthy Proj",
+                "reason": "runtime_config_present",
+                "message": "Runtime config is present again, so archival is no longer required.",
+            },
+            {
+                "project_id": "missing_proj",
+                "project_name": None,
+                "reason": "project_not_found",
+                "message": "Project row no longer exists.",
+            },
+        ],
         "archived_project_ids": ["orphaned_proj"],
         "skipped_project_ids": ["healthy_proj", "missing_proj"],
+        "audit_change_id": "101",
+        "audit_agent_id": "gateway:admin-orphaned-projects",
     }
     assert orphaned_project.status == "archived"
     assert healthy_project.status == "active"
+    assert session.flush.await_count == 1
     assert session.commit.await_count == 1
     audit_rows = [call.args[0] for call in session.add.call_args_list if hasattr(call.args[0], "diff_content")]
     assert audit_rows

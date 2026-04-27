@@ -148,8 +148,17 @@ describe("typed DELETE facade calls", () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(
         JSON.stringify({
+          archived_projects: [
+            {
+              project_id: "bg08_local_proof_1776476801",
+              project_name: "BG08 Local Proof 1776476801",
+            },
+          ],
+          skipped_projects: [],
           archived_project_ids: ["bg08_local_proof_1776476801"],
           skipped_project_ids: [],
+          audit_change_id: "77",
+          audit_agent_id: "gateway:admin-orphaned-projects",
         }),
         {
           status: 200,

@@ -1092,15 +1092,70 @@
             "title": "Archived Project Ids",
             "type": "array"
           },
+          "archived_projects": {
+            "items": {
+              "$ref": "#/components/schemas/ArchivedOrphanedProjectResult"
+            },
+            "title": "Archived Projects",
+            "type": "array"
+          },
+          "audit_agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audit Agent Id"
+          },
+          "audit_change_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audit Change Id"
+          },
           "skipped_project_ids": {
             "items": {
               "type": "string"
             },
             "title": "Skipped Project Ids",
             "type": "array"
+          },
+          "skipped_projects": {
+            "items": {
+              "$ref": "#/components/schemas/SkippedOrphanedProjectResult"
+            },
+            "title": "Skipped Projects",
+            "type": "array"
           }
         },
         "title": "ArchiveOrphanedProjectsResponse",
+        "type": "object"
+      },
+      "ArchivedOrphanedProjectResult": {
+        "description": "One orphaned project row that was archived successfully.",
+        "properties": {
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "project_name": {
+            "title": "Project Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id",
+          "project_name"
+        ],
+        "title": "ArchivedOrphanedProjectResult",
         "type": "object"
       },
       "AssignCapabilityBundleRequest": {
@@ -7227,6 +7282,48 @@
           "status"
         ],
         "title": "SignalRecord",
+        "type": "object"
+      },
+      "SkippedOrphanedProjectResult": {
+        "description": "One requested project that was skipped during orphaned-project archival.",
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "project_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project Name"
+          },
+          "reason": {
+            "enum": [
+              "already_archived",
+              "not_active",
+              "not_currently_orphaned",
+              "project_not_found",
+              "runtime_config_present"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message",
+          "project_id",
+          "reason"
+        ],
+        "title": "SkippedOrphanedProjectResult",
         "type": "object"
       },
       "SpanDetail": {

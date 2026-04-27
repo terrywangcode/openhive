@@ -724,11 +724,37 @@ class ArchiveOrphanedProjectsRequest(BaseModel):
         return normalized_ids
 
 
+class ArchivedOrphanedProjectResult(BaseModel):
+    """One orphaned project row that was archived successfully."""
+
+    project_id: str
+    project_name: str
+
+
+class SkippedOrphanedProjectResult(BaseModel):
+    """One requested project that was skipped during orphaned-project archival."""
+
+    project_id: str
+    project_name: str | None = None
+    reason: Literal[
+        "project_not_found",
+        "already_archived",
+        "not_active",
+        "runtime_config_present",
+        "not_currently_orphaned",
+    ]
+    message: str
+
+
 class ArchiveOrphanedProjectsResponse(BaseModel):
     """Admin result for archiving one or more stale runtime projects."""
 
+    archived_projects: list[ArchivedOrphanedProjectResult] = Field(default_factory=list)
+    skipped_projects: list[SkippedOrphanedProjectResult] = Field(default_factory=list)
     archived_project_ids: list[str] = Field(default_factory=list)
     skipped_project_ids: list[str] = Field(default_factory=list)
+    audit_change_id: str | None = None
+    audit_agent_id: str | None = None
 
 
 class UpdateUserFeishuBindingRequest(BaseModel):

@@ -1985,17 +1985,32 @@ async function resolveE2eMock<T>(
       ? JSON.parse(options.body) as ArchiveOrphanedProjectsRequest
       : { project_ids: [] } as ArchiveOrphanedProjectsRequest;
     const requestedIds = new Set(body.project_ids);
-    const archivedProjectIds = mocks.mockOrphanedProjects
+    const archivedProjects = mocks.mockOrphanedProjects
       .filter((project) => requestedIds.has(project.project_id))
-      .map((project) => project.project_id);
-    const skippedProjectIds = body.project_ids.filter((projectId) => !archivedProjectIds.includes(projectId));
+      .map((project) => ({
+        project_id: project.project_id,
+        project_name: project.project_name,
+      }));
+    const archivedProjectIds = archivedProjects.map((project) => project.project_id);
+    const skippedProjects = body.project_ids
+      .filter((projectId) => !archivedProjectIds.includes(projectId))
+      .map((projectId) => ({
+        project_id: projectId,
+        project_name: null,
+        reason: "project_not_found" as const,
+        message: "Project row no longer exists.",
+      }));
     mocks.mockOrphanedProjects = mocks.mockOrphanedProjects.filter(
       (project) => !requestedIds.has(project.project_id),
     );
     notifyE2eMocksChanged();
     return cloneMock({
+      archived_projects: archivedProjects,
+      skipped_projects: skippedProjects,
       archived_project_ids: archivedProjectIds,
-      skipped_project_ids: skippedProjectIds,
+      skipped_project_ids: skippedProjects.map((project) => project.project_id),
+      audit_change_id: archivedProjects.length > 0 ? "admin-orphaned-projects-change-1" : null,
+      audit_agent_id: archivedProjects.length > 0 ? "gateway:admin-orphaned-projects" : null,
     } satisfies ArchiveOrphanedProjectsResponse) as T;
   }
 

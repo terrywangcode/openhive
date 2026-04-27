@@ -95,3 +95,30 @@ The explicit rejection contract is:
 
 Frontend consumers should treat this as a lifecycle-state conflict, not as an
 authentication or authorization failure.
+
+## Admin orphaned-project archive results
+
+The Admin maintenance archive endpoint returns a structured result so operators
+can follow through on archived projects without reconstructing state from raw
+ID lists alone.
+
+- Endpoint: `POST /api/admin/platform/orphaned-projects/archive`
+- Response shape:
+  - `archived_projects[]` with `project_id` and `project_name`
+  - `skipped_projects[]` with `project_id`, optional `project_name`, a stable
+    `reason`, and a human-readable `message`
+  - legacy `archived_project_ids[]` and `skipped_project_ids[]` for backward
+    compatibility during the transition
+  - optional `audit_change_id` and `audit_agent_id` when the archive operation
+    wrote a platform audit row
+
+Current stable skipped reasons are:
+
+- `project_not_found`
+- `already_archived`
+- `not_active`
+- `runtime_config_present`
+- `not_currently_orphaned`
+
+Frontend consumers should prefer the structured lists for rendering inspect and
+audit pivots, and treat the legacy ID arrays as compatibility fallback only.

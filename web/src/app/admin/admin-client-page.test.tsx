@@ -3,9 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
+  ArchiveMaintenanceNotice,
+  buildArchiveAuditHref,
   buildProviderCatalogUpdateRequest,
   buildProviderUsageWarnings,
   InviteCodesMobileList,
+  normalizeArchiveMaintenanceNotice,
   OrphanedProjectsMobileList,
   QueenRunsMobileList,
   UsersMobileList,
@@ -264,5 +267,60 @@ describe("provider catalog helpers", () => {
         ],
       },
     ]);
+  });
+});
+
+
+describe("archive maintenance helpers", () => {
+  it("normalizes archive results and builds a scoped audit link", () => {
+    const notice = normalizeArchiveMaintenanceNotice({
+      archived_projects: [{
+        project_id: baseOrphanedProject.project_id,
+        project_name: baseOrphanedProject.project_name,
+      }],
+      skipped_projects: [{
+        project_id: "proj_active_002",
+        project_name: "Recovered Runtime",
+        reason: "runtime_config_present",
+        message: "Runtime config is present again, so archival is no longer required.",
+      }],
+      archived_project_ids: [baseOrphanedProject.project_id],
+      skipped_project_ids: ["proj_active_002"],
+      audit_change_id: "77",
+      audit_agent_id: "gateway:admin-orphaned-projects",
+    });
+
+    expect(buildArchiveAuditHref(notice)).toBe(
+      "/audit?scope=platform&agent=gateway%3Aadmin-orphaned-projects&changeId=77",
+    );
+  });
+
+  it("renders inspect and audit actions for archived project results", () => {
+    renderWithDashboardLanguage(
+      <ArchiveMaintenanceNotice notice={{
+        archivedProjects: [{
+          project_id: baseOrphanedProject.project_id,
+          project_name: baseOrphanedProject.project_name,
+        }],
+        skippedProjects: [{
+          project_id: "proj_active_002",
+          project_name: "Recovered Runtime",
+          reason: "runtime_config_present",
+          message: "Runtime config is present again, so archival is no longer required.",
+        }],
+        auditChangeId: "77",
+        auditAgentId: "gateway:admin-orphaned-projects",
+      }} />,
+    );
+
+    expect(screen.getByRole("link", { name: "Inspect archived project" })).toHaveAttribute(
+      "href",
+      `/projects/${baseOrphanedProject.project_id}`,
+    );
+    expect(screen.getByRole("link", { name: "Open platform audit" })).toHaveAttribute(
+      "href",
+      "/audit?scope=platform&agent=gateway%3Aadmin-orphaned-projects&changeId=77",
+    );
+    expect(screen.getByText("Runtime config is present again, so archival is no longer required.")).toBeInTheDocument();
   });
 });
