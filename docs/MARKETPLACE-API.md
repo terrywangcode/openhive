@@ -275,13 +275,14 @@ Admin reads platform visibility state for catalog entries.
 
 `PUT /api/extensions/governance/{extension_id}`
 
-Admin sets the platform visibility state. The optional
-`entitled_operator_user_ids` compatibility field grants default PM usage rights
-for listed users; new clients should use `/api/extensions/entitlements`.
+Admin sets only the platform visibility state. PM usage rights are managed by
+`/api/extensions/entitlements`; governance updates must not create or revoke PM
+entitlement rows.
 
 Visibility values:
 
-- `hidden` — admin-only listing
+- `hidden` — not generally PM-visible; direct PM entitlements can still surface
+  the extension to those PM users only
 - `internal` — PM-visible inside the platform, still requiring PM entitlement
   before use
 - `published` — PM-visible in the general platform catalog, still requiring PM
@@ -292,17 +293,17 @@ Suggested request:
 ```python
 class UpdatePlatformExtensionGovernanceRequest(BaseModel):
     visibility: Literal["hidden", "internal", "published"]
-    entitled_operator_user_ids: list[str]
 ```
 
 ### 3.5b PM-Visible Extension Catalog
 
 `GET /api/extensions/visible-catalog`
 
-Returns extensions visible to the current PM at the platform layer. Items also
-include the current PM's entitlement record when access has been granted, or
-`request_access_required=true` when the listing is visible but the PM must ask
-an admin for permission.
+Returns extensions visible to the current PM. Items include platform-visible
+extensions plus otherwise hidden extensions directly entitled to the current PM.
+Items also include the current PM's entitlement record when access has been
+granted, or `request_access_required=true` when the listing is generally visible
+but the PM must ask an admin for permission.
 
 ### 3.5c Platform Extension Entitlements
 
@@ -371,8 +372,10 @@ Returns only the extensions usable by the current operator in the current
 project, plus the matching PM entitlement record and any concrete assignment
 rows.
 
-For non-admin callers this endpoint applies platform visibility, PM user
-entitlement, and normal project access. This is the PM-facing project install source.
+For non-admin callers this endpoint applies PM user entitlement and normal
+project access. Generally visible extensions require entitlement before use;
+direct entitlement can also make a hidden extension usable for that PM. This is
+the PM-facing project install source.
 It intentionally replaces the raw skill-catalog view as the normal PM dashboard
 abstraction.
 

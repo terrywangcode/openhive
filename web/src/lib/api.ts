@@ -2233,17 +2233,18 @@ async function resolveE2eMock<T>(
   }
 
   if (path === "/api/extensions/visible-catalog") {
-    const visibleGovernance = mocks.mockPlatformExtensionGovernance.filter((governance) => (
-      mocks.mockUser.role === "admin" || governance.visibility === "published" || governance.visibility === "internal"
-    ));
-    const governanceByExtension = new Map(visibleGovernance.map((governance) => [governance.extension_id, governance]));
+    const governanceByExtension = new Map(mocks.mockPlatformExtensionGovernance.map((governance) => [governance.extension_id, governance]));
     const items = mocks.mockExtensionCatalog
       .flatMap((catalog) => {
         const governance = governanceByExtension.get(catalog.extension_id);
         const entitlement = mocks.mockPlatformExtensionEntitlements.find(
           (item) => item.extension_id === catalog.extension_id && item.operator_user_id === mocks.mockUser.username,
         ) ?? null;
-        return governance
+        const visible = mocks.mockUser.role === "admin"
+          || governance?.visibility === "published"
+          || governance?.visibility === "internal"
+          || entitlement !== null;
+        return governance && visible
           ? [{
               catalog,
               governance,
@@ -2283,7 +2284,10 @@ async function resolveE2eMock<T>(
     }
     const now = new Date().toISOString();
     const existing = mocks.mockPlatformExtensionGovernance.find((item) => item.extension_id === extensionId);
-    const entitledOperatorUserIds = Array.from(new Set(body.entitled_operator_user_ids ?? [])).sort();
+    const entitledOperatorUserIds = mocks.mockPlatformExtensionEntitlements
+      .filter((item) => item.extension_id === extensionId)
+      .map((item) => item.operator_user_id)
+      .sort();
     const next: PlatformExtensionGovernanceRecord = {
       extension_id: extensionId,
       visibility: body.visibility,
@@ -2295,18 +2299,6 @@ async function resolveE2eMock<T>(
     mocks.mockPlatformExtensionGovernance = [
       ...mocks.mockPlatformExtensionGovernance.filter((item) => item.extension_id !== extensionId),
       next,
-    ];
-    const rights = defaultPlatformExtensionEntitlementRights();
-    mocks.mockPlatformExtensionEntitlements = [
-      ...mocks.mockPlatformExtensionEntitlements.filter((item) => item.extension_id !== extensionId),
-      ...entitledOperatorUserIds.map((operatorUserId) => ({
-        extension_id: extensionId,
-        operator_user_id: operatorUserId,
-        rights,
-        created_at: now,
-        updated_at: now,
-        updated_by: mocks.mockUser.username,
-      })),
     ];
     notifyE2eMocksChanged();
     return next as T;
@@ -2407,7 +2399,7 @@ async function resolveE2eMock<T>(
         const entitlement = mocks.mockPlatformExtensionEntitlements.find(
           (item) => item.extension_id === catalog.extension_id && item.operator_user_id === mocks.mockUser.username,
         ) ?? (mocks.mockUser.role === "admin" ? buildImplicitAdminEntitlement(catalog.extension_id, mocks.mockUser.username) : null);
-        if (mocks.mockUser.role !== "admin" && (!governance || governance.visibility === "hidden" || !entitlement)) {
+        if (mocks.mockUser.role !== "admin" && (!governance || !entitlement)) {
           return null;
         }
         if (!catalog) {

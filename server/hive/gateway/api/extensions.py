@@ -288,12 +288,16 @@ async def list_project_authorized_extensions(
             governance_by_extension=governance_by_extension,
             entitlements_by_extension=entitlements_by_extension,
         )
-        if not _platform_extension_is_visible_to_user(governance=governance, current_user=current_user):
-            continue
         entitlement = _find_platform_extension_entitlement_for_operator(
             entitlements=entitlements_by_extension.get(extension_id, []),
             operator_user_id=current_operator_id,
         )
+        if not _platform_extension_is_visible_to_user(
+            governance=governance,
+            current_user=current_user,
+            entitlement=entitlement,
+        ):
+            continue
         if current_user.get("role") != "admin" and entitlement is None:
             continue
         if entitlement is None:
@@ -362,7 +366,6 @@ async def update_platform_extension_governance(
         session=session,
         extension_id=extension_id,
         visibility=request.visibility,
-        entitled_operator_user_ids=request.entitled_operator_user_ids,
         updated_by=current_user["user_id"],
     )
     await _write_extension_audit_event(
@@ -374,7 +377,7 @@ async def update_platform_extension_governance(
             "event_type": "extension_platform_governance_update",
             "extension_id": extension_id,
             "visibility": record.visibility,
-            "entitled_operator_user_ids": sorted(request.entitled_operator_user_ids),
+            "entitled_operator_user_ids": record.entitled_operator_user_ids,
             "catalog_version": catalog_entry.version,
         },
     )
@@ -505,14 +508,15 @@ async def list_visible_extension_catalog(
             governance_by_extension=governance_by_extension,
             entitlements_by_extension=entitlements_by_extension,
         )
+        entitlement = _find_platform_extension_entitlement_for_operator(
+            entitlements=entitlements_by_extension.get(catalog_item.extension_id, []),
+            operator_user_id=current_operator_id,
+        )
         if _platform_extension_is_visible_to_user(
             governance=governance,
             current_user=current_user,
+            entitlement=entitlement,
         ):
-            entitlement = _find_platform_extension_entitlement_for_operator(
-                entitlements=entitlements_by_extension.get(catalog_item.extension_id, []),
-                operator_user_id=current_operator_id,
-            )
             items.append(
                 VisibleExtensionCatalogItem(
                     catalog=ExtensionCatalogRecord.model_validate(catalog_item.model_dump(mode="json")),
@@ -1233,6 +1237,27 @@ async def unassign_extension(
             session=session,
         )
 
+    authorization_decision = await _require_pm_assignment_authorization(
+        session=session,
+        current_user=current_user,
+        project_id=request.project_id,
+        extension_id=request.extension_id,
+    )
+    if authorization_decision is not None:
+        await _write_extension_policy_gate_event(
+            session=session,
+            current_user=current_user,
+            action="unassign",
+            decision=authorization_decision,
+            payload={
+                "extension_id": request.extension_id,
+                "assignment_type": request.assignment_type,
+                "project_id": request.project_id,
+                "agent_id": request.agent_id,
+            },
+        )
+        raise HTTPException(status_code=403, detail=authorization_decision.model_dump(mode="json"))
+
     assignment = await _get_extension_assignment(
         session=session,
         project_id=request.project_id,
@@ -1383,8 +1408,11 @@ def _platform_extension_is_visible_to_user(
     *,
     governance: PlatformExtensionGovernanceRecord,
     current_user: dict,
+    entitlement: PlatformExtensionEntitlement | None = None,
 ) -> bool:
     if current_user.get("role") == "admin":
+        return True
+    if entitlement is not None:
         return True
     return governance.visibility in {"internal", "published"}
 
@@ -1566,10 +1594,8 @@ async def _upsert_platform_extension_governance(
     session: AsyncSession,
     extension_id: str,
     visibility: PlatformExtensionVisibility,
-    entitled_operator_user_ids: list[str],
     updated_by: str,
 ) -> PlatformExtensionGovernanceRecord:
-    unique_entitlements = sorted({user_id for user_id in entitled_operator_user_ids if user_id})
     governance = await _get_platform_extension_governance(session=session, extension_id=extension_id)
     if governance is None:
         governance = PlatformExtensionGovernance(
@@ -1588,39 +1614,14 @@ async def _upsert_platform_extension_governance(
         session=session,
         extension_id=extension_id,
     )
-    existing_by_user = {
-        _as_platform_extension_entitlement_row(entitlement).operator_user_id: entitlement
-        for entitlement in existing_entitlements
-    }
-    for operator_user_id, entitlement in existing_by_user.items():
-        if operator_user_id not in unique_entitlements:
-            await session.delete(entitlement)
-
-    for operator_user_id in unique_entitlements:
-        entitlement = existing_by_user.get(operator_user_id)
-        if entitlement is None:
-            session.add(
-                PlatformExtensionEntitlement(
-                    extension_id=extension_id,
-                    operator_user_id=operator_user_id,
-                    can_assign=True,
-                    can_edit_local_copy=True,
-                    can_pin_version=True,
-                    can_upgrade_version=True,
-                    can_override_source=False,
-                    can_promote_shared=False,
-                    updated_by=updated_by,
-                )
-            )
-        else:
-            entitlement_row = _as_platform_extension_entitlement_row(entitlement)
-            entitlement_row.updated_by = updated_by
-
     await session.flush()
     return PlatformExtensionGovernanceRecord(
         extension_id=extension_id,
         visibility=visibility,
-        entitled_operator_user_ids=unique_entitlements,
+        entitled_operator_user_ids=sorted(
+            _as_platform_extension_entitlement_row(entitlement).operator_user_id
+            for entitlement in existing_entitlements
+        ),
         created_at=_as_platform_extension_governance_row(governance).created_at,
         updated_at=_as_platform_extension_governance_row(governance).updated_at,
         updated_by=updated_by,
@@ -1705,15 +1706,12 @@ async def _require_pm_assignment_authorization(
             rule_id="extension.entitlement.missing",
         )
     governance = await _get_platform_extension_governance(session=session, extension_id=extension_id)
-    if governance is None or _validate_platform_extension_visibility(
-        _as_platform_extension_governance_row(governance).visibility,
-    ) == "hidden":
+    if governance is None:
         return PolicyDecision.deny(
             reason=(
-                f"PM assignment is blocked because extension {extension_id!r} is not platform-visible "
-                "to PM users."
+                f"PM assignment is blocked because extension {extension_id!r} has no platform governance record."
             ),
-            rule_id="extension.visibility.hidden",
+            rule_id="extension.visibility.missing",
         )
     rights = _entitlement_rights_from_row(entitlement)
     if rights.can_assign:
@@ -1754,15 +1752,12 @@ async def _require_pm_version_authorization(
             rule_id="extension.entitlement.missing",
         )
     governance = await _get_platform_extension_governance(session=session, extension_id=extension_id)
-    if governance is None or _validate_platform_extension_visibility(
-        _as_platform_extension_governance_row(governance).visibility,
-    ) == "hidden":
+    if governance is None:
         return PolicyDecision.deny(
             reason=(
-                f"PM version changes are blocked because extension {extension_id!r} is not platform-visible "
-                "to PM users."
+                f"PM version changes are blocked because extension {extension_id!r} has no platform governance record."
             ),
-            rule_id="extension.visibility.hidden",
+            rule_id="extension.visibility.missing",
         )
     rights = _entitlement_rights_from_row(entitlement)
     if requested_version != installed_version and not rights.can_override_source:

@@ -68,6 +68,7 @@ export default function ExtensionsClientPage() {
 
   const canQuery = Boolean(effectiveUser);
   const isAdmin = effectiveUser?.role === "admin";
+  const currentUserKey = effectiveUser?.username ?? "anonymous";
 
   const catalogQuery = useQuery({
     queryKey: ["extensions", "catalog", typeFilter, sourceFilter, trustFilter, searchQuery],
@@ -82,9 +83,10 @@ export default function ExtensionsClientPage() {
   });
 
   const visibleCatalogQuery = useQuery({
-    queryKey: ["extensions", "visible-catalog"],
+    queryKey: ["extensions", "visible-catalog", currentUserKey],
     queryFn: () => extensionsApi.listVisibleCatalog(),
     enabled: canQuery && !isAdmin,
+    staleTime: 0,
   });
 
   const installedQuery = useQuery({

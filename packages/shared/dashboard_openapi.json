@@ -8515,14 +8515,21 @@
         "type": "object"
       },
       "UpdatePlatformExtensionGovernanceRequest": {
-        "description": "Admin payload to replace platform visibility and optionally PM entitlements.",
+        "description": "Admin payload to replace platform visibility.\n\n`entitled_operator_user_ids` is accepted as a deprecated compatibility field\nfor older clients, but entitlement rows are managed only by the dedicated\n`/api/extensions/entitlements` endpoints.",
         "properties": {
           "entitled_operator_user_ids": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Entitled Operator User Ids",
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entitled Operator User Ids"
           },
           "visibility": {
             "$ref": "#/components/schemas/PlatformExtensionVisibility"

@@ -1345,10 +1345,15 @@ class PlatformExtensionGovernanceRecord(BaseModel):
 
 
 class UpdatePlatformExtensionGovernanceRequest(BaseModel):
-    """Admin payload to replace platform visibility and optionally PM entitlements."""
+    """Admin payload to replace platform visibility.
+
+    `entitled_operator_user_ids` is accepted as a deprecated compatibility field
+    for older clients, but entitlement rows are managed only by the dedicated
+    `/api/extensions/entitlements` endpoints.
+    """
 
     visibility: PlatformExtensionVisibility
-    entitled_operator_user_ids: list[str] = Field(default_factory=list)
+    entitled_operator_user_ids: list[str] | None = None
 
 
 class UpdatePlatformExtensionEntitlementRequest(BaseModel):

@@ -252,19 +252,19 @@ run data and `agent_changes`.
 
 ### Scenario 7 — Extension-first PM assignment and project-local customization
 
-**Story**: Admin authorizes one extension for a project, PM assigns it to one
-concrete target agent, then edits the derived project-local copy without using
-the raw skill-governance page.
+**Story**: Admin grants one extension entitlement to a PM user, PM assigns it to
+one concrete target agent in a project they manage, then edits the derived
+project-local copy without using the raw skill-governance page.
 
 | Step | Agent action | Assertions |
 |------|-------------|------------|
-| 1 | Admin authorizes one extension for the project | Authorization record is distinct from install state and concrete assignment rows, with default `can_edit_local_copy=true`, `can_pin_version=true`, and `can_upgrade_version=true` |
-| 2 | PM opens project settings | PM sees only authorized extensions in `project-extension-operations`; raw skill governance is not the main PM surface |
+| 1 | Admin grants one PM user entitlement for the extension | Entitlement record is distinct from install state and concrete assignment rows, with default `can_assign=true`, `can_edit_local_copy=true`, `can_pin_version=true`, and `can_upgrade_version=true` |
+| 2 | PM opens project settings | PM sees only entitled extensions in `project-extension-operations`; raw skill governance is not the main PM surface |
 | 3 | PM assigns the extension to one concrete Keeper or Scout target | Assignment uses concrete `target_agent_id` semantics and materializes extension-managed installed-skill copies |
 | 4 | Project detail/runtime reads the assignment | Derived installed copies expose `managed_by_extensions`, `local_path`, and `local_state` so extension context can open the local editor |
 | 5 | PM edits the installed local copy from extension context | Edit API/dashboard persists `SKILL.md` and `scripts/run.py`, keeps the shared template unchanged, and marks the local copy dirty |
 | 6 | Admin revokes `can_edit_local_copy` and PM retries | Dashboard disables the edit action and backend rejects the edit if attempted directly |
-| 7 | PM unassigns the extension | Runtime capability is revoked and the assignment disappears from the PM extension surface without mutating shared templates |
+| 7 | PM unassigns the extension while entitlement remains active | Runtime capability is revoked and the assignment disappears from the PM extension surface without mutating shared templates |
 | 8 | Runtime or project detail reads one legacy installed assignment with no `local_path` yet | The system lazy-backfills a deterministic agent-local copy when the template is still available, persists `local_path` / `materialized_fingerprint`, and keeps the runtime working |
 | 9 | Runtime or project detail reads one legacy installed assignment whose exact historical template is no longer available | The system preserves the legacy assignment without a silent overwrite, reports no local copy yet, and still allows admin compatibility operations to move that assignment onto the new lane |
 

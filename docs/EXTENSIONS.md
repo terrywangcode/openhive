@@ -214,7 +214,9 @@ The permission model has five distinct layers:
 1. platform governance: admins install, enable, remove, sync sources, and set
    whether each extension is `hidden`, `internal`, or `published`
 2. PM visibility: PM extension discovery shows all platform-visible extensions
-   (`internal` or `published`) even when the PM does not yet have usage rights
+   (`internal` or `published`) even when the PM does not yet have usage rights;
+   a direct PM entitlement also makes an otherwise `hidden` extension visible to
+   that PM only
 3. PM entitlement: admins grant or revoke extension usage rights for a PM user,
    including `can_assign`, `can_edit_local_copy`, `can_pin_version`,
    `can_upgrade_version`, `can_override_source`, and `can_promote_shared`
@@ -232,8 +234,9 @@ Current project rules:
   lifecycle/source-management surface
 - admin grants extension permissions to PM users, not directly to projects or
   agents
-- PM project operations require platform visibility, a PM user entitlement, and
-  normal project/agent access
+- PM project operations require a PM user entitlement and normal project/agent
+  access; platform-visible extensions can be discovered before entitlement, and
+  directly entitled hidden extensions are visible only to that PM
 - each PM entitlement can independently control `can_assign`,
   `can_edit_local_copy`, `can_pin_version`, `can_upgrade_version`,
   `can_override_source`, and `can_promote_shared`

@@ -326,7 +326,7 @@ def test_get_installed_skill_content_returns_materialized_files(tmp_path: Path) 
                 can_promote_shared=False,
             )
         ),
-        _scalar_result(MagicMock(extension_id="plugin.alpha", visibility="published")),
+        _scalar_result(MagicMock(extension_id="plugin.alpha", visibility="hidden")),
     ]
     client = _build_app(workspace=workspace, session=session)
 
@@ -418,7 +418,7 @@ def test_update_installed_skill_content_marks_copy_dirty_and_audits(tmp_path: Pa
                 can_promote_shared=False,
             )
         ),
-        _scalar_result(MagicMock(extension_id="plugin.alpha", visibility="published")),
+        _scalar_result(MagicMock(extension_id="plugin.alpha", visibility="hidden")),
     ]
     client = _build_app(workspace=workspace, session=session)
 

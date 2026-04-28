@@ -1430,7 +1430,7 @@ export interface UpdatePlatformExtensionEntitlementRequest {
 }
 
 export interface UpdatePlatformExtensionGovernanceRequest {
-  entitled_operator_user_ids?: string[];
+  entitled_operator_user_ids?: string[] | null;
   visibility: PlatformExtensionVisibility;
 }
 

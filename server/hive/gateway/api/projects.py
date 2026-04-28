@@ -2677,7 +2677,7 @@ async def _require_pm_extension_edit_right(
             session=session,
             extension_id=extension_id,
         )
-        if governance is None or cast(_PlatformExtensionGovernanceRow, governance).visibility == "hidden":
+        if governance is None:
             blocked_extensions.append(extension_id)
             continue
         entitlement_row = cast(_PlatformExtensionEntitlementRow, entitlement)

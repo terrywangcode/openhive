@@ -9,7 +9,9 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { SelectField } from "@/components/ui/select-field";
 import { Surface } from "@/components/ui/surface";
 import { ApiError, extensionsApi, projectsApi } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
+import { useE2eMocks } from "@/lib/e2e-mocks";
 import {
   describeExtensionSourceType,
   describeExtensionTrustTier,
@@ -63,6 +65,10 @@ export function ProjectExtensionOperationsSection({
 }) {
   const queryClient = useQueryClient();
   const { language, t } = useDashboardLanguage();
+  const { user } = useAuth();
+  const e2eMocks = useE2eMocks();
+  const effectiveUser = e2eMocks ? (e2eMocks.authenticated ? e2eMocks.mockUser : null) : user;
+  const currentUserKey = effectiveUser?.username ?? "anonymous";
   const [selectedTargetAgentId, setSelectedTargetAgentId] = useState<string>(
     project.agents.find((agent) => agent.agent_type === "keeper")?.agent_id
       ?? project.scouts[0]?.agent_id
@@ -78,8 +84,9 @@ export function ProjectExtensionOperationsSection({
   const [pendingVersionConflict, setPendingVersionConflict] = useState<PendingVersionConflict | null>(null);
 
   const usableQuery = useQuery({
-    queryKey: ["project-usable-extensions", projectId],
+    queryKey: ["project-usable-extensions", projectId, currentUserKey],
     queryFn: () => extensionsApi.listProjectUsable(projectId),
+    staleTime: 0,
   });
 
   const targetOptions = useMemo<SkillTargetOption[]>(
@@ -399,7 +406,7 @@ export function ProjectExtensionOperationsSection({
                     <Button
                       size="sm"
                       variant="secondary"
-                      disabled={!targetReady || unassignMutation.isPending}
+                      disabled={!targetReady || !canAssign || unassignMutation.isPending}
                       onClick={() => {
                         setNotice(null);
                         unassignMutation.mutate(item);
