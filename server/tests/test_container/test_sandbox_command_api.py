@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 import time
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -141,7 +142,10 @@ def test_command_api_status_includes_bounded_output_preview_and_full_logs(tmp_pa
         headers={"X-Project-Id": "proj_1"},
         json={
             "project_id": "proj_1",
-            "command": ["pytest", "-q", "./test_noisy.py"],
+            # Use the active test interpreter so the subprocess can find pytest
+            # even when CI invokes the suite outside `uv run` and omits the
+            # virtualenv bin directory from PATH.
+            "command": [sys.executable, "-m", "pytest", "-q", "./test_noisy.py"],
             "cwd": str(tmp_path),
         },
     )

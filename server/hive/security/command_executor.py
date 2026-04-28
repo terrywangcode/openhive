@@ -254,7 +254,23 @@ class ControlledCommandExecutor:
                 f"Unsupported {command_name} subcommand {subcommand!r}. Allowed: {sorted(spec.allowed_subcommands)}"
             )
 
+        if self._is_python_pytest_invocation(command_name=command_name, argv=argv):
+            self._validate_python_pytest_args(argv)
+            return
+
         self._validate_args(spec, argv, command_name=command_name)
+
+    @staticmethod
+    def _is_python_pytest_invocation(*, command_name: str, argv: list[str]) -> bool:
+        return command_name in {"python", "python3"} and len(argv) >= 3 and argv[1] == "-m" and argv[2] == "pytest"
+
+    def _validate_python_pytest_args(self, argv: list[str]) -> None:
+        # `python -m pytest` is the stable form inside CI virtualenvs where the
+        # `pytest` console script is not guaranteed to be on PATH. Keep its
+        # argument policy identical to direct `pytest` rather than opening a
+        # broader Python flag surface.
+        pytest_spec = _COMMAND_SPECS["pytest"]
+        self._validate_args(pytest_spec, ["pytest", *argv[3:]], command_name="pytest")
 
     def _validate_args(self, spec: _CommandSpec, argv: list[str], *, command_name: str) -> None:
         skip_next = False

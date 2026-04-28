@@ -131,15 +131,15 @@ describe("AdminPage access state", () => {
     renderAdminAccessPage();
 
     expect(await screen.findByRole("heading", { name: "Activation and external identity" })).toBeInTheDocument();
-    expect(await screen.findByRole("cell", { name: "user-01", exact: true })).toBeInTheDocument();
+    expect(await screen.findByRole("cell", { name: /^user-01$/ })).toBeInTheDocument();
     expect(screen.getByText(/1-10 of 12 users/)).toBeInTheDocument();
-    expect(screen.queryByRole("cell", { name: "user-11", exact: true })).not.toBeInTheDocument();
+    expect(screen.queryByRole("cell", { name: /^user-11$/ })).not.toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Page 2" }));
 
     expect(await screen.findByText(/11-12 of 12 users/)).toBeInTheDocument();
-    expect(screen.getByRole("cell", { name: "user-11", exact: true })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: /^user-11$/ })).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Edit external ID" })).not.toHaveLength(0);
-    expect(screen.queryByRole("cell", { name: "user-01", exact: true })).not.toBeInTheDocument();
+    expect(screen.queryByRole("cell", { name: /^user-01$/ })).not.toBeInTheDocument();
   });
 });
