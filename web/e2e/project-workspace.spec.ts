@@ -98,6 +98,7 @@ test.describe("Project workspace routes", () => {
     });
 
     await page.getByRole("button", { name: "Approve patch" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Approve patch" }).click();
 
     await expect(page.getByRole("button", { name: "Approve patch" })).toHaveCount(0);
     await expect(page.getByText("Patch is not applied yet.")).toHaveCount(0);

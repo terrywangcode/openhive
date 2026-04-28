@@ -7,7 +7,7 @@ test.describe("Admin page", () => {
     await page.goto("/admin");
     await expect(page.getByText("Loading...")).not.toBeVisible({ timeout: 15000 });
 
-    const container = page.getByTestId("admin-page-container");
+    const container = page.getByTestId("admin-overview-page");
     await expect(container).toBeVisible({ timeout: 10000 });
 
     const box = await container.boundingBox();
@@ -17,31 +17,20 @@ test.describe("Admin page", () => {
 
   test("renders user table with users", async ({ page }) => {
     await loginAs(page);
-    await page.goto("/admin");
+    await page.goto("/admin/access");
     await expect(page.getByText("Loading...")).not.toBeVisible({ timeout: 15000 });
 
-    const queenMonitorSection = page.locator("#queen-monitor");
-    const platformAiSection = page.locator("#platform-ai-settings");
-    const providerManagementSection = page.locator("#provider-management");
     const authorizedUsersSection = page.locator("#authorized-users");
+    const inviteCodesSection = page.locator("#invite-codes");
 
-    await expect(queenMonitorSection.getByRole("heading", { name: "Queen Monitor" })).toBeVisible({ timeout: 10000 });
-    await expect(platformAiSection.getByRole("heading", { name: "Platform AI Settings" })).toBeVisible({ timeout: 10000 });
-    await expect(providerManagementSection.getByRole("heading", { name: "Provider management" })).toBeVisible({ timeout: 10000 });
-    await expect(platformAiSection.getByText(/shared AI profile catalog/i)).toBeVisible({ timeout: 10000 });
-    await expect(platformAiSection.getByText(/Profiles: 3/i)).toBeVisible({ timeout: 10000 });
-    await expect(queenMonitorSection.getByText(/Consecutive healthy/i)).toBeVisible({ timeout: 10000 });
-    await expect(queenMonitorSection.getByText(/Missed runs in 24h/i)).toBeVisible({ timeout: 10000 });
-    await expect(queenMonitorSection.getByText(/Recent heartbeat runs/i)).toBeVisible({ timeout: 10000 });
-    await expect(page.getByRole("button", { name: "Manage AI settings" })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByRole("button", { name: "Manage providers" })).toBeVisible({ timeout: 10000 });
     await expect(authorizedUsersSection.getByRole("heading", { name: "Activation and Feishu binding" })).toBeVisible({ timeout: 10000 });
     await expect(authorizedUsersSection.getByRole("cell", { name: "viewer", exact: true })).toBeVisible({ timeout: 10000 });
+    await expect(inviteCodesSection.getByRole("heading", { name: "GatewayBot admission" })).toBeVisible({ timeout: 10000 });
   });
 
   test("warns before disabling provider-backed entries used by active profiles", async ({ page }) => {
     await loginAs(page);
-    await page.goto("/admin");
+    await page.goto("/admin/ai");
     await expect(page.getByText("Loading...")).not.toBeVisible({ timeout: 15000 });
 
     await page.getByRole("button", { name: "Manage providers" }).click();
@@ -65,7 +54,7 @@ test.describe("Admin page", () => {
 
   test("stores and clears a gateway-managed provider secret with masked reads only", async ({ page }) => {
     await loginAs(page);
-    await page.goto("/admin");
+    await page.goto("/admin/ai");
     await expect(page.getByText("Loading...")).not.toBeVisible({ timeout: 15000 });
 
     await page.getByRole("button", { name: "Manage providers" }).click();
@@ -90,7 +79,7 @@ test.describe("Admin page", () => {
 
   test("invite codes section is visible", async ({ page }) => {
     await loginAs(page);
-    await page.goto("/admin");
+    await page.goto("/admin/access");
     await expect(page.getByText("Loading...")).not.toBeVisible({ timeout: 15000 });
 
     const inviteCodesSection = page.locator("#invite-codes");
@@ -106,7 +95,7 @@ test.describe("Admin page", () => {
 
   test("generated invite code shows the exact GatewayBot command", async ({ page }) => {
     await loginAs(page);
-    await page.goto("/admin");
+    await page.goto("/admin/access");
     await expect(page.getByText("Loading...")).not.toBeVisible({ timeout: 15000 });
 
     await page.getByRole("button", { name: "Generate Code" }).click();
@@ -123,7 +112,7 @@ test.describe("Admin page", () => {
 
   test("shows user activation status in admin table", async ({ page }) => {
     await loginAs(page);
-    await page.goto("/admin");
+    await page.goto("/admin/access");
     await expect(page.getByText("Loading...")).not.toBeVisible({ timeout: 15000 });
 
     const authorizedUsersSection = page.locator("#authorized-users");
@@ -156,7 +145,7 @@ test.describe("Admin page", () => {
 
   test("can open platform audit from the Queen monitor", async ({ page }) => {
     await loginAs(page);
-    await page.goto("/admin");
+    await page.goto("/admin/platform");
     await expect(page.getByText("Loading...")).not.toBeVisible({ timeout: 15000 });
 
     const auditLink = page.getByRole("link", { name: "Open platform audit" });
