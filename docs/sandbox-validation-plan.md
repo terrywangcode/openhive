@@ -126,6 +126,15 @@ Current anchors:
 - `server/tests/test_k8s/test_sandbox_entrypoint.py::test_sandbox_executes_one_real_command_with_tmp_storage`
 - `server/tests/test_k8s/test_k8s_smoke.py::test_sandbox_executes_one_real_command`
 
+Latest proof:
+
+- 2026-04-28: Docker Desktop Kubernetes context `docker-desktop` ran
+  `HIVE_K8S_SMOKE=1 ... test_k8s_smoke.py -v --tb=short` successfully
+  (`8 passed`). This proved base manifest apply, Gateway/Agent/Sandbox
+  readiness, Gateway and Agent `/healthz`, one real in-cluster sandbox command,
+  and Sandbox-to-Agent NetworkPolicy denial. It did not exercise the live
+  dashboard flow or provider-backed `codex_cli` execution.
+
 ## Proposed Test Matrix
 
 | ID | Layer | Scenario | Setup | Pass Criteria |

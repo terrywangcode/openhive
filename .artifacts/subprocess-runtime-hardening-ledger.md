@@ -89,4 +89,16 @@
   - `cd server && /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m pytest tests/test_runtime/test_subprocess_env.py tests/test_runtime/test_command_output.py tests/test_runtime/test_command_runner.py tests/test_runtime/test_local_command_service.py tests/test_skills/test_pipeline.py tests/test_skills/test_pipeline_extra.py tests/test_acceptance/test_scenario_scout_skill.py tests/test_container/test_sandbox_command_api.py tests/test_container/test_dev_task_backends.py tests/test_agent/test_tools/test_project_command_executor.py tests/test_agent/test_tools/test_tool_orchestration.py -v` (86 passed)
   - `cd server && /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m ruff check hive/runtime/subprocess_env.py hive/runtime/command_output.py hive/runtime/command_runner.py hive/skills/pipeline.py hive/sandbox/local_command_service.py hive/sandbox/api.py hive/security/command_executor.py hive/container/dev_task_backends.py hive/agent/tools/orchestration.py hive/agent/tools/registry.py tests/test_runtime/test_subprocess_env.py tests/test_runtime/test_command_output.py tests/test_skills/test_pipeline_extra.py tests/test_container/test_sandbox_command_api.py tests/test_container/test_dev_task_backends.py tests/test_agent/test_tools/test_project_command_executor.py tests/test_agent/test_tools/test_tool_orchestration.py`
   - `cd /Users/terrywong/Downloads/vibe_coding/openhive && /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python scripts/verify/trust_boundary.py --python-executable /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python` (9 passed)
-- remaining follow-up: live dashboard, live provider-backed `codex_cli`, and K8s proof were not run in this local source-test pass and remain `blocked_by_environment`.
+- remaining follow-up: live dashboard and live provider-backed `codex_cli` proof remain `blocked_by_environment`; K8s smoke proof was run later and is recorded below as `live_proven`.
+
+## K8s Smoke Proof - Docker Desktop
+
+- status: `done`
+- proof level: `live_proven`
+- cluster: Docker Desktop Kubernetes context `docker-desktop`, node `desktop-control-plane`, Kubernetes `v1.34.3`
+- files changed: `.artifacts/subprocess-runtime-hardening-ledger.md`, `docs/issue-drafts/subprocess-runtime-hardening-gap-closure-codex-checklist.md`, `docs/sandbox-validation-plan.md`
+- tests run:
+  - `HIVE_K8S_SMOKE=1 /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m pytest server/tests/test_k8s/test_k8s_smoke.py -v --tb=short` (8 passed in 90.22s)
+  - `kubectl get ns` after test cleanup showed only default Kubernetes namespaces, confirming the smoke test removed `openhive`, `hive-agents`, and `hive-sandbox`
+- proof covered: base manifest apply, gateway/agent/sandbox readiness, gateway and agent `/healthz`, one real in-cluster sandbox command through the command API, and sandbox-to-agent NetworkPolicy denial.
+- remaining follow-up: live dashboard/full-stack user-flow and provider-backed `codex_cli` proof remain `blocked_by_environment` because no live dashboard/provider credentials were exercised in this K8s smoke.

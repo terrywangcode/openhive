@@ -83,5 +83,5 @@ Proof levels: `source_only`, `tested`, `live_proven`, `blocked_by_environment`.
 ## Phase I - Final Validation And Stop Conditions
 
 - [x] Run the strongest reachable source validation for completed slices.
-- [x] Record remaining environment-gated proof as `blocked_by_environment`.
-- proof level: `tested`; live/K8s/provider proof `blocked_by_environment`
+- [x] Record remaining environment-gated proof: K8s smoke is `live_proven`; live dashboard/provider proof remains `blocked_by_environment`.
+- proof level: `tested`; K8s smoke `live_proven`; live dashboard/provider proof `blocked_by_environment`
