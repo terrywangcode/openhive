@@ -12,7 +12,13 @@ import yaml
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from hive.db.models import AgentChange, ExtensionAssignment, ProjectExtensionAuthorization
+from hive.db.models import (
+    AgentChange,
+    ExtensionAssignment,
+    PlatformExtensionEntitlement,
+    PlatformExtensionGovernance,
+    ProjectExtensionAuthorization,
+)
 from hive.extensions.catalog import MarketplaceSourceRecord, MarketplaceSourceType
 from hive.extensions.hub import LocalExtensionMarketplaceService
 from hive.extensions.state import InstalledExtensionStateStore, MarketplaceSourceStateStore
@@ -384,6 +390,37 @@ def _build_project_extension_authorization(
     )
 
 
+def _build_platform_extension_governance(
+    *,
+    extension_id: str = "plugin.alpha",
+    visibility: str = "published",
+    updated_by: str = "ou_admin",
+) -> PlatformExtensionGovernance:
+    return PlatformExtensionGovernance(
+        extension_id=extension_id,
+        visibility=visibility,
+        created_at=datetime(2026, 4, 28, 9, 0, 0),
+        updated_at=datetime(2026, 4, 28, 9, 5, 0),
+        updated_by=updated_by,
+    )
+
+
+def _build_platform_extension_entitlement(
+    *,
+    extension_id: str = "plugin.alpha",
+    operator_user_id: str = "ou_pm1",
+    updated_by: str = "ou_admin",
+) -> PlatformExtensionEntitlement:
+    return PlatformExtensionEntitlement(
+        id=1,
+        extension_id=extension_id,
+        operator_user_id=operator_user_id,
+        created_at=datetime(2026, 4, 28, 9, 0, 0),
+        updated_at=datetime(2026, 4, 28, 9, 5, 0),
+        updated_by=updated_by,
+    )
+
+
 class _FakeSyncClient:
     def __init__(self, entries: list[SyncedCatalogEntry] | None = None) -> None:
         self._entries = tuple(entries or [])
@@ -572,6 +609,69 @@ def test_platform_extension_routes_require_admin(
     assert "Only admins" in response.json()["detail"]
     session.add.assert_not_called()
     session.commit.assert_not_awaited()
+
+
+def test_update_platform_extension_governance_sets_visibility_and_entitlements(tmp_path: Path) -> None:
+    app, _service, session = _build_app(tmp_path)
+    session.execute.side_effect = [
+        _scalar_result(None),
+        _scalar_result_many([]),
+    ]
+    session.flush = AsyncMock()
+
+    client = TestClient(app)
+    response = client.put(
+        "/api/extensions/governance/plugin.alpha",
+        json={"visibility": "internal", "entitled_operator_user_ids": ["ou_pm1", "ou_pm1", "ou_pm2"]},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["extension_id"] == "plugin.alpha"
+    assert payload["visibility"] == "internal"
+    assert payload["entitled_operator_user_ids"] == ["ou_pm1", "ou_pm2"]
+    added_rows = [call.args[0] for call in session.add.call_args_list]
+    assert any(isinstance(row, PlatformExtensionGovernance) for row in added_rows)
+    assert sum(isinstance(row, PlatformExtensionEntitlement) for row in added_rows) == 2
+    audit_rows = [row for row in added_rows if isinstance(row, AgentChange)]
+    assert any(row.change_type == "extension_platform_governance_update" for row in audit_rows)
+    session.commit.assert_awaited_once()
+
+
+def test_list_platform_extension_governance_requires_admin(tmp_path: Path) -> None:
+    app, _service, _session = _build_app(tmp_path, user_role="pm", user_id="ou_pm1")
+
+    client = TestClient(app)
+    response = client.get("/api/extensions/governance")
+
+    assert response.status_code == 403
+
+
+def test_visible_extension_catalog_filters_by_platform_visibility(tmp_path: Path) -> None:
+    app, _service, session = _build_app(tmp_path, user_role="pm", user_id="ou_pm1")
+    governance_rows = [
+        _build_platform_extension_governance(extension_id="plugin.alpha", visibility="published"),
+        _build_platform_extension_governance(extension_id="plugin.review", visibility="hidden"),
+        _build_platform_extension_governance(extension_id="plugin.beta", visibility="internal"),
+    ]
+    entitlement_rows = [
+        _build_platform_extension_entitlement(extension_id="plugin.beta", operator_user_id="ou_pm1"),
+    ]
+    session.execute.side_effect = [
+        _scalar_result_many(governance_rows),
+        _scalar_result_many(entitlement_rows),
+    ]
+
+    client = TestClient(app)
+    response = client.get("/api/extensions/visible-catalog")
+
+    assert response.status_code == 200
+    payload = response.json()
+    visible_ids = {item["catalog"]["extension_id"] for item in payload["items"]}
+    assert "plugin.alpha" in visible_ids
+    assert "plugin.beta" in visible_ids
+    assert "plugin.review" not in visible_ids
+    assert "plugin.governed.browser" not in visible_ids
 
 
 def test_list_extension_catalog_supports_filters(tmp_path: Path) -> None:
@@ -981,6 +1081,10 @@ def test_list_project_authorized_extensions_filters_to_current_pm(tmp_path: Path
     )
     session.execute.side_effect = [
         _scalar_result_many([visible_auth, hidden_auth]),
+        _scalar_result_many(
+            [_build_platform_extension_governance(extension_id="plugin.alpha", visibility="published")]
+        ),
+        _scalar_result_many([]),
         _scalar_result_many([assignment]),
     ]
 
@@ -995,6 +1099,52 @@ def test_list_project_authorized_extensions_filters_to_current_pm(tmp_path: Path
     assert payload["items"][0]["installed"]["enabled"] is True
     assert payload["items"][0]["authorization"]["rights"]["can_edit_local_copy"] is True
     assert payload["items"][0]["assignments"][0]["extension_id"] == "plugin.alpha"
+
+
+def test_project_authorized_extensions_filters_hidden_platform_visibility_for_pm(tmp_path: Path) -> None:
+    app, _service, session = _build_app(tmp_path, user_role="pm", user_id="ou_pm1")
+    session.get.side_effect = lambda model, row_id: (
+        _build_project(pm_user_id="ou_pm1") if row_id == "proj-001" else None
+    )
+    authorization = _build_project_extension_authorization(
+        extension_id="plugin.alpha",
+        can_assign=True,
+    )
+    session.execute.side_effect = [
+        _scalar_result_many([authorization]),
+        _scalar_result_many([_build_platform_extension_governance(extension_id="plugin.alpha", visibility="hidden")]),
+        _scalar_result_many([]),
+        _scalar_result_many([]),
+    ]
+
+    client = TestClient(app)
+    response = client.get("/api/extensions/projects/proj-001/authorized")
+
+    assert response.status_code == 200
+    assert response.json()["items"] == []
+    assert response.json()["total"] == 0
+
+
+def test_project_authorized_extensions_keeps_hidden_platform_visibility_for_admin(tmp_path: Path) -> None:
+    app, _service, session = _build_app(tmp_path)
+    session.get.side_effect = lambda model, row_id: _build_project() if row_id == "proj-001" else None
+    authorization = _build_project_extension_authorization(
+        extension_id="plugin.alpha",
+        can_assign=True,
+    )
+    session.execute.side_effect = [
+        _scalar_result_many([authorization]),
+        _scalar_result_many([_build_platform_extension_governance(extension_id="plugin.alpha", visibility="hidden")]),
+        _scalar_result_many([]),
+        _scalar_result_many([]),
+    ]
+
+    client = TestClient(app)
+    response = client.get("/api/extensions/projects/proj-001/authorized")
+
+    assert response.status_code == 200
+    assert response.json()["total"] == 1
+    assert response.json()["items"][0]["catalog"]["extension_id"] == "plugin.alpha"
 
 
 def test_delete_project_extension_authorization_returns_removed_record(tmp_path: Path) -> None:

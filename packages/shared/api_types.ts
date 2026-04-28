@@ -648,9 +648,19 @@ export interface ListMarketplaceSourcesResponse {
   items?: MarketplaceSourceRecord[];
 }
 
+export interface ListPlatformExtensionGovernanceResponse {
+  items?: PlatformExtensionGovernanceRecord[];
+  total?: number;
+}
+
 export interface ListProjectExtensionAuthorizationsResponse {
   items?: ProjectExtensionAuthorizationRecord[];
   total: number;
+}
+
+export interface ListVisibleExtensionCatalogResponse {
+  items?: VisibleExtensionCatalogItem[];
+  total?: number;
 }
 
 export interface LocalChatRoomDetail {
@@ -737,6 +747,17 @@ export interface PlatformAISettings_Output {
   updated_at?: string | null;
   updated_by?: string | null;
 }
+
+export interface PlatformExtensionGovernanceRecord {
+  created_at?: string | null;
+  entitled_operator_user_ids?: string[];
+  extension_id: string;
+  updated_at?: string | null;
+  updated_by?: string | null;
+  visibility?: PlatformExtensionVisibility;
+}
+
+export type PlatformExtensionVisibility = "hidden" | "internal" | "published";
 
 export interface PlatformHealth {
   agents: AgentPoolHealth;
@@ -1381,6 +1402,11 @@ export interface UpdateExtensionAssignmentVersionResponse {
   version: string;
 }
 
+export interface UpdatePlatformExtensionGovernanceRequest {
+  entitled_operator_user_ids?: string[];
+  visibility: PlatformExtensionVisibility;
+}
+
 export interface UpdateScoutRequest {
   channel_id?: string | null;
   chat_id?: string | null;
@@ -1408,6 +1434,11 @@ export interface ValidationError {
   loc: (string | number)[];
   msg: string;
   type: string;
+}
+
+export interface VisibleExtensionCatalogItem {
+  catalog: ExtensionCatalogRecord;
+  governance: PlatformExtensionGovernanceRecord;
 }
 
 export interface WorkspaceFileEntryInfo {
@@ -1698,7 +1729,9 @@ export interface components {
     ListExtensionCatalogResponse: ListExtensionCatalogResponse;
     ListInstalledExtensionsResponse: ListInstalledExtensionsResponse;
     ListMarketplaceSourcesResponse: ListMarketplaceSourcesResponse;
+    ListPlatformExtensionGovernanceResponse: ListPlatformExtensionGovernanceResponse;
     ListProjectExtensionAuthorizationsResponse: ListProjectExtensionAuthorizationsResponse;
+    ListVisibleExtensionCatalogResponse: ListVisibleExtensionCatalogResponse;
     LocalChatRoomDetail: LocalChatRoomDetail;
     LocalChatRoomSummary: LocalChatRoomSummary;
     LoginRequest: LoginRequest;
@@ -1710,6 +1743,8 @@ export interface components {
     OrphanedProjectInfo: OrphanedProjectInfo;
     "PlatformAISettings-Input": PlatformAISettings_Input;
     "PlatformAISettings-Output": PlatformAISettings_Output;
+    PlatformExtensionGovernanceRecord: PlatformExtensionGovernanceRecord;
+    PlatformExtensionVisibility: PlatformExtensionVisibility;
     PlatformHealth: PlatformHealth;
     PostLocalChatRoomMessageRequest: PostLocalChatRoomMessageRequest;
     PostRunReviewCandidate: PostRunReviewCandidate;
@@ -1781,11 +1816,13 @@ export interface components {
     UpdateChannelRequest: UpdateChannelRequest;
     UpdateExtensionAssignmentVersionRequest: UpdateExtensionAssignmentVersionRequest;
     UpdateExtensionAssignmentVersionResponse: UpdateExtensionAssignmentVersionResponse;
+    UpdatePlatformExtensionGovernanceRequest: UpdatePlatformExtensionGovernanceRequest;
     UpdateScoutRequest: UpdateScoutRequest;
     UpdateUserFeishuBindingRequest: UpdateUserFeishuBindingRequest;
     UpdateUserStatusRequest: UpdateUserStatusRequest;
     UpdateUserStatusResponse: UpdateUserStatusResponse;
     ValidationError: ValidationError;
+    VisibleExtensionCatalogItem: VisibleExtensionCatalogItem;
     WorkspaceFileEntryInfo: WorkspaceFileEntryInfo;
     WorkspaceListRequest: WorkspaceListRequest;
     WorkspaceListResponse: WorkspaceListResponse;
@@ -1904,6 +1941,12 @@ export interface paths {
   "/api/extensions/catalog": {
     get: { parameters: { query?: { type?: "blueprint" | "bundle" | "plugin" | "skill_pack" | null; source_type?: "built_in" | "community_registry" | "local_upload" | "private_registry" | null; trust_tier?: TrustTier | null; installed?: boolean | null; enabled?: boolean | null; q?: string | null; channel_provider?: string | null } }; responses: { 200: { content: { "application/json": ListExtensionCatalogResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
+  "/api/extensions/governance": {
+    get: { responses: { 200: { content: { "application/json": ListPlatformExtensionGovernanceResponse } } } };
+  };
+  "/api/extensions/governance/{extension_id}": {
+    put: { parameters: { path: { extension_id: string } }; requestBody: { content: { "application/json": UpdatePlatformExtensionGovernanceRequest } }; responses: { 200: { content: { "application/json": PlatformExtensionGovernanceRecord } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
   "/api/extensions/install": {
     post: { requestBody: { content: { "application/json": InstallExtensionRequest } }; responses: { 200: { content: { "application/json": InstallExtensionResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
@@ -1928,6 +1971,9 @@ export interface paths {
   };
   "/api/extensions/unassign": {
     post: { requestBody: { content: { "application/json": UnassignExtensionRequest } }; responses: { 200: { content: { "application/json": ProjectExtensionAssignment } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/extensions/visible-catalog": {
+    get: { responses: { 200: { content: { "application/json": ListVisibleExtensionCatalogResponse } } } };
   };
   "/api/extensions/{extension_id}": {
     delete: { parameters: { path: { extension_id: string } }; responses: { 200: { content: { "application/json": SetExtensionEnabledResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };

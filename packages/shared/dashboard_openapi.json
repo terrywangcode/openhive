@@ -3811,6 +3811,25 @@
         "title": "ListMarketplaceSourcesResponse",
         "type": "object"
       },
+      "ListPlatformExtensionGovernanceResponse": {
+        "description": "Admin platform extension governance listing.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PlatformExtensionGovernanceRecord"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "default": 0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "title": "ListPlatformExtensionGovernanceResponse",
+        "type": "object"
+      },
       "ListProjectExtensionAuthorizationsResponse": {
         "description": "Project-scoped extension authorization listing.",
         "properties": {
@@ -3830,6 +3849,25 @@
           "total"
         ],
         "title": "ListProjectExtensionAuthorizationsResponse",
+        "type": "object"
+      },
+      "ListVisibleExtensionCatalogResponse": {
+        "description": "Role-aware platform-visible extension discovery response.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VisibleExtensionCatalogItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "default": 0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "title": "ListVisibleExtensionCatalogResponse",
         "type": "object"
       },
       "LocalChatRoomDetail": {
@@ -4297,6 +4335,74 @@
         ],
         "title": "PlatformAISettings",
         "type": "object"
+      },
+      "PlatformExtensionGovernanceRecord": {
+        "description": "Admin-managed platform visibility state for one extension.",
+        "properties": {
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "entitled_operator_user_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Entitled Operator User Ids",
+            "type": "array"
+          },
+          "extension_id": {
+            "title": "Extension Id",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/PlatformExtensionVisibility",
+            "default": "hidden"
+          }
+        },
+        "required": [
+          "extension_id"
+        ],
+        "title": "PlatformExtensionGovernanceRecord",
+        "type": "object"
+      },
+      "PlatformExtensionVisibility": {
+        "enum": [
+          "hidden",
+          "internal",
+          "published"
+        ],
+        "type": "string"
       },
       "PlatformHealth": {
         "description": "Top-level platform health status exposed to the dashboard.",
@@ -8303,6 +8409,26 @@
         "title": "UpdateExtensionAssignmentVersionResponse",
         "type": "object"
       },
+      "UpdatePlatformExtensionGovernanceRequest": {
+        "description": "Admin payload to replace platform visibility and internal PM entitlements.",
+        "properties": {
+          "entitled_operator_user_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Entitled Operator User Ids",
+            "type": "array"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/PlatformExtensionVisibility"
+          }
+        },
+        "required": [
+          "visibility"
+        ],
+        "title": "UpdatePlatformExtensionGovernanceRequest",
+        "type": "object"
+      },
       "UpdateScoutRequest": {
         "description": "Request to update an existing Scout's configuration.\n\nAll fields optional \u2014 only provided fields are updated.\nChanging chat_id updates the routing key; the old config files on disk\nare kept at their original path (config_path is updated in the DB).",
         "properties": {
@@ -8473,6 +8599,23 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "VisibleExtensionCatalogItem": {
+        "description": "One platform-visible extension for the current PM.",
+        "properties": {
+          "catalog": {
+            "$ref": "#/components/schemas/ExtensionCatalogRecord"
+          },
+          "governance": {
+            "$ref": "#/components/schemas/PlatformExtensionGovernanceRecord"
+          }
+        },
+        "required": [
+          "catalog",
+          "governance"
+        ],
+        "title": "VisibleExtensionCatalogItem",
         "type": "object"
       },
       "WorkspaceFileEntryInfo": {
@@ -11060,6 +11203,79 @@
         ]
       }
     },
+    "/api/extensions/governance": {
+      "get": {
+        "operationId": "list_platform_extension_governance_api_extensions_governance_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListPlatformExtensionGovernanceResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Platform Extension Governance",
+        "tags": [
+          "extensions"
+        ]
+      }
+    },
+    "/api/extensions/governance/{extension_id}": {
+      "put": {
+        "operationId": "update_platform_extension_governance_api_extensions_governance__extension_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "extension_id",
+            "required": true,
+            "schema": {
+              "title": "Extension Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePlatformExtensionGovernanceRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformExtensionGovernanceRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Platform Extension Governance",
+        "tags": [
+          "extensions"
+        ]
+      }
+    },
     "/api/extensions/install": {
       "post": {
         "operationId": "install_extension_api_extensions_install_post",
@@ -11431,6 +11647,27 @@
           }
         },
         "summary": "Unassign Extension",
+        "tags": [
+          "extensions"
+        ]
+      }
+    },
+    "/api/extensions/visible-catalog": {
+      "get": {
+        "operationId": "list_visible_extension_catalog_api_extensions_visible_catalog_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListVisibleExtensionCatalogResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List Visible Extension Catalog",
         "tags": [
           "extensions"
         ]

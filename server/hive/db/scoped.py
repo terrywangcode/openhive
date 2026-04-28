@@ -34,6 +34,8 @@ from hive.db.models import (
     LlmUsage,
     MemoryChunk,
     PlatformAuthorizedUser,
+    PlatformExtensionEntitlement,
+    PlatformExtensionGovernance,
     PostRunReviewCandidate,
     Project,
     ProjectExtensionAuthorization,
@@ -70,6 +72,8 @@ _TABLE_MAP: dict[str, Any] = {
     "llm_usage": LlmUsage,
     "memory_chunks": MemoryChunk,
     "platform_authorized_users": PlatformAuthorizedUser,
+    "platform_extension_governance": PlatformExtensionGovernance,
+    "platform_extension_entitlements": PlatformExtensionEntitlement,
     "invite_codes": InviteCode,
     "token_usage_rollups": TokenUsageRollup,
 }

@@ -470,6 +470,48 @@ class ProjectExtensionAuthorization(Base):
     )
 
 
+class PlatformExtensionGovernance(Base):
+    __tablename__ = "platform_extension_governance"
+
+    extension_id = Column(String(120), primary_key=True)
+    visibility = Column(String(32), nullable=False, default="hidden")
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+    updated_by = Column(String(128), nullable=False)
+
+    __table_args__ = (
+        Index("idx_platform_extension_governance_visibility", "visibility", "updated_at"),
+    )
+
+
+class PlatformExtensionEntitlement(Base):
+    __tablename__ = "platform_extension_entitlements"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    extension_id = Column(
+        String(120),
+        ForeignKey("platform_extension_governance.extension_id"),
+        nullable=False,
+    )
+    operator_user_id = Column(String(128), nullable=False)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+    updated_by = Column(String(128), nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "extension_id",
+            "operator_user_id",
+            name="uq_platform_extension_entitlements_operator",
+        ),
+        Index(
+            "idx_platform_extension_entitlements_operator",
+            "operator_user_id",
+            "extension_id",
+        ),
+    )
+
+
 class CapabilityBundleAssignment(Base):
     __tablename__ = "capability_bundle_assignments"
 

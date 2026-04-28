@@ -1237,6 +1237,7 @@ type ExtensionRuntime = Literal["builtin", "sandboxed_package", "remote_plugin"]
 
 type ExtensionKind = Literal["plugin", "skill_pack", "bundle", "blueprint"]
 type ExtensionAssignmentType = Literal["project", "agent", "blueprint_default"]
+type PlatformExtensionVisibility = Literal["hidden", "internal", "published"]
 
 
 class ExtensionCatalogRecord(BaseModel):
@@ -1306,6 +1307,55 @@ class ListMarketplaceSourcesResponse(BaseModel):
     """Configured marketplace sources and their latest sync state."""
 
     items: list[MarketplaceSourceRecord] = Field(default_factory=list)
+
+
+class PlatformExtensionEntitlementRecord(BaseModel):
+    """One PM-specific platform visibility entitlement for an internal extension."""
+
+    extension_id: str
+    operator_user_id: str
+    created_at: datetime
+    updated_at: datetime
+    updated_by: str
+
+
+class PlatformExtensionGovernanceRecord(BaseModel):
+    """Admin-managed platform visibility state for one extension."""
+
+    extension_id: str
+    visibility: PlatformExtensionVisibility = "hidden"
+    entitled_operator_user_ids: list[str] = Field(default_factory=list)
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+    updated_by: str | None = None
+
+
+class UpdatePlatformExtensionGovernanceRequest(BaseModel):
+    """Admin payload to replace platform visibility and internal PM entitlements."""
+
+    visibility: PlatformExtensionVisibility
+    entitled_operator_user_ids: list[str] = Field(default_factory=list)
+
+
+class ListPlatformExtensionGovernanceResponse(BaseModel):
+    """Admin platform extension governance listing."""
+
+    items: list[PlatformExtensionGovernanceRecord] = Field(default_factory=list)
+    total: int = 0
+
+
+class VisibleExtensionCatalogItem(BaseModel):
+    """One platform-visible extension for the current PM."""
+
+    catalog: ExtensionCatalogRecord
+    governance: PlatformExtensionGovernanceRecord
+
+
+class ListVisibleExtensionCatalogResponse(BaseModel):
+    """Role-aware platform-visible extension discovery response."""
+
+    items: list[VisibleExtensionCatalogItem] = Field(default_factory=list)
+    total: int = 0
 
 
 class InstallExtensionRequest(BaseModel):

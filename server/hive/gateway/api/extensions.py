@@ -21,8 +21,12 @@ from packages.shared.api_types import (
     ListExtensionCatalogResponse,
     ListInstalledExtensionsResponse,
     ListMarketplaceSourcesResponse,
+    ListPlatformExtensionGovernanceResponse,
     ListProjectExtensionAuthorizationsResponse,
+    ListVisibleExtensionCatalogResponse,
     MarketplaceSourceRecord,
+    PlatformExtensionGovernanceRecord,
+    PlatformExtensionVisibility,
     ProjectExtensionAssignment,
     ProjectExtensionAuthorizationRecord,
     ProjectExtensionAuthorizationRights,
@@ -33,11 +37,21 @@ from packages.shared.api_types import (
     UnassignExtensionRequest,
     UpdateExtensionAssignmentVersionRequest,
     UpdateExtensionAssignmentVersionResponse,
+    UpdatePlatformExtensionGovernanceRequest,
+    VisibleExtensionCatalogItem,
 )
 from sqlalchemy import select
 
 from hive.config import load_group_config, load_project_config
-from hive.db.models import Agent, AgentChange, ExtensionAssignment, Project, ProjectExtensionAuthorization
+from hive.db.models import (
+    Agent,
+    AgentChange,
+    ExtensionAssignment,
+    PlatformExtensionEntitlement,
+    PlatformExtensionGovernance,
+    Project,
+    ProjectExtensionAuthorization,
+)
 from hive.extensions.activation import sync_extension_managed_skills_for_project
 from hive.extensions.catalog import MarketplaceSourceType as CatalogMarketplaceSourceType
 from hive.extensions.hub import (
@@ -109,6 +123,22 @@ class _ProjectExtensionAuthorizationRow(Protocol):
     updated_by: str
 
 
+class _PlatformExtensionGovernanceRow(Protocol):
+    extension_id: str
+    visibility: str
+    created_at: datetime
+    updated_at: datetime
+    updated_by: str
+
+
+class _PlatformExtensionEntitlementRow(Protocol):
+    extension_id: str
+    operator_user_id: str
+    created_at: datetime
+    updated_at: datetime
+    updated_by: str
+
+
 class _AgentRow(Protocol):
     project_id: str
 
@@ -135,6 +165,14 @@ def _as_project_extension_authorization_row(
     row: ProjectExtensionAuthorization,
 ) -> _ProjectExtensionAuthorizationRow:
     return cast(_ProjectExtensionAuthorizationRow, row)
+
+
+def _as_platform_extension_governance_row(row: PlatformExtensionGovernance) -> _PlatformExtensionGovernanceRow:
+    return cast(_PlatformExtensionGovernanceRow, row)
+
+
+def _as_platform_extension_entitlement_row(row: PlatformExtensionEntitlement) -> _PlatformExtensionEntitlementRow:
+    return cast(_PlatformExtensionEntitlementRow, row)
 
 
 def _as_agent_target_row(row: Agent) -> _AgentTargetRow:
@@ -314,6 +352,9 @@ async def list_project_authorized_extensions(
         rows=rows,
         current_user=current_user,
     )
+    governance_by_extension, entitlements_by_extension = await _load_platform_extension_visibility(
+        session=session,
+    )
     assignments = await _list_project_extension_assignments(
         session=session,
         project_id=project_id,
@@ -328,6 +369,13 @@ async def list_project_authorized_extensions(
     for row in visible_rows:
         catalog = catalog_lookup.get(row.extension_id)
         if catalog is None:
+            continue
+        governance = _serialize_platform_extension_governance_for_catalog(
+            extension_id=row.extension_id,
+            governance_by_extension=governance_by_extension,
+            entitlements_by_extension=entitlements_by_extension,
+        )
+        if not _platform_extension_is_visible_to_user(governance=governance, current_user=current_user):
             continue
         items.append(
             AuthorizedProjectExtensionItem(
@@ -347,6 +395,92 @@ async def list_project_authorized_extensions(
         items=items,
         total=len(items),
     )
+
+
+@router.get("/governance", response_model=ListPlatformExtensionGovernanceResponse)
+async def list_platform_extension_governance(
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    service: LocalExtensionMarketplaceService = Depends(get_extension_marketplace_service),
+) -> ListPlatformExtensionGovernanceResponse:
+    _require_admin_user(current_user)
+    governance_by_extension, entitlements_by_extension = await _load_platform_extension_visibility(
+        session=session,
+    )
+    items = [
+        _serialize_platform_extension_governance_for_catalog(
+            extension_id=catalog_item.extension_id,
+            governance_by_extension=governance_by_extension,
+            entitlements_by_extension=entitlements_by_extension,
+        )
+        for catalog_item in service.list_catalog_entries()
+    ]
+    return ListPlatformExtensionGovernanceResponse(items=items, total=len(items))
+
+
+@router.put("/governance/{extension_id}", response_model=PlatformExtensionGovernanceRecord)
+async def update_platform_extension_governance(
+    extension_id: str,
+    request: UpdatePlatformExtensionGovernanceRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    service: LocalExtensionMarketplaceService = Depends(get_extension_marketplace_service),
+) -> PlatformExtensionGovernanceRecord:
+    _require_admin_user(current_user)
+    catalog_entry = _find_catalog_extension_entry(service=service, extension_id=extension_id)
+    if catalog_entry is None:
+        raise HTTPException(status_code=404, detail=f"Extension {extension_id!r} was not found in the local catalog.")
+
+    record = await _upsert_platform_extension_governance(
+        session=session,
+        extension_id=extension_id,
+        visibility=request.visibility,
+        entitled_operator_user_ids=request.entitled_operator_user_ids,
+        updated_by=current_user["user_id"],
+    )
+    await _write_extension_audit_event(
+        session=session,
+        current_user=current_user,
+        change_type="extension_platform_governance_update",
+        description=(f"Updated platform extension governance for {extension_id!r}."),
+        payload={
+            "event_type": "extension_platform_governance_update",
+            "extension_id": extension_id,
+            "visibility": record.visibility,
+            "entitled_operator_user_ids": sorted(request.entitled_operator_user_ids),
+            "catalog_version": catalog_entry.version,
+        },
+    )
+    return record
+
+
+@router.get("/visible-catalog", response_model=ListVisibleExtensionCatalogResponse)
+async def list_visible_extension_catalog(
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    service: LocalExtensionMarketplaceService = Depends(get_extension_marketplace_service),
+) -> ListVisibleExtensionCatalogResponse:
+    governance_by_extension, entitlements_by_extension = await _load_platform_extension_visibility(
+        session=session,
+    )
+    items: list[VisibleExtensionCatalogItem] = []
+    for catalog_item in service.list_catalog_entries():
+        governance = _serialize_platform_extension_governance_for_catalog(
+            extension_id=catalog_item.extension_id,
+            governance_by_extension=governance_by_extension,
+            entitlements_by_extension=entitlements_by_extension,
+        )
+        if _platform_extension_is_visible_to_user(
+            governance=governance,
+            current_user=current_user,
+        ):
+            items.append(
+                VisibleExtensionCatalogItem(
+                    catalog=ExtensionCatalogRecord.model_validate(catalog_item.model_dump(mode="json")),
+                    governance=governance,
+                )
+            )
+    return ListVisibleExtensionCatalogResponse(items=items, total=len(items))
 
 
 @router.get("/catalog", response_model=ListExtensionCatalogResponse)
@@ -1140,6 +1274,160 @@ def _find_catalog_extension_entry(
     extension_id: str,
 ):
     return next((item for item in service.list_catalog_entries() if item.extension_id == extension_id), None)
+
+
+def _validate_platform_extension_visibility(value: str) -> PlatformExtensionVisibility:
+    if value in {"hidden", "internal", "published"}:
+        return cast(PlatformExtensionVisibility, value)
+    raise ValueError(f"Unsupported platform extension visibility: {value!r}")
+
+
+async def _load_platform_extension_visibility(
+    *,
+    session: AsyncSession,
+) -> tuple[dict[str, _PlatformExtensionGovernanceRow], dict[str, set[str]]]:
+    governance_result = await session.execute(select(PlatformExtensionGovernance))
+    governance_rows = [
+        _as_platform_extension_governance_row(row)
+        for row in governance_result.scalars().all()
+    ]
+
+    entitlement_result = await session.execute(select(PlatformExtensionEntitlement))
+    entitlements_by_extension: dict[str, set[str]] = {}
+    for row in entitlement_result.scalars().all():
+        entitlement = _as_platform_extension_entitlement_row(row)
+        entitlements_by_extension.setdefault(entitlement.extension_id, set()).add(entitlement.operator_user_id)
+
+    return (
+        {row.extension_id: row for row in governance_rows},
+        entitlements_by_extension,
+    )
+
+
+def _serialize_platform_extension_governance_for_catalog(
+    *,
+    extension_id: str,
+    governance_by_extension: dict[str, _PlatformExtensionGovernanceRow],
+    entitlements_by_extension: dict[str, set[str]],
+) -> PlatformExtensionGovernanceRecord:
+    governance = governance_by_extension.get(extension_id)
+    if governance is None:
+        return PlatformExtensionGovernanceRecord(
+            extension_id=extension_id,
+            visibility="hidden",
+            entitled_operator_user_ids=sorted(entitlements_by_extension.get(extension_id, set())),
+            created_at=None,
+            updated_at=None,
+            updated_by=None,
+        )
+    return PlatformExtensionGovernanceRecord(
+        extension_id=extension_id,
+        visibility=_validate_platform_extension_visibility(governance.visibility),
+        entitled_operator_user_ids=sorted(entitlements_by_extension.get(extension_id, set())),
+        created_at=governance.created_at,
+        updated_at=governance.updated_at,
+        updated_by=governance.updated_by,
+    )
+
+
+def _platform_extension_is_visible_to_user(
+    *,
+    governance: PlatformExtensionGovernanceRecord,
+    current_user: dict,
+) -> bool:
+    if current_user.get("role") == "admin":
+        return True
+    if governance.visibility == "published":
+        return True
+    if governance.visibility == "internal":
+        return current_user.get("user_id") in set(governance.entitled_operator_user_ids)
+    return False
+
+
+async def _get_platform_extension_governance(
+    *,
+    session: AsyncSession,
+    extension_id: str,
+) -> PlatformExtensionGovernance | None:
+    result = await session.execute(
+        select(PlatformExtensionGovernance).where(
+            PlatformExtensionGovernance.extension_id == extension_id,
+        )
+    )
+    return result.scalars().first()
+
+
+async def _list_platform_extension_entitlements(
+    *,
+    session: AsyncSession,
+    extension_id: str,
+) -> list[PlatformExtensionEntitlement]:
+    result = await session.execute(
+        select(PlatformExtensionEntitlement).where(
+            PlatformExtensionEntitlement.extension_id == extension_id,
+        )
+    )
+    return list(result.scalars().all())
+
+
+async def _upsert_platform_extension_governance(
+    *,
+    session: AsyncSession,
+    extension_id: str,
+    visibility: PlatformExtensionVisibility,
+    entitled_operator_user_ids: list[str],
+    updated_by: str,
+) -> PlatformExtensionGovernanceRecord:
+    unique_entitlements = sorted({user_id for user_id in entitled_operator_user_ids if user_id})
+    governance = await _get_platform_extension_governance(session=session, extension_id=extension_id)
+    if governance is None:
+        governance = PlatformExtensionGovernance(
+            extension_id=extension_id,
+            visibility=visibility,
+            updated_by=updated_by,
+        )
+        session.add(governance)
+        await session.flush()
+    else:
+        row = _as_platform_extension_governance_row(governance)
+        row.visibility = visibility
+        row.updated_by = updated_by
+
+    existing_entitlements = await _list_platform_extension_entitlements(
+        session=session,
+        extension_id=extension_id,
+    )
+    existing_by_user = {
+        _as_platform_extension_entitlement_row(entitlement).operator_user_id: entitlement
+        for entitlement in existing_entitlements
+    }
+    for operator_user_id, entitlement in existing_by_user.items():
+        if operator_user_id not in unique_entitlements:
+            await session.delete(entitlement)
+
+    for operator_user_id in unique_entitlements:
+        entitlement = existing_by_user.get(operator_user_id)
+        if entitlement is None:
+            session.add(
+                PlatformExtensionEntitlement(
+                    extension_id=extension_id,
+                    operator_user_id=operator_user_id,
+                    updated_by=updated_by,
+                )
+            )
+        else:
+            entitlement_row = _as_platform_extension_entitlement_row(entitlement)
+            entitlement_row.updated_by = updated_by
+
+    await session.flush()
+    return PlatformExtensionGovernanceRecord(
+        extension_id=extension_id,
+        visibility=visibility,
+        entitled_operator_user_ids=unique_entitlements,
+        created_at=_as_platform_extension_governance_row(governance).created_at,
+        updated_at=_as_platform_extension_governance_row(governance).updated_at,
+        updated_by=updated_by,
+    )
 
 
 async def _get_extension_assignment(
