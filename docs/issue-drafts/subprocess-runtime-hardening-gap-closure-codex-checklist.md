@@ -75,10 +75,10 @@ Proof levels: `source_only`, `tested`, `live_proven`, `blocked_by_environment`.
 
 ## Phase H - Docs And Proof Alignment
 
-- [ ] Update runtime, sandbox-validation, container-runtime, and release proof
+- [x] Update runtime, sandbox-validation, container-runtime, and release proof
   docs where behavior or proof claims changed.
-- [ ] Keep live/K8s/provider proof marked `blocked_by_environment` unless run.
-- proof level: `open`
+- [x] Keep live/K8s/provider proof marked `blocked_by_environment` unless run.
+- proof level: `source_only`
 
 ## Phase I - Final Validation And Stop Conditions
 

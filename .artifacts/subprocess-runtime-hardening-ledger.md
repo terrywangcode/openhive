@@ -71,3 +71,11 @@
   - `cd server && /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m pytest tests/test_skills/test_pipeline.py tests/test_acceptance/test_scenario_scout_skill.py -v`
   - `cd server && /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m ruff check hive/agent/tools/orchestration.py hive/agent/tools/registry.py hive/skills/pipeline.py tests/test_skills/test_pipeline_extra.py tests/test_agent/test_tools/test_tool_orchestration.py`
 - remaining follow-up: broader dev-task runtime-event enrichment can be added when PM/dashboard process-session design is expanded; current source-tested slice covers tool progress and skill subprocess runtime events without raw argv/output/env values.
+
+## Phase H - Docs And Proof Alignment
+
+- status: `done`
+- proof level: `source_only`
+- files changed: `docs/runtime-contracts.md`, `docs/sandbox-validation-plan.md`, `docs/container-runtime-contracts.md`, `docs/release-acceptance-test-plan.md`, `.artifacts/subprocess-runtime-hardening-ledger.md`, `docs/issue-drafts/subprocess-runtime-hardening-gap-closure-codex-checklist.md`
+- tests run: none; docs-only alignment over source-tested behavior from Phases B-G
+- remaining follow-up: live/K8s/provider proof remains `blocked_by_environment` until a real sandbox/backend/dashboard/K8s environment is provided and run.
