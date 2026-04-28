@@ -59,12 +59,12 @@ Proof levels: `source_only`, `tested`, `live_proven`, `blocked_by_environment`.
 
 ## Phase F - CodexAdapter Env Policy Consolidation
 
-- [ ] Replace ad hoc environment scrubbing with the central subprocess env
+- [x] Replace ad hoc environment scrubbing with the central subprocess env
   policy where safe.
-- [ ] Preserve explicit direct-env auth allowlist semantics.
-- [ ] Prove secret env values are absent from artifacts, logs, summaries, and
+- [x] Preserve explicit direct-env auth allowlist semantics.
+- [x] Prove secret env values are absent from artifacts, logs, summaries, and
   manifests.
-- proof level: `open`
+- proof level: `tested`
 
 ## Phase G - Progress Events And Observability
 

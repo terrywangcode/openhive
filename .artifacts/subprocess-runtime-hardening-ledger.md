@@ -49,3 +49,14 @@
   - `cd server && /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m pytest tests/test_runtime/test_subprocess_env.py tests/test_runtime/test_command_runner.py tests/test_runtime/test_local_command_service.py tests/test_agent/test_tools/test_project_command_executor.py -v`
   - `cd server && /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m ruff check hive/runtime/subprocess_env.py hive/runtime/command_runner.py hive/security/command_executor.py tests/test_runtime/test_subprocess_env.py tests/test_agent/test_tools/test_project_command_executor.py`
 - remaining follow-up: direct runtime wrappers with explicit provider env, especially `CodexAdapter`, still need to reuse the central policy without weakening documented direct-env allowlists.
+
+## Phase F - CodexAdapter Env Policy Consolidation
+
+- status: `done`
+- proof level: `tested`
+- files changed: `server/hive/container/dev_task_backends.py`, `server/tests/test_container/test_dev_task_backends.py`, `.artifacts/subprocess-runtime-hardening-ledger.md`, `docs/issue-drafts/subprocess-runtime-hardening-gap-closure-codex-checklist.md`
+- tests run:
+  - `cd server && /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m pytest tests/test_container/test_dev_task_backends.py -v`
+  - `cd /Users/terrywong/Downloads/vibe_coding/openhive && /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python scripts/verify/trust_boundary.py --python-executable /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python`
+  - `cd server && /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m ruff check hive/container/dev_task_backends.py tests/test_container/test_dev_task_backends.py hive/runtime/subprocess_env.py`
+- remaining follow-up: docs should continue to distinguish scrubbed default CodexAdapter behavior from explicit direct-env allowlist behavior.
