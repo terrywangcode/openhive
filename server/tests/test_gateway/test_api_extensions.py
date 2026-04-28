@@ -541,6 +541,39 @@ def test_extension_catalog_requires_authentication(tmp_path: Path) -> None:
     assert response.status_code == 401
 
 
+@pytest.mark.parametrize(
+    ("method", "path", "payload"),
+    [
+        ("GET", "/api/extensions/catalog", None),
+        ("GET", "/api/extensions/installed", None),
+        ("GET", "/api/extensions/sources", None),
+        ("POST", "/api/extensions/sources/community/sync", None),
+        (
+            "POST",
+            "/api/extensions/install",
+            {"source_id": "builtin", "extension_id": "plugin.alpha", "version": "1.0.0"},
+        ),
+        ("POST", "/api/extensions/plugin.alpha/enable", {"enabled": True}),
+        ("DELETE", "/api/extensions/plugin.alpha", None),
+    ],
+)
+def test_platform_extension_routes_require_admin(
+    tmp_path: Path,
+    method: str,
+    path: str,
+    payload: dict[str, object] | None,
+) -> None:
+    app, _service, session = _build_app(tmp_path, user_role="pm", user_id="ou_pm1")
+
+    client = TestClient(app)
+    response = client.request(method, path, json=payload)
+
+    assert response.status_code == 403
+    assert "Only admins" in response.json()["detail"]
+    session.add.assert_not_called()
+    session.commit.assert_not_awaited()
+
+
 def test_list_extension_catalog_supports_filters(tmp_path: Path) -> None:
     app, service, _session = _build_app(tmp_path)
     service.install_extension(

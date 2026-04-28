@@ -57,6 +57,11 @@ def admin_client() -> httpx.Client:
     return _build_client(session_token=TEST_ADMIN_TOKEN)
 
 
+@pytest.fixture(scope="session")
+def pm_client() -> httpx.Client:
+    return _build_client(session_token=TEST_PM_TOKEN)
+
+
 # ---------------------------------------------------------------------------
 # Health
 # ---------------------------------------------------------------------------
@@ -379,6 +384,34 @@ def test_extensions_sources_returns_object(admin_client: httpx.Client):
     payload = resp.json()
     assert isinstance(payload, dict)
     assert isinstance(payload["items"], list)
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(not TEST_PM_TOKEN, reason="TEST_PM_TOKEN not set")
+@pytest.mark.parametrize(
+    ("method", "path", "payload"),
+    [
+        ("GET", "/api/extensions/catalog", None),
+        ("GET", "/api/extensions/installed", None),
+        ("GET", "/api/extensions/sources", None),
+        ("POST", "/api/extensions/sources/builtin/sync", None),
+        (
+            "POST",
+            "/api/extensions/install",
+            {"source_id": "builtin", "extension_id": "bundle.prompt.eval", "version": "0.1.0"},
+        ),
+        ("POST", "/api/extensions/bundle.prompt.eval/enable", {"enabled": True}),
+        ("DELETE", "/api/extensions/bundle.prompt.eval", None),
+    ],
+)
+def test_pm_cannot_access_platform_extension_routes(
+    pm_client: httpx.Client,
+    method: str,
+    path: str,
+    payload: dict[str, object] | None,
+):
+    resp = pm_client.request(method, path, json=payload)
+    assert resp.status_code == 403
 
 
 @pytest.mark.integration

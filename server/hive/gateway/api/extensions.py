@@ -361,9 +361,10 @@ async def list_extension_catalog(
     enabled: bool | None = None,
     q: str | None = None,
     channel_provider: str | None = None,
-    _current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(get_current_user),
     service: LocalExtensionMarketplaceService = Depends(get_extension_marketplace_service),
 ) -> ListExtensionCatalogResponse:
+    _require_admin_user(current_user)
     source_type_filter = CatalogMarketplaceSourceType(source_type) if source_type is not None else None
     items = service.list_catalog_entries(
         ExtensionCatalogQuery(
@@ -382,9 +383,10 @@ async def list_extension_catalog(
 
 @router.get("/installed", response_model=ListInstalledExtensionsResponse)
 async def list_installed_extensions(
-    _current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(get_current_user),
     service: LocalExtensionMarketplaceService = Depends(get_extension_marketplace_service),
 ) -> ListInstalledExtensionsResponse:
+    _require_admin_user(current_user)
     items = [
         InstalledExtensionRecord.model_validate(item.model_dump(mode="json"))
         for item in service.list_installed_extensions()
@@ -394,9 +396,10 @@ async def list_installed_extensions(
 
 @router.get("/sources", response_model=ListMarketplaceSourcesResponse)
 async def list_marketplace_sources(
-    _current_user: dict = Depends(get_current_user),
+    current_user: dict = Depends(get_current_user),
     service: LocalExtensionMarketplaceService = Depends(get_extension_marketplace_service),
 ) -> ListMarketplaceSourcesResponse:
+    _require_admin_user(current_user)
     items = [
         MarketplaceSourceRecord.model_validate(
             item.model_dump(
@@ -416,6 +419,7 @@ async def sync_marketplace_source(
     session: AsyncSession = Depends(get_db_session),
     service: LocalExtensionMarketplaceService = Depends(get_extension_marketplace_service),
 ) -> SyncMarketplaceSourceResponse:
+    _require_admin_user(current_user)
     try:
         result = service.sync_source(source_id)
     except MarketplaceSourceNotFoundError as exc:
@@ -447,6 +451,7 @@ async def install_extension(
     session: AsyncSession = Depends(get_db_session),
     service: LocalExtensionMarketplaceService = Depends(get_extension_marketplace_service),
 ) -> InstallExtensionResponse:
+    _require_admin_user(current_user)
     try:
         record = service.install_extension(
             source_id=request.source_id,
@@ -504,6 +509,7 @@ async def set_extension_enabled(
     service: LocalExtensionMarketplaceService = Depends(get_extension_marketplace_service),
     workspace: Path = Depends(get_workspace),
 ) -> SetExtensionEnabledResponse:
+    _require_admin_user(current_user)
     try:
         record, _decision = service.set_enabled(
             extension_id=extension_id,
@@ -576,6 +582,7 @@ async def remove_extension(
     service: LocalExtensionMarketplaceService = Depends(get_extension_marketplace_service),
     workspace: Path = Depends(get_workspace),
 ) -> SetExtensionEnabledResponse:
+    _require_admin_user(current_user)
     try:
         record = service.remove_extension(extension_id=extension_id)
     except InstalledExtensionNotFoundError as exc:
