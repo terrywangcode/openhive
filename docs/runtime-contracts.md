@@ -176,6 +176,30 @@ creation with backend tests while preserving current execution behavior for
 non-duplicate calls. Approval interruption and automatic RunState loading are
 not live until the follow-up integration slices land.
 
+### Approval result messages
+
+Tool approvals, rejections, expirations, superseded requests, and failures use a
+shared provider-neutral `ToolApprovalResult` shape when an outcome must be fed
+back to a resumed model turn.
+
+Current source-tested behavior:
+
+- statuses are explicit: `approved`, `rejected`, `expired`,
+  `requires_more_context`, `superseded`, and `failed`
+- serialized model-visible output is a normal OpenHive tool message with the
+  original `tool_use_id`, the approval request id, status, and bounded safe
+  message
+- operator comments and domain review messages are audit metadata by default;
+  they are sanitized and are not copied into model-visible content unless a
+  caller deliberately supplies separate safe text
+- governed change reviews, dev-task patch decisions, and post-run review
+  outcomes can map into the shared result type without changing their current
+  domain storage
+
+Proof caveat: this slice proves approval result serialization and sanitization
+by backend tests. Appending these messages to a reloaded `HiveAgent` turn is a
+later approval-resume integration slice.
+
 ### Post-run review candidates
 
 Post-run review candidates are a runtime-managed continuity lane, not an
