@@ -28,6 +28,7 @@ type ExtensionActionButtonsProps = {
   togglePending: boolean;
   onInstall: () => void;
   onToggleEnabled: () => void;
+  canManagePlatform?: boolean;
 };
 
 export function ExtensionCatalogCard({
@@ -37,6 +38,7 @@ export function ExtensionCatalogCard({
   togglePending,
   onInstall,
   onToggleEnabled,
+  canManagePlatform = true,
 }: ExtensionActionButtonsProps) {
   const { language, t } = useDashboardLanguage();
   const requiredCapabilityCount = (entry.catalog.capabilities_required ?? []).length;
@@ -108,7 +110,7 @@ export function ExtensionCatalogCard({
         <ActionLink href={detailHref} variant="subtle" className="px-3">
           {t("extensions.card.viewDetails")}
         </ActionLink>
-        {!entry.installed ? (
+        {!canManagePlatform ? null : !entry.installed ? (
           <Button type="button" size="sm" onClick={onInstall} disabled={installPending}>
             {installPending ? t("extensions.card.installing") : t("extensions.card.install")}
           </Button>

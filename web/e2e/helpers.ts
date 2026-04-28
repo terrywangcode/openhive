@@ -35,6 +35,7 @@ import {
   mockMetrics,
   mockOrphanedProjects,
   mockPlatformAiSettings,
+  mockPlatformExtensionGovernance,
   mockProjectDetail,
   mockProjectAiSettings,
   mockProjectSkillPolicy,
@@ -105,6 +106,7 @@ export async function mockApi(
     mockAuditEntries,
     mockTemplates,
     ...overrides,
+    mockPlatformExtensionGovernance: overrides?.mockPlatformExtensionGovernance ?? mockPlatformExtensionGovernance,
     mockChannels: overrides?.mockChannels ?? mockChannels,
   };
   const serializedMockPayload = JSON.stringify(mockPayload);

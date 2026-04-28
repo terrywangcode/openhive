@@ -25,6 +25,7 @@ import {
   EXTENSION_SOURCE_OPTIONS,
   EXTENSION_TRUST_OPTIONS,
   EXTENSION_TYPE_OPTIONS,
+  filterExtensionCatalog,
   summarizeExtensionGovernance,
   summarizeMarketplaceSources,
 } from "@/lib/extensions-hub";
@@ -66,6 +67,7 @@ export default function ExtensionsClientPage() {
   }, [effectiveLoading, effectiveUser, router]);
 
   const canQuery = Boolean(effectiveUser);
+  const isAdmin = effectiveUser?.role === "admin";
 
   const catalogQuery = useQuery({
     queryKey: ["extensions", "catalog", typeFilter, sourceFilter, trustFilter, searchQuery],
@@ -76,25 +78,49 @@ export default function ExtensionsClientPage() {
         trustTier: trustFilter || undefined,
         q: searchQuery || undefined,
       }),
-    enabled: canQuery,
+    enabled: canQuery && isAdmin,
+  });
+
+  const visibleCatalogQuery = useQuery({
+    queryKey: ["extensions", "visible-catalog"],
+    queryFn: () => extensionsApi.listVisibleCatalog(),
+    enabled: canQuery && !isAdmin,
   });
 
   const installedQuery = useQuery({
     queryKey: ["extensions", "installed"],
     queryFn: () => extensionsApi.listInstalled(),
-    enabled: canQuery,
+    enabled: canQuery && isAdmin,
   });
 
   const sourcesQuery = useQuery({
     queryKey: ["extensions", "sources"],
     queryFn: () => extensionsApi.listSources(),
-    enabled: canQuery,
+    enabled: canQuery && isAdmin,
   });
 
-  const entries = useMemo(
-    () => buildExtensionHubEntries(catalogQuery.data?.items ?? [], installedQuery.data?.items ?? []),
-    [catalogQuery.data?.items, installedQuery.data?.items],
-  );
+  const entries = useMemo(() => {
+    if (isAdmin) {
+      return buildExtensionHubEntries(catalogQuery.data?.items ?? [], installedQuery.data?.items ?? []);
+    }
+    const visibleCatalog = (visibleCatalogQuery.data?.items ?? []).map((item) => item.catalog);
+    const filteredCatalog = filterExtensionCatalog(visibleCatalog, [], {
+      type: typeFilter || undefined,
+      sourceType: sourceFilter || undefined,
+      trustTier: trustFilter || undefined,
+      q: searchQuery || undefined,
+    });
+    return buildExtensionHubEntries(filteredCatalog, []);
+  }, [
+    catalogQuery.data?.items,
+    installedQuery.data?.items,
+    isAdmin,
+    searchQuery,
+    sourceFilter,
+    trustFilter,
+    typeFilter,
+    visibleCatalogQuery.data?.items,
+  ]);
   const governance = useMemo(() => summarizeExtensionGovernance(entries), [entries]);
   const sourceSummary = useMemo(
     () => summarizeMarketplaceSources(sourcesQuery.data?.items ?? []),
@@ -146,11 +172,17 @@ export default function ExtensionsClientPage() {
     );
   }
 
-  const isPending = catalogQuery.isPending || installedQuery.isPending || sourcesQuery.isPending;
-  const loadError = catalogQuery.error ?? installedQuery.error ?? sourcesQuery.error;
+  const isPending = isAdmin
+    ? catalogQuery.isPending || installedQuery.isPending || sourcesQuery.isPending
+    : visibleCatalogQuery.isPending;
+  const loadError = isAdmin
+    ? catalogQuery.error ?? installedQuery.error ?? sourcesQuery.error
+    : visibleCatalogQuery.error;
   const installedCount = entries.filter((entry) => entry.installed).length;
   const enabledCount = entries.filter((entry) => entry.installed?.enabled).length;
-  const retryingLoad = catalogQuery.isFetching || installedQuery.isFetching || sourcesQuery.isFetching;
+  const retryingLoad = isAdmin
+    ? catalogQuery.isFetching || installedQuery.isFetching || sourcesQuery.isFetching
+    : visibleCatalogQuery.isFetching;
   const hasActiveFilters = hasActiveExtensionFilters({
     typeFilter,
     sourceFilter,
@@ -166,11 +198,15 @@ export default function ExtensionsClientPage() {
   };
 
   const retryLoad = async () => {
-    await Promise.all([
-      catalogQuery.refetch(),
-      installedQuery.refetch(),
-      sourcesQuery.refetch(),
-    ]);
+    if (isAdmin) {
+      await Promise.all([
+        catalogQuery.refetch(),
+        installedQuery.refetch(),
+        sourcesQuery.refetch(),
+      ]);
+      return;
+    }
+    await visibleCatalogQuery.refetch();
   };
 
   let stateActions: ReactNode | undefined;
@@ -215,7 +251,10 @@ export default function ExtensionsClientPage() {
           </p>
         </div>
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-          <SummaryCard label={t("extensions.page.catalogEntries")} value={formatDashboardNumber(language, catalogQuery.data?.total ?? 0)} />
+          <SummaryCard
+            label={t("extensions.page.catalogEntries")}
+            value={formatDashboardNumber(language, isAdmin ? (catalogQuery.data?.total ?? 0) : (visibleCatalogQuery.data?.total ?? 0))}
+          />
           <SummaryCard label={t("extensions.page.installedHere")} value={formatDashboardNumber(language, installedCount)} tone="warning" />
           <SummaryCard label={t("extensions.page.enabledNow")} value={formatDashboardNumber(language, enabledCount)} tone="success" />
           <SummaryCard label={t("extensions.page.sourceWarnings")} value={formatDashboardNumber(language, sourceSummary.warning)} tone="danger" />
@@ -360,6 +399,7 @@ export default function ExtensionsClientPage() {
                     enabled: !entry.installed.enabled,
                   });
                 }}
+                canManagePlatform={isAdmin}
               />
             ))}
           </div>
@@ -367,15 +407,26 @@ export default function ExtensionsClientPage() {
       )}
 
       <div className="grid gap-6 xl:grid-cols-[1.2fr_0.8fr]">
-        <ExtensionSection
-          title={t("extensions.page.configuredSources")}
-          description={t("extensions.page.configuredSourcesDescription")}
-        >
-          <SourceObservabilityList
-            sources={sourcesQuery.data?.items ?? []}
-            emptyText={t("extensions.page.noSources")}
-          />
-        </ExtensionSection>
+        {isAdmin ? (
+          <ExtensionSection
+            title={t("extensions.page.configuredSources")}
+            description={t("extensions.page.configuredSourcesDescription")}
+          >
+            <SourceObservabilityList
+              sources={sourcesQuery.data?.items ?? []}
+              emptyText={t("extensions.page.noSources")}
+            />
+          </ExtensionSection>
+        ) : (
+          <ExtensionSection
+            title={t("extensions.page.configuredSources")}
+            description={t("extensions.page.configuredSourcesDescription")}
+          >
+            <p className="text-sm leading-6 text-[var(--text-secondary)]">
+              {t("extensions.page.pmSourcesAdminOnly")}
+            </p>
+          </ExtensionSection>
+        )}
 
         <ExtensionSection
           title={t("extensions.page.governanceContext")}

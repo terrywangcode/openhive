@@ -26,6 +26,7 @@ import {
   describeReviewStatus,
   findMarketplaceSource,
   findExtensionHubEntry,
+  buildExtensionHubEntries,
   formatExtensionLabel,
 } from "@/lib/extensions-hub";
 import { ActionLink } from "@/components/ui/action-link";
@@ -62,20 +63,26 @@ export default function ExtensionDetailClientPage() {
   }, [effectiveLoading, effectiveUser, router]);
 
   const canQuery = Boolean(effectiveUser);
+  const isAdmin = effectiveUser?.role === "admin";
   const catalogQuery = useQuery({
     queryKey: ["extensions", "catalog", "detail", extensionId],
     queryFn: () => extensionsApi.listCatalog(),
-    enabled: canQuery,
+    enabled: canQuery && isAdmin,
+  });
+  const visibleCatalogQuery = useQuery({
+    queryKey: ["extensions", "visible-catalog", "detail", extensionId],
+    queryFn: () => extensionsApi.listVisibleCatalog(),
+    enabled: canQuery && !isAdmin,
   });
   const installedQuery = useQuery({
     queryKey: ["extensions", "installed"],
     queryFn: () => extensionsApi.listInstalled(),
-    enabled: canQuery,
+    enabled: canQuery && isAdmin,
   });
   const sourcesQuery = useQuery({
     queryKey: ["extensions", "sources"],
     queryFn: () => extensionsApi.listSources(),
-    enabled: canQuery,
+    enabled: canQuery && isAdmin,
   });
   const projectsQuery = useQuery({
     queryKey: ["projects", "extension-assignments"],
@@ -92,10 +99,13 @@ export default function ExtensionDetailClientPage() {
   const fallbackAgentId = selectedProjectQuery.data?.scouts[0]?.agent_id ?? "";
   const resolvedSelectedAgentId = assignmentType === "agent" ? (selectedAgentId || fallbackAgentId) : "";
 
-  const entry = useMemo(
-    () => findExtensionHubEntry(catalogQuery.data?.items ?? [], installedQuery.data?.items ?? [], extensionId),
-    [catalogQuery.data?.items, installedQuery.data?.items, extensionId],
-  );
+  const entry = useMemo(() => {
+    if (isAdmin) {
+      return findExtensionHubEntry(catalogQuery.data?.items ?? [], installedQuery.data?.items ?? [], extensionId);
+    }
+    const visibleCatalog = (visibleCatalogQuery.data?.items ?? []).map((item) => item.catalog);
+    return buildExtensionHubEntries(visibleCatalog, []).find((item) => item.catalog.extension_id === extensionId) ?? null;
+  }, [catalogQuery.data?.items, extensionId, installedQuery.data?.items, isAdmin, visibleCatalogQuery.data?.items]);
   const sourceRecord = useMemo(
     () => findMarketplaceSource(sourcesQuery.data?.items ?? [], entry?.catalog.source_id ?? ""),
     [entry?.catalog.source_id, sourcesQuery.data?.items],
@@ -228,7 +238,10 @@ export default function ExtensionDetailClientPage() {
     return <PageLoader title={t("extensions.page.loadingTitle")} description={t("extensions.page.loadingDescription")} />;
   }
 
-  if (catalogQuery.isPending || installedQuery.isPending || sourcesQuery.isPending) {
+  const detailPending = isAdmin
+    ? catalogQuery.isPending || installedQuery.isPending || sourcesQuery.isPending
+    : visibleCatalogQuery.isPending;
+  if (detailPending) {
     return (
       <div className="space-y-4">
         <ActionLink href="/extensions">{t("extensions.detail.backToHub")}</ActionLink>
@@ -237,7 +250,9 @@ export default function ExtensionDetailClientPage() {
     );
   }
 
-  const loadError = catalogQuery.error ?? installedQuery.error ?? sourcesQuery.error;
+  const loadError = isAdmin
+    ? catalogQuery.error ?? installedQuery.error ?? sourcesQuery.error
+    : visibleCatalogQuery.error;
   if (loadError || !entry) {
     return (
       <div className="space-y-4">
@@ -287,7 +302,7 @@ export default function ExtensionDetailClientPage() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <ExtensionStatusBadge entry={entry} />
-            {!entry.installed ? (
+            {!isAdmin ? null : !entry.installed ? (
               <Button
                 size="sm"
                 onClick={() => {
@@ -492,7 +507,12 @@ export default function ExtensionDetailClientPage() {
         title={t("extensions.detail.assignmentTitle")}
         description={t("extensions.detail.assignmentDescription")}
       >
-        {!supportsDirectAssignment ? (
+        {!isAdmin ? (
+          <EmptyState
+            title={t("extensions.detail.assignmentUnavailableTitle")}
+            description={t("extensions.detail.pmAssignmentDescription")}
+          />
+        ) : !supportsDirectAssignment ? (
           <p className="text-sm text-[var(--text-secondary)]">
             {t("extensions.detail.assignmentUnavailable")}
           </p>

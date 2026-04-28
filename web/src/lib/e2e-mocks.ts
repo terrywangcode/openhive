@@ -13,6 +13,7 @@ import type {
   CurrentUser,
   EffectiveAgentAISettings,
   ExtensionCatalogRecord,
+  PlatformExtensionGovernanceRecord,
   ProjectExtensionAuthorizationRecord,
   SignalRecord,
   InstalledExtensionRecord,
@@ -68,6 +69,7 @@ export type E2eMocks = {
   mockProjectSkillPolicy: ProjectSkillPolicyInfo;
   mockEffectiveAgentAiSettings: EffectiveAgentAISettings[];
   mockProjectExtensionAuthorizations: ProjectExtensionAuthorizationRecord[];
+  mockPlatformExtensionGovernance: PlatformExtensionGovernanceRecord[];
   mockExtensionCatalog: ExtensionCatalogRecord[];
   mockInstalledExtensions: InstalledExtensionRecord[];
   mockMarketplaceSources: MarketplaceSourceRecord[];
@@ -1202,6 +1204,56 @@ json.dump({"result": {"reply": "intent classifier ready"}, "error": None}, sys.s
     },
   ],
   mockProjectExtensionAuthorizations: [],
+  mockPlatformExtensionGovernance: [
+    {
+      extension_id: "blueprint.document.assistant",
+      visibility: "published",
+      entitled_operator_user_ids: [],
+      created_at: "2025-06-01T08:00:00Z",
+      updated_at: "2025-06-01T08:00:00Z",
+      updated_by: "admin",
+    },
+    {
+      extension_id: "bundle.document.assistant",
+      visibility: "published",
+      entitled_operator_user_ids: [],
+      created_at: "2025-06-01T08:00:00Z",
+      updated_at: "2025-06-01T08:00:00Z",
+      updated_by: "admin",
+    },
+    {
+      extension_id: "skill_pack.document.reader",
+      visibility: "published",
+      entitled_operator_user_ids: [],
+      created_at: "2025-06-01T08:00:00Z",
+      updated_at: "2025-06-01T08:00:00Z",
+      updated_by: "admin",
+    },
+    {
+      extension_id: "plugin.alpha",
+      visibility: "published",
+      entitled_operator_user_ids: [],
+      created_at: "2025-06-01T08:00:00Z",
+      updated_at: "2025-06-01T08:00:00Z",
+      updated_by: "admin",
+    },
+    {
+      extension_id: "plugin.beta",
+      visibility: "internal",
+      entitled_operator_user_ids: ["admin"],
+      created_at: "2025-06-01T08:00:00Z",
+      updated_at: "2025-06-01T08:00:00Z",
+      updated_by: "admin",
+    },
+    {
+      extension_id: "bundle.gamma",
+      visibility: "hidden",
+      entitled_operator_user_ids: [],
+      created_at: "2025-06-01T08:00:00Z",
+      updated_at: "2025-06-01T08:00:00Z",
+      updated_by: "admin",
+    },
+  ],
   mockExtensionCatalog: [
     {
       extension_id: "blueprint.document.assistant",

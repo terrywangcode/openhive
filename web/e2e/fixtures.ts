@@ -24,6 +24,7 @@ import type {
   MetricsData,
   OrphanedProjectInfo,
   PlatformAISettings_Output,
+  PlatformExtensionGovernanceRecord,
   ProjectDetail,
   ProjectAISettingsResponse,
   ProjectSkillPolicyInfo,
@@ -912,6 +913,57 @@ export const mockInviteCodes: InviteCodeInfo[] = [
 ] satisfies InviteCodeInfo[];
 
 export const mockProjectExtensionAuthorizations: ProjectExtensionAuthorizationRecord[] = [];
+
+export const mockPlatformExtensionGovernance: PlatformExtensionGovernanceRecord[] = [
+  {
+    extension_id: "blueprint.document.assistant",
+    visibility: "published",
+    entitled_operator_user_ids: [],
+    created_at: "2025-06-01T08:00:00Z",
+    updated_at: "2025-06-01T08:00:00Z",
+    updated_by: "admin",
+  },
+  {
+    extension_id: "bundle.document.assistant",
+    visibility: "published",
+    entitled_operator_user_ids: [],
+    created_at: "2025-06-01T08:00:00Z",
+    updated_at: "2025-06-01T08:00:00Z",
+    updated_by: "admin",
+  },
+  {
+    extension_id: "skill_pack.document.reader",
+    visibility: "published",
+    entitled_operator_user_ids: [],
+    created_at: "2025-06-01T08:00:00Z",
+    updated_at: "2025-06-01T08:00:00Z",
+    updated_by: "admin",
+  },
+  {
+    extension_id: "plugin.alpha",
+    visibility: "published",
+    entitled_operator_user_ids: [],
+    created_at: "2025-06-01T08:00:00Z",
+    updated_at: "2025-06-01T08:00:00Z",
+    updated_by: "admin",
+  },
+  {
+    extension_id: "plugin.beta",
+    visibility: "internal",
+    entitled_operator_user_ids: ["admin"],
+    created_at: "2025-06-01T08:00:00Z",
+    updated_at: "2025-06-01T08:00:00Z",
+    updated_by: "admin",
+  },
+  {
+    extension_id: "bundle.gamma",
+    visibility: "hidden",
+    entitled_operator_user_ids: [],
+    created_at: "2025-06-01T08:00:00Z",
+    updated_at: "2025-06-01T08:00:00Z",
+    updated_by: "admin",
+  },
+];
 
 export const mockExtensionCatalog: ExtensionCatalogRecord[] = [
   {
