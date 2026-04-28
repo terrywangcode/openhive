@@ -17,6 +17,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TextIO
 
+from hive.runtime.subprocess_env import (
+    SubprocessEnvBuildResult,
+    SubprocessEnvMetadata,
+    SubprocessEnvPolicy,
+    build_subprocess_env,
+)
 from hive.tracing import span
 
 
@@ -39,6 +45,7 @@ class CommandRunHandle:
     cancel_path: str
     timeout_path: str
     started_at: datetime = field(default_factory=_utc_now)
+    env_policy: SubprocessEnvMetadata = field(default_factory=SubprocessEnvMetadata)
 
 
 @dataclass(frozen=True)
@@ -55,7 +62,10 @@ class CommandRunSpec:
     timeout_path: str
     stdin_path: str | None = None
     env: dict[str, str] = field(default_factory=dict)
+    secret_env: dict[str, str] = field(default_factory=dict)
+    allowed_env_names: frozenset[str] = field(default_factory=frozenset)
     inherit_parent_env: bool = True
+    env_policy: SubprocessEnvPolicy | None = None
     timeout_seconds: int | None = None
     task_id: str | None = None
 
@@ -119,6 +129,7 @@ class CommandRunner:
             stdin_path_provided=spec.stdin_path is not None,
             timeout_seconds=spec.timeout_seconds or 0,
         ):
+            env_result = self._build_env(spec)
             self._prepare_paths(spec)
             stdin_handle = open(spec.stdin_path, encoding="utf-8") if spec.stdin_path else None
             stdin_stream: TextIO | int = stdin_handle if stdin_handle is not None else subprocess.DEVNULL
@@ -132,7 +143,7 @@ class CommandRunner:
                 stderr=stderr_handle,
                 start_new_session=True,
                 text=True,
-                env=self._build_env(spec.env, inherit_parent_env=spec.inherit_parent_env),
+                env=env_result.env,
             )
             self._active_processes[run_id] = process
             self._stdio_handles[run_id] = (stdin_handle, stdout_handle, stderr_handle)
@@ -149,6 +160,7 @@ class CommandRunner:
                 pid_path=spec.pid_path,
                 cancel_path=spec.cancel_path,
                 timeout_path=spec.timeout_path,
+                env_policy=env_result.metadata,
             )
             self._task_handles[run_id] = handle
             self._start_monitor(run_id=run_id, handle=handle, spec=spec, on_complete=on_complete)
@@ -478,10 +490,14 @@ class CommandRunner:
         return "failed"
 
     @staticmethod
-    def _build_env(extra_env: dict[str, str], *, inherit_parent_env: bool) -> dict[str, str]:
-        merged = dict(os.environ) if inherit_parent_env else {}
-        merged.update({str(key): str(value) for key, value in extra_env.items()})
-        return merged
+    def _build_env(spec: CommandRunSpec) -> SubprocessEnvBuildResult:
+        policy = spec.env_policy or SubprocessEnvPolicy(
+            inherit_parent_env=spec.inherit_parent_env,
+            explicit_env=spec.env,
+            secret_env=spec.secret_env,
+            allowed_env_names=spec.allowed_env_names,
+        )
+        return build_subprocess_env(policy)
 
     def _close_stdio_handles(self, run_id: str) -> None:
         handles = self._stdio_handles.pop(run_id, None)

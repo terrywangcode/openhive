@@ -6,6 +6,7 @@ import re
 
 from hive.agent.runtime_policy import RuntimePolicy, ToolRuntimePolicy, build_runtime_policy
 from hive.agent.tools.orchestration import ToolExecutionEnvelope
+from hive.runtime.command_output import summarize_text_stream
 
 _REFERENCE_LINE_RE = re.compile(
     r"(/[\w./-]+|https?://\S+|\b[a-f0-9]{7,40}\b|\b[A-Z]{2,}-\d+\b)",
@@ -42,8 +43,14 @@ def microcompact_tool_results(
             compacted.append(envelope)
             continue
 
-        head = lines[:12]
-        tail = lines[-8:] if len(lines) > 12 else []
+        stream_summary = summarize_text_stream(
+            "tool_output",
+            content,
+            max_inline_chars=effective_max_chars,
+            max_inline_lines=effective_max_lines,
+            head_lines=12,
+            tail_lines=8,
+        )
         references = [line for line in lines if _REFERENCE_LINE_RE.search(line)]
 
         deduped_references: list[str] = []
@@ -57,15 +64,20 @@ def microcompact_tool_results(
                 break
 
         summary_lines = [
-            f"[Tool output compacted from {len(content)} chars across {len(lines)} lines.]",
-            *head,
+            (
+                "[Tool output compacted from "
+                f"{stream_summary.total_chars} chars/{stream_summary.total_bytes} bytes "
+                f"across {stream_summary.line_count} lines; "
+                f"omitted {stream_summary.omitted_chars} chars.]"
+            ),
+            *stream_summary.head,
         ]
         if deduped_references:
             summary_lines.append("[Reference lines preserved]")
             summary_lines.extend(deduped_references)
-        if tail:
+        if stream_summary.tail:
             summary_lines.append("[Tail]")
-            summary_lines.extend(tail)
+            summary_lines.extend(stream_summary.tail)
 
         compacted.append(
             ToolExecutionEnvelope(
@@ -82,6 +94,8 @@ def microcompact_tool_results(
                     "artifact_class": envelope.artifact_class.value,
                     "original_chars": len(content),
                     "original_lines": len(lines),
+                    "omitted_chars": stream_summary.omitted_chars,
+                    "total_bytes": stream_summary.total_bytes,
                 },
             )
         )
