@@ -25,6 +25,7 @@ from typing import Any
 import structlog
 
 from hive.errors import SkillError
+from hive.runtime.command_output import summarize_command_output
 from hive.runtime.command_runner import CommandRunner, CommandRunSnapshot, CommandRunSpec
 from hive.skills.registry import SkillMeta, SkillRegistry
 from hive.tracing import span
@@ -207,12 +208,13 @@ class SkillPipeline:
                         {
                             **base_payload,
                             **snapshot_payload,
+                            "output_summary": self._snapshot_output_summary(snapshot),
                             "error": f"Skill '{meta.name}' timed out after {timeout_seconds}s",
                         },
                     )
                     raise SkillError(f"Skill '{meta.name}' timed out after {timeout_seconds}s")
                 if snapshot.exit_code != 0:
-                    err_msg = snapshot.stderr.strip()
+                    err_msg = self._safe_error_preview(snapshot.stderr.strip())
                     logger.error(
                         "pipeline.subprocess_failed",
                         skill=meta.name,
@@ -224,6 +226,7 @@ class SkillPipeline:
                         {
                             **base_payload,
                             **snapshot_payload,
+                            "output_summary": self._snapshot_output_summary(snapshot),
                             "reason": "nonzero_exit",
                             "error": err_msg[:200],
                         },
@@ -237,6 +240,7 @@ class SkillPipeline:
                         {
                             **base_payload,
                             **snapshot_payload,
+                            "output_summary": self._snapshot_output_summary(snapshot),
                             "reason": "empty_output",
                             "error": f"Skill '{meta.name}' produced no output",
                         },
@@ -251,6 +255,7 @@ class SkillPipeline:
                         {
                             **base_payload,
                             **snapshot_payload,
+                            "output_summary": self._snapshot_output_summary(snapshot),
                             "reason": "invalid_json",
                             "error": str(exc),
                         },
@@ -382,6 +387,29 @@ class SkillPipeline:
             "stdout_chars": len(snapshot.stdout),
             "stderr_chars": len(snapshot.stderr),
         }
+
+    @staticmethod
+    def _snapshot_output_summary(snapshot: CommandRunSnapshot) -> dict[str, object]:
+        return summarize_command_output(
+            run_id=snapshot.run_id,
+            state=snapshot.state,
+            exit_code=snapshot.exit_code,
+            stdout=snapshot.stdout,
+            stderr=snapshot.stderr,
+        ).as_metadata()
+
+    @staticmethod
+    def _safe_error_preview(text: str) -> str:
+        summary = summarize_command_output(
+            run_id="skill_error",
+            state="failed",
+            exit_code=None,
+            stdout="",
+            stderr=text,
+            max_preview_chars=200,
+            edge_chars=100,
+        )
+        return str(summary.stderr.preview)
 
     async def _emit_event(self, event_type: str, payload: dict[str, object]) -> None:
         if self._event_sink is None:

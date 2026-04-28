@@ -1,0 +1,87 @@
+# Subprocess Runtime Hardening Gap-Closure Codex Checklist
+
+This checklist was reconstructed in this branch from the gap-closure execution
+prompt because the expected gap-closure source files were absent from the
+worktree. Use it with the supporting implementation docs in this directory.
+
+Proof levels: `source_only`, `tested`, `live_proven`, `blocked_by_environment`.
+
+## Phase A - Reconcile Current Gap State
+
+- [x] Read root repo rules and the implementation workflow.
+- [x] Confirm the current branch does not contain the requested gap-closure spec
+  and file-plan files.
+- [x] Record the reconciliation caveat in
+  `.artifacts/subprocess-runtime-hardening-ledger.md`.
+- proof level: `source_only`
+
+## Phase B - Skill Output Summary Integration
+
+- [x] Add a shared bounded subprocess output summary helper.
+- [x] Include bounded output summary metadata for skill timeout events.
+- [x] Include bounded output summary metadata for non-zero skill failures.
+- [x] Include bounded output summary metadata for empty-output failures.
+- [x] Include bounded output summary metadata for invalid-JSON failures.
+- [x] Keep successful skill parsed JSON behavior unchanged.
+- [x] Keep tool-facing skill errors concise and sanitized.
+- [x] Add tests proving large stdout/stderr is summarized instead of injected
+  raw and fake sentinel secret values are absent from event/result surfaces.
+- proof level: `tested`
+
+## Phase C - Sandbox Command Preview And Log Contract
+
+- [ ] Add bounded stdout/stderr previews or a typed preview companion to sandbox
+  command status.
+- [ ] Preserve full log retrieval through explicit log endpoints.
+- [ ] Include sizes, omitted counts, state, exit code, command/session id, and
+  retrieval hints.
+- [ ] Preserve shell-entrypoint, env-override, and cross-project rejection tests.
+- proof level: `open`
+
+## Phase D - Governed Process-Session Contract
+
+- [ ] Add list/poll/log/cancel support for existing governed command ids where
+  missing.
+- [ ] Do not add arbitrary command creation to the process-session tool/API.
+- [ ] Include typed session metadata and enforce project/agent scoping.
+- [ ] Update shared contracts and consumers if response shapes change.
+- proof level: `open`
+
+## Phase E - ControlledCommandExecutor Consolidation
+
+- [ ] Record the migration decision in the ledger.
+- [ ] Preserve argv-only validation, `shell=False`, cwd/path bounds, timeout,
+  and network/vendor-egress checks.
+- [ ] Apply central subprocess env policy or document why only shared helpers
+  are reused in the first pass.
+- [ ] Add sentinel secret absence tests.
+- proof level: `open`
+
+## Phase F - CodexAdapter Env Policy Consolidation
+
+- [ ] Replace ad hoc environment scrubbing with the central subprocess env
+  policy where safe.
+- [ ] Preserve explicit direct-env auth allowlist semantics.
+- [ ] Prove secret env values are absent from artifacts, logs, summaries, and
+  manifests.
+- proof level: `open`
+
+## Phase G - Progress Events And Observability
+
+- [ ] Add optional safe subprocess metadata to progress/runtime events.
+- [ ] Exclude env values, raw output, and unsanitized argv values.
+- [ ] Add payload shape and sentinel absence tests.
+- proof level: `open`
+
+## Phase H - Docs And Proof Alignment
+
+- [ ] Update runtime, sandbox-validation, container-runtime, and release proof
+  docs where behavior or proof claims changed.
+- [ ] Keep live/K8s/provider proof marked `blocked_by_environment` unless run.
+- proof level: `open`
+
+## Phase I - Final Validation And Stop Conditions
+
+- [ ] Run the strongest reachable source validation for completed slices.
+- [ ] Record remaining environment-gated proof as `blocked_by_environment`.
+- proof level: `open`

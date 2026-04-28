@@ -28,6 +28,10 @@ def _write(path: Path, code: str) -> None:
     path.write_text(code, encoding="utf-8")
 
 
+def _render(value: object) -> str:
+    return json.dumps(value, sort_keys=True, default=str)
+
+
 def _handle(run_id: str = "cmd_1", pid: int = 321) -> CommandRunHandle:
     return CommandRunHandle(
         run_id=run_id,
@@ -276,6 +280,85 @@ async def test_run_skill_emits_timeout_event_before_raising():
         "skill_subprocess_timed_out",
     ]
     assert events[-1][1]["subprocess_run_id"] == "cmd_timeout"
+
+
+@pytest.mark.asyncio
+async def test_run_skill_failure_event_summarizes_large_output_without_secret_values():
+    sentinel = "sk-openhive-sentinel-secret-1234567890"
+    meta = _meta("noisy-skill", Path("/tmp/noisy.py"))
+    registry = MagicMock(spec=SkillRegistry)
+    registry.get.return_value = meta
+
+    command_runner = MagicMock()
+    command_runner.start = AsyncMock(return_value=_handle(run_id="cmd_noisy"))
+    command_runner.snapshot = AsyncMock(
+        return_value=_snapshot(
+            run_id="cmd_noisy",
+            exit_code=1,
+            state="failed",
+            stdout="stdout-head\n" + ("x" * 2_000) + f"\ntoken={sentinel}",
+            stderr=f"secret={sentinel}\n" + ("y" * 2_000) + "\nstderr-tail",
+            duration_ms=123,
+        )
+    )
+    events: list[tuple[str, dict[str, object]]] = []
+
+    async def sink(event_type: str, payload: dict[str, object]) -> None:
+        events.append((event_type, payload))
+
+    pipeline = SkillPipeline(registry=registry, command_runner=command_runner, event_sink=sink)
+    result = await pipeline.run_skill("noisy-skill", {"message": "hello"})
+
+    assert result["error"].startswith("Skill 'noisy-skill' exited with code 1")
+    rendered_result = _render(result)
+    rendered_events = _render(events)
+    assert sentinel not in rendered_result
+    assert sentinel not in rendered_events
+    failure_event = events[-1][1]
+    output_summary = failure_event["output_summary"]
+    assert isinstance(output_summary, dict)
+    stdout_summary = output_summary["stdout"]
+    stderr_summary = output_summary["stderr"]
+    assert isinstance(stdout_summary, dict)
+    assert isinstance(stderr_summary, dict)
+    assert stdout_summary["truncated"] is True
+    assert stderr_summary["truncated"] is True
+    assert stdout_summary["size_chars"] > len(str(stdout_summary["preview"]))
+    assert stderr_summary["size_chars"] > len(str(stderr_summary["preview"]))
+
+
+@pytest.mark.asyncio
+async def test_run_skill_invalid_json_event_includes_bounded_output_summary():
+    meta = _meta("invalid-json-skill", Path("/tmp/invalid.py"))
+    registry = MagicMock(spec=SkillRegistry)
+    registry.get.return_value = meta
+
+    command_runner = MagicMock()
+    command_runner.start = AsyncMock(return_value=_handle(run_id="cmd_invalid"))
+    command_runner.snapshot = AsyncMock(
+        return_value=_snapshot(
+            run_id="cmd_invalid",
+            stdout="not-json\n" + ("z" * 2_000),
+            stderr="parser warning\n" + ("w" * 2_000),
+        )
+    )
+    events: list[tuple[str, dict[str, object]]] = []
+
+    async def sink(event_type: str, payload: dict[str, object]) -> None:
+        events.append((event_type, payload))
+
+    pipeline = SkillPipeline(registry=registry, command_runner=command_runner, event_sink=sink)
+    result = await pipeline.run_skill("invalid-json-skill", {"message": "hello"})
+
+    assert "invalid JSON" in result["error"]
+    failure_event = events[-1][1]
+    assert failure_event["reason"] == "invalid_json"
+    output_summary = failure_event["output_summary"]
+    assert isinstance(output_summary, dict)
+    stdout_summary = output_summary["stdout"]
+    assert isinstance(stdout_summary, dict)
+    assert stdout_summary["truncated"] is True
+    assert "not-json" in str(stdout_summary["preview"])
 
 
 @pytest.mark.asyncio
