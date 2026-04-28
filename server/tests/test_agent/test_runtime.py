@@ -499,6 +499,132 @@ async def test_runtime_records_approval_required_tool_event_without_completed_le
 
 
 @pytest.mark.asyncio
+async def test_resume_rejected_approval_appends_tool_result_and_continues_loop(tmp_path):
+    from hive.agent.run_state import (
+        PendingApprovalRef,
+        RunResumeRequest,
+        RunStateStore,
+        build_pending_tool_call,
+    )
+    from hive.governance.approval_results import rejected_tool_approval_result
+
+    config = _make_config(tmp_path)
+    agent = HiveAgent(config)
+    agent.db._session_factory = _session_factory()
+    registry_mock = MagicMock()
+    registry_mock.schemas.return_value = []
+    agent.tools = registry_mock
+
+    inserts: list[tuple[str, dict]] = []
+    run_state_rows: dict[str, dict] = {}
+    updates: list[tuple[str, object, dict]] = []
+
+    async def fake_insert(table: str, **kwargs):
+        inserts.append((table, kwargs))
+        if table == "agent_run_states":
+            run_state_rows[str(kwargs["run_id"])] = {**kwargs, "project_id": agent.scope.project_id}
+        return kwargs
+
+    async def fake_query(table: str, **kwargs):
+        assert table == "agent_run_states"
+        row = run_state_rows.get(str(kwargs["run_id"]))
+        return [row] if row is not None else []
+
+    async def fake_update(table: str, row_id, **kwargs):
+        updates.append((table, row_id, kwargs))
+        if table == "agent_run_states":
+            run_state_rows[str(row_id)].update(kwargs)
+
+    agent.db.insert = fake_insert  # type: ignore[method-assign]
+    agent.db.query = fake_query  # type: ignore[method-assign]
+    agent.db.update_one = fake_update  # type: ignore[method-assign]
+    store = RunStateStore(agent.db)  # type: ignore[arg-type]
+    state = await store.create(
+        run_id="run_resume_reject",
+        agent_id=config.agent_id,
+        trace_id="trace_resume_reject",
+        original_input="apply patch",
+        current_turn=0,
+        messages=[
+            {"role": "user", "content": "apply patch"},
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": "tool_patch",
+                        "type": "function",
+                        "function": {"name": "apply_dev_task_patch", "arguments": '{"task_id":"task_1"}'},
+                    }
+                ],
+            },
+        ],
+    )
+    pending_call = build_pending_tool_call(
+        run_id=state.run_id,
+        turn=0,
+        tool_use_id="tool_patch",
+        tool_name="apply_dev_task_patch",
+        arguments={"task_id": "task_1"},
+        approval_request_id="approval_patch",
+    )
+    await store.interrupt(
+        state,
+        pending_tool_calls=(pending_call,),
+        pending_approvals=(
+            PendingApprovalRef(
+                approval_request_id="approval_patch",
+                tool_use_id="tool_patch",
+                approval_surface="dev_task_patch",
+                reason="operator approval required",
+            ),
+        ),
+        messages=state.messages,
+        awaiting_approval=True,
+    )
+
+    captured_messages: list[dict] = []
+
+    async def mock_chat(messages, tools=None):
+        captured_messages.extend(messages)
+        return _llm_response("I will choose a safer path.")
+
+    request = RunResumeRequest(
+        run_id="run_resume_reject",
+        approval_request_id="approval_patch",
+        tool_use_id="tool_patch",
+        approval_result=rejected_tool_approval_result(
+            tool_use_id="tool_patch",
+            approval_request_id="approval_patch",
+        ),
+    )
+
+    with patch.object(agent.llm, "chat", new=mock_chat):
+        result = await agent.resume_from_run_state(request)
+
+    assert result == "I will choose a safer path."
+    roles = [message["role"] for message in captured_messages]
+    assert roles[-3:] == ["user", "assistant", "tool"]
+    assert captured_messages[-1]["tool_use_id"] == "tool_patch"
+    assert "rejected" in str(captured_messages[-1]["content"])
+    assert not any(
+        message["role"] == "user" and "approved" in str(message["content"]).lower()
+        for message in captured_messages
+    )
+    final_state = run_state_rows["run_resume_reject"]["state_jsonb"]
+    assert final_state["status"] == "completed"
+    assert final_state["pending_approvals"] == []
+    assert final_state["pending_tool_calls"] == []
+    assert final_state["completed_tool_call_ids"] == []
+    assert any(
+        row["event_type"] == "run_state_approval_result_recorded"
+        for table, row in inserts
+        if table == "agent_run_events"
+    )
+    assert any(update[0] == "agent_runs" and update[2].get("status") == "completed" for update in updates)
+
+
+@pytest.mark.asyncio
 async def test_run_marks_scheduler_invocation_source(tmp_path):
     """Scheduler-triggered runs must get a separate runtime-context channel marker."""
     config = _make_config(tmp_path)

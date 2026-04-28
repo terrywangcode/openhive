@@ -39,8 +39,12 @@ from hive.agent.prompt_assembler import PromptAssembler
 from hive.agent.providers.base import TokenUsage, ToolCall
 from hive.agent.run_state import (
     ModelResponseSummary,
+    NormalizedMessageSnapshot,
     PendingApprovalRef,
+    RunResumeRequest,
+    RunResumeStatus,
     RunState,
+    RunStateError,
     RunStateStore,
     build_completed_tool_call_record,
     build_pending_tool_call,
@@ -274,6 +278,84 @@ class HiveAgent:
             self._active_delegation = None
 
         return result
+
+    async def resume_from_run_state(
+        self,
+        request: RunResumeRequest,
+        *,
+        session_id: str | None = None,
+        delegation: DelegationContext | None = None,
+    ) -> str:
+        """Resume an approval-interrupted run from durable RunState."""
+        self._last_active = time.time()
+        self._report_activity()
+        init_span_collector()
+        self._active_run_id = request.run_id
+        self._active_run_event_sequence = 0
+        self._active_run_finished = False
+        self._active_session_id = session_id
+        self._active_delegation = delegation
+        set_run_id(request.run_id)
+
+        try:
+            store = self._run_state_store()
+            existing = await store.load(request.run_id)
+            if existing is None:
+                raise RunStateError(f"Run state {request.run_id!r} was not found for approval resume.")
+            self._active_run_event_sequence = existing.event_sequence
+            self._active_run_state = existing
+            resume_result = await store.resume_with_approval_result(request)
+            if resume_result.status is RunResumeStatus.ALREADY_RECORDED:
+                return resume_result.message
+            if resume_result.status not in {RunResumeStatus.RESUMED, RunResumeStatus.EXPIRED}:
+                raise RunStateError(resume_result.message)
+            if resume_result.state is None:
+                raise RunStateError("Approval resume validation returned no run state.")
+            self._active_run_state = resume_result.state
+            await self._hydrate_session_summary()
+            prompt_result = await self.prompt_assembler.assemble(
+                role_prompt=self.config.system_prompt,
+                memory_system=self.memory,
+                input_msg=self._active_run_state.original_input_preview,
+                sender=None,
+                restored_messages=[],
+                invocation_source="approval_resume",
+            )
+            messages = self._runtime_messages_from_snapshots(self._active_run_state.messages)
+            async with span(
+                "agent.run",
+                project_id=self.scope.project_id,
+                agent_id=self.config.agent_id,
+                sender="",
+                invocation_source="approval_resume",
+            ):
+                return await self._continue_loop(
+                    system_prompt=prompt_result.system_prompt,
+                    messages=messages,
+                    prompt_metadata=prompt_result.metadata,
+                    input_msg=self._active_run_state.original_input_preview,
+                    start_turn=self._active_run_state.current_turn + 1,
+                )
+        except Exception as exc:
+            await self._finish_run_record(
+                status="failed",
+                usage=TokenUsage(),
+                llm_calls=0,
+                tool_calls=0,
+                duration_ms=0,
+                error_message=str(exc)[:500],
+            )
+            raise
+        finally:
+            await self._persist_session_summary()
+            collected = drain_span_collector()
+            await flush_spans(collected, self.db._session_factory)
+            clear_run_id()
+            self._active_run_id = ""
+            self._active_run_finished = False
+            self._active_run_state = None
+            self._active_session_id = None
+            self._active_delegation = None
 
     async def _run_inner(self, input_msg: str, sender: str | None) -> str:
         """Core agent loop body, wrapped by run() for span collection."""
@@ -821,6 +903,33 @@ class HiveAgent:
     def _approval_request_id(*, run_id: str, turn: int, tool_use_id: str) -> str:
         source = f"{run_id}:{turn}:{tool_use_id}:approval"
         return f"approval_{hashlib.sha256(source.encode('utf-8')).hexdigest()[:24]}"
+
+    @staticmethod
+    def _runtime_messages_from_snapshots(snapshots: tuple[NormalizedMessageSnapshot, ...]) -> list[dict]:
+        messages: list[dict] = []
+        for snapshot in snapshots:
+            message: dict[str, object] = {
+                "role": snapshot.role,
+                "content": snapshot.content,
+            }
+            if snapshot.tool_use_id is not None:
+                message["tool_use_id"] = snapshot.tool_use_id
+            if snapshot.tool_calls:
+                message["tool_calls"] = [
+                    {
+                        "id": tool_call.tool_use_id,
+                        "type": "function",
+                        "function": {
+                            "name": tool_call.tool_name,
+                            "arguments": tool_call.arguments_preview or "{}",
+                        },
+                    }
+                    for tool_call in snapshot.tool_calls
+                ]
+            if snapshot.is_error:
+                message["is_error"] = True
+            messages.append(message)
+        return messages
 
     async def _interrupt_for_tool_approval(
         self,

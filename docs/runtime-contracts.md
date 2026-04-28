@@ -210,14 +210,19 @@ Current source-tested behavior:
 - operator comments and domain review messages are audit metadata by default;
   they are sanitized and are not copied into model-visible content unless a
   caller deliberately supplies separate safe text
+- rejected or expired approval decisions can be recorded through the typed
+  resume boundary, appended as matching tool messages, and continued through the
+  same private `HiveAgent` loop used by fresh runs
 - governed change reviews, dev-task patch decisions, and post-run review
   outcomes can map into the shared result type without changing their current
   domain storage
 
 Proof caveat: this slice proves approval result serialization and sanitization
 by backend tests. The RunState store can append these messages as
-resume-visible snapshots and clear matching pending approval refs; full live
-`HiveAgent` resume orchestration remains a later integration slice.
+resume-visible snapshots and clear matching pending approval refs, and runtime
+tests prove rejected approval resume continues through `HiveAgent` without
+adding a plain user confirmation. Approved resume execution remains a later
+integration slice.
 
 ### Guardrail stage results
 
