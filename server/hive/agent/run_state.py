@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from hive.db.scoped import ScopedDB
 from hive.errors import HiveError
+from hive.governance.approval_results import ToolApprovalResult
 from hive.security.memory_sanitizer import MemorySanitizer
 
 MessageRole = Literal["system", "user", "assistant", "tool"]
@@ -256,6 +257,7 @@ class RunState(BaseModel):
     messages: tuple[NormalizedMessageSnapshot, ...] = ()
     pending_tool_calls: tuple[PendingToolCall, ...] = ()
     pending_approvals: tuple[PendingApprovalRef, ...] = ()
+    approval_results: tuple[ToolApprovalResult, ...] = ()
     completed_tool_call_ids: tuple[str, ...] = ()
     completed_tool_calls: tuple[CompletedToolCallRecord, ...] = ()
     last_model_response: ModelResponseSummary | None = None
@@ -318,6 +320,32 @@ class RunState(BaseModel):
             update={
                 "completed_tool_calls": completed_calls,
                 "completed_tool_call_ids": completed_ids,
+                "updated_at": _utcnow(),
+            }
+        )
+
+    def with_approval_result(self, result: ToolApprovalResult) -> RunState:
+        """Return a copy that records an approval result as resume-visible tool output."""
+        running = self.transition(RunStateStatus.RUNNING)
+        tool_message = result.to_tool_message()
+        updated_messages = (*running.messages, *normalize_message_snapshot([tool_message]))
+        pending_approvals = tuple(
+            approval
+            for approval in running.pending_approvals
+            if approval.approval_request_id != result.approval_request_id
+        )
+        pending_tool_calls = tuple(
+            call
+            for call in running.pending_tool_calls
+            if call.approval_request_id != result.approval_request_id
+            and call.tool_use_id != result.tool_use_id
+        )
+        return running.model_copy(
+            update={
+                "messages": updated_messages,
+                "pending_approvals": pending_approvals,
+                "pending_tool_calls": pending_tool_calls,
+                "approval_results": (*running.approval_results, result),
                 "updated_at": _utcnow(),
             }
         )
@@ -440,6 +468,12 @@ class RunStateStore:
         return await self.update(
             state.with_completed_tool_call(record),
             event_type="run_state_completed_tool_call_recorded",
+        )
+
+    async def record_approval_result(self, state: RunState, result: ToolApprovalResult) -> RunState:
+        return await self.update(
+            state.with_approval_result(result),
+            event_type="run_state_approval_result_recorded",
         )
 
     async def _persist(self, state: RunState) -> None:

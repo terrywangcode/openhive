@@ -135,19 +135,19 @@ Current source-tested behavior:
 - state is persisted in the project-scoped `agent_run_states` table through
   `ScopedDB`; old `agent_runs` do not require backfilled state rows
 - persisted payloads are typed and bounded: message snapshots, pending tool
-  calls, pending approval refs, completed tool-call ids, completed-call ledger
-  previews, session-summary version, workspace resume pointers, and transition
-  metadata
+  calls, pending approval refs, approval results, completed tool-call ids,
+  completed-call ledger previews, session-summary version, workspace resume
+  pointers, and transition metadata
 - message, argument, error, and result text is sanitized and size-bounded before
   it enters run-state JSON; raw provider requests, reusable secrets, full
   prompts, and unbounded tool outputs are not part of this contract
-- status changes emit bounded run events and keep the matching `agent_runs`
-  status aligned when a run row exists
+- status changes and approval-result recording emit bounded run events and keep
+  the matching `agent_runs` status aligned when a run row exists
 
-Proof caveat: this first slice proves the typed store, migration model, bounded
-serialization, reload, transitions, and completed-call ledger by backend tests.
-It does not yet claim live dashboard/operator approval resume, distributed
-locking, or duplicate-skip execution inside `HiveAgent`.
+Proof caveat: these slices prove the typed store, migration model, bounded
+serialization, reload, transitions, completed-call ledger, and approval-result
+resume snapshots by backend tests. They do not yet claim live
+dashboard/operator approval resume or distributed locking.
 
 ### ToolExecutionPlan records
 
@@ -197,8 +197,9 @@ Current source-tested behavior:
   domain storage
 
 Proof caveat: this slice proves approval result serialization and sanitization
-by backend tests. Appending these messages to a reloaded `HiveAgent` turn is a
-later approval-resume integration slice.
+by backend tests. The RunState store can append these messages as
+resume-visible snapshots and clear matching pending approval refs; full live
+`HiveAgent` resume orchestration remains a later integration slice.
 
 ### Guardrail stage results
 
