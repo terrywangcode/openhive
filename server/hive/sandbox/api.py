@@ -145,6 +145,15 @@ async def create_command(
     return _serialize_status(command)
 
 
+@router.get("/commands", response_model=list[SandboxCommandInfo])
+async def list_commands(
+    project_scope: str = Depends(_require_project_scope),
+    command_service: SandboxLocalCommandService = Depends(get_command_service),
+) -> list[SandboxCommandInfo]:
+    commands = await command_service.list_commands(project_id=project_scope)
+    return [_serialize_status(command) for command in commands]
+
+
 @router.get("/commands/{command_id}", response_model=SandboxCommandInfo)
 async def get_command(
     command_id: str,

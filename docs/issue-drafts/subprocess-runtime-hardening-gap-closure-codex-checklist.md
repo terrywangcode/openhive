@@ -40,12 +40,12 @@ Proof levels: `source_only`, `tested`, `live_proven`, `blocked_by_environment`.
 
 ## Phase D - Governed Process-Session Contract
 
-- [ ] Add list/poll/log/cancel support for existing governed command ids where
+- [x] Add list/poll/log/cancel support for existing governed command ids where
   missing.
-- [ ] Do not add arbitrary command creation to the process-session tool/API.
-- [ ] Include typed session metadata and enforce project/agent scoping.
-- [ ] Update shared contracts and consumers if response shapes change.
-- proof level: `open`
+- [x] Do not add arbitrary command creation to the process-session tool/API.
+- [x] Include typed session metadata and enforce project/agent scoping.
+- [x] Update shared contracts and consumers if response shapes change.
+- proof level: `tested`
 
 ## Phase E - ControlledCommandExecutor Consolidation
 

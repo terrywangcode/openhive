@@ -170,6 +170,47 @@ def test_command_api_status_includes_bounded_output_preview_and_full_logs(tmp_pa
     assert len(stdout_log) == stdout_summary["size_chars"]
 
 
+def test_command_api_lists_only_project_scoped_command_sessions(tmp_path: Path):
+    session = AsyncMock()
+    client = TestClient(
+        create_app(
+            session_factory=_async_context_session(session),
+            command_service=SandboxLocalCommandService(commands_root=tmp_path / "commands"),
+        )
+    )
+
+    first = client.post(
+        "/commands",
+        headers={"X-Project-Id": "proj_1"},
+        json={
+            "project_id": "proj_1",
+            "command": ["python3", "--version"],
+            "cwd": str(tmp_path),
+        },
+    )
+    second = client.post(
+        "/commands",
+        headers={"X-Project-Id": "proj_2"},
+        json={
+            "project_id": "proj_2",
+            "command": ["python3", "--version"],
+            "cwd": str(tmp_path),
+        },
+    )
+
+    assert first.status_code == 201
+    assert second.status_code == 201
+    _poll_command(client, first.json()["command_id"], project_id="proj_1")
+    _poll_command(client, second.json()["command_id"], project_id="proj_2")
+
+    response = client.get("/commands", headers={"X-Project-Id": "proj_1"})
+    assert response.status_code == 200
+    payload = response.json()
+    assert [item["command_id"] for item in payload] == [first.json()["command_id"]]
+    assert payload[0]["project_id"] == "proj_1"
+    assert payload[0]["output_summary"]["run_id"] == first.json()["command_id"]
+
+
 def test_command_api_rejects_shell_entrypoints(tmp_path: Path):
     session = AsyncMock()
     client = TestClient(

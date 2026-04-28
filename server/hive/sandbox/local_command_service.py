@@ -229,6 +229,25 @@ class SandboxLocalCommandService:
             ),
         )
 
+    async def list_commands(self, *, project_id: str | None = None) -> list[SandboxCommandStatus]:
+        """List known sandbox-local command sessions, optionally scoped by project."""
+        if not self._commands_root.exists():
+            return []
+        statuses: list[SandboxCommandStatus] = []
+        for command_root in sorted(self._commands_root.iterdir(), key=lambda path: path.name):
+            if not command_root.is_dir():
+                continue
+            layout = self._layout_for_command(command_root.name)
+            metadata = self._read_metadata(layout)
+            if metadata is None:
+                continue
+            if project_id is not None and metadata.project_id != project_id:
+                continue
+            status = await self.get_command(metadata.command_id, layout=layout)
+            if status is not None:
+                statuses.append(status)
+        return statuses
+
     async def cancel_command(
         self,
         command_id: str,

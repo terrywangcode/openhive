@@ -28,3 +28,13 @@
   - `cd server && /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m pytest tests/test_container/test_sandbox_command_api.py tests/test_runtime/test_command_output.py -v`
   - `cd server && /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m ruff check hive/sandbox/local_command_service.py hive/sandbox/api.py tests/test_container/test_sandbox_command_api.py hive/runtime/command_output.py`
 - remaining follow-up: Phase D should decide whether these existing sandbox command ids are sufficient for the governed process-session contract or need an agent-facing wrapper/list API.
+
+## Phase D - Governed Process-Session Contract
+
+- status: `done`
+- proof level: `tested`
+- files changed: `server/hive/sandbox/local_command_service.py`, `server/hive/sandbox/api.py`, `server/tests/test_container/test_sandbox_command_api.py`, `.artifacts/subprocess-runtime-hardening-ledger.md`, `docs/issue-drafts/subprocess-runtime-hardening-gap-closure-codex-checklist.md`
+- tests run:
+  - `cd server && /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m pytest tests/test_container/test_sandbox_command_api.py -v`
+  - `cd server && /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m ruff check hive/sandbox/local_command_service.py hive/sandbox/api.py tests/test_container/test_sandbox_command_api.py`
+- remaining follow-up: no arbitrary process creation API was added; this slice exposes list/poll/log/cancel over existing governed sandbox command ids only. Dev-task command ids and dashboard shared-contract exposure remain separate future design work if PM UI needs them.
