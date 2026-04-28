@@ -126,10 +126,11 @@ def _write_xlsx(path: Path) -> None:
         archive.writestr(
             "xl/sharedStrings.xml",
             """<?xml version=\"1.0\" encoding=\"UTF-8\"?>
-<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" count=\"3\" uniqueCount=\"3\">
+<sst xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\" count=\"4\" uniqueCount=\"4\">
   <si><t>Metric</t></si>
   <si><t>Value</t></si>
   <si><t>Revenue</t></si>
+  <si><t>Growth</t></si>
 </sst>
 """,
         )
@@ -138,8 +139,8 @@ def _write_xlsx(path: Path) -> None:
             """<?xml version=\"1.0\" encoding=\"UTF-8\"?>
 <worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">
   <sheetData>
-    <row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c><c r=\"B1\" t=\"s\"><v>1</v></c></row>
-    <row r=\"2\"><c r=\"A2\" t=\"s\"><v>2</v></c><c r=\"B2\"><v>42</v></c></row>
+    <row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c><c r=\"B1\" t=\"s\"><v>1</v></c><c r=\"C1\" t=\"s\"><v>3</v></c></row>
+    <row r=\"2\"><c r=\"A2\" t=\"s\"><v>2</v></c><c r=\"B2\"><v>42</v></c><c r=\"C2\"><f>B2/100</f><v>0.42</v></c></row>
   </sheetData>
 </worksheet>
 """,
@@ -202,3 +203,74 @@ def test_document_reader_skill_rejects_missing_file_path(tmp_path: Path) -> None
 
     assert output["result"] is None
     assert "file_path" in output["error"]
+
+
+def test_excel_analysis_skill_profiles_xlsx_workbook(tmp_path: Path) -> None:
+    document_path = tmp_path / "sample.xlsx"
+    _write_xlsx(document_path)
+
+    output = _run_skill(
+        "excel-analysis",
+        {"message": "Analyze spreadsheet", "context": {"file_path": str(document_path)}, "config": {}},
+    )
+
+    assert output["error"] is None
+    analysis = output["result"]["analysis"]
+    assert analysis["sheet_count"] == 1
+    assert analysis["formula_count"] == 1
+    assert analysis["sheets"][0]["header"] == ["Metric", "Value", "Growth"]
+    value_profile = analysis["sheets"][0]["column_profiles"][1]
+    assert value_profile["inferred_type"] == "number"
+    assert value_profile["numeric"]["sum"] == 42
+
+
+def test_tabular_labeling_skill_labels_financial_columns(tmp_path: Path) -> None:
+    document_path = tmp_path / "sample.xlsx"
+    _write_xlsx(document_path)
+
+    output = _run_skill(
+        "tabular-labeling",
+        {"message": "Label columns", "context": {"file_path": str(document_path)}, "config": {}},
+    )
+
+    assert output["error"] is None
+    labels = output["result"]["sheets"][0]["labels"]
+    label_by_column = {item["column"]: item["label"] for item in labels}
+    assert label_by_column["Metric"] == "financial_metric"
+    assert label_by_column["Value"] == "numeric_metric"
+    assert label_by_column["Growth"] == "numeric_metric"
+
+
+def test_prompt_eval_rubric_skill_builds_reviewable_criteria() -> None:
+    output = _run_skill(
+        "prompt-eval-rubric",
+        {
+            "message": "Evaluate customer-support answers",
+            "context": {"criteria": ["accuracy", "tone"]},
+            "config": {},
+        },
+    )
+
+    assert output["error"] is None
+    rubric = output["result"]["rubric"]
+    assert [item["criterion"] for item in rubric] == ["accuracy", "tone"]
+    assert all(item["weight"] == 0.5 for item in rubric)
+
+
+def test_prompt_regression_review_skill_flags_missing_expected_phrase() -> None:
+    output = _run_skill(
+        "prompt-regression-review",
+        {
+            "message": "Candidate answer",
+            "context": {
+                "baseline_output": "The answer cites source A and source B.",
+                "candidate_output": "The answer cites source A.",
+                "expected_phrases": ["source B"],
+            },
+            "config": {},
+        },
+    )
+
+    assert output["error"] is None
+    assert output["result"]["passed"] is False
+    assert "Missing expected phrase: source B" in output["result"]["findings"][0]["message"]

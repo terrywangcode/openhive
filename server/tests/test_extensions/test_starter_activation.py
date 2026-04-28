@@ -11,6 +11,7 @@ import yaml
 from hive.db.models import Agent, ExtensionAssignment
 from hive.extensions.activation import sync_extension_managed_skills_for_project
 from hive.extensions.hub import build_local_extension_marketplace_service
+from hive.skills.registry import SkillRegistry
 
 
 def _write_project_config(workspace: Path, project_id: str) -> None:
@@ -94,6 +95,22 @@ async def test_starter_builtin_catalog_includes_document_and_presentation_entrie
     assert "plugin.presentation.authoring" in catalog_ids
     assert "bundle.presentation.authoring" in catalog_ids
     assert "blueprint.presentation.authoring" in catalog_ids
+
+
+def test_builtin_skill_pack_manifest_names_resolve_to_executable_skills() -> None:
+    repo_root = Path(__file__).resolve().parents[3]
+    registry = SkillRegistry()
+
+    for manifest_path in sorted((repo_root / "extensions" / "builtin").glob("skill-pack-*/extension.yaml")):
+        payload = yaml.safe_load(manifest_path.read_text(encoding="utf-8")) or {}
+        skill_names = payload.get("skill_names", [])
+        assert skill_names, f"{manifest_path} must declare skill_names"
+        for skill_name in skill_names:
+            assert isinstance(skill_name, str)
+            for role in ("keeper", "scout"):
+                meta = registry.get_for_agent_role(skill_name, agent_role=role, provenance="builtin")
+                assert meta.script_path.exists()
+                assert meta.script_path.name == "run.py"
 
 
 @pytest.mark.asyncio
