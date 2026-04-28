@@ -64,3 +64,20 @@ Source inspection confirms the P0 gap from the spec: skill subprocesses reach `C
   - `/Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python scripts/verify/trust_boundary.py`
 - validation note: `python3 scripts/verify/trust_boundary.py` used the host Python 3.8 and failed during collection before rerunning with the Python 3.12 backend venv; the venv run passed.
 - remaining follow-up: output summary/artifact normalization remains open; live/K8s/provider proof remains `blocked_by_environment` until an appropriate live environment is intentionally run.
+
+
+## Slice 2 - Bounded Command Output Summaries
+
+- status: `done`
+- proof level: `tested`
+- files changed:
+  - `server/hive/runtime/command_output.py`
+  - `server/hive/agent/tool_output.py`
+  - `server/tests/test_runtime/test_command_output.py`
+  - `server/tests/test_agent/test_tool_output.py`
+  - `docs/issue-drafts/subprocess-runtime-hardening-implementation-checklist.md`
+  - `.artifacts/subprocess-runtime-hardening-ledger.md`
+- tests run:
+  - `/Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m pytest tests/test_runtime/test_command_output.py tests/test_agent/test_tool_output.py tests/test_agent/test_runtime.py::test_runtime_microcompacts_large_tool_output_before_next_llm_call tests/test_agent/test_runtime.py::test_runtime_persists_oversized_tool_artifact_and_records_events -v`
+  - `/Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/ruff check hive/runtime/command_output.py hive/agent/tool_output.py tests/test_runtime/test_command_output.py tests/test_agent/test_tool_output.py tests/test_agent/test_runtime.py`
+- remaining follow-up: Phase 3 still needs direct skill subprocess stdout/stderr and sandbox command log/status integration. Process-session contract, broader CommandRunner consolidation, progress enrichment, and live/K8s proof remain open.

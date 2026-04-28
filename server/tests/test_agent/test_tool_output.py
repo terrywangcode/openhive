@@ -27,6 +27,8 @@ def test_microcompact_tool_results_preserves_reference_lines():
     assert "https://example.com/resource" in result.content
     assert "[Tool output compacted" in result.content
     assert result.metadata["artifact_class"] == ToolArtifactClass.STRUCTURED_QUERY.value
+    assert result.metadata["omitted_chars"] > 0
+    assert result.metadata["total_bytes"] == len(large_content.encode("utf-8"))
     assert result.compacted is True
 
 

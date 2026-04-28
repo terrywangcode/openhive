@@ -88,25 +88,25 @@ changes and proof exist. Use proof levels exactly: `source_only`, `tested`,
 
 ## Phase 3 - Output Summary And Artifact Normalization
 
-- [ ] Add a shared output normalizer, preferably
+- [x] Add a shared output normalizer, preferably
   `server/hive/runtime/command_output.py`.
-- [ ] Define thresholds for:
+- [x] Define thresholds for:
   - inline output
   - summarized output
   - artifact-required output
-- [ ] Implement head/tail summary that preserves:
+- [x] Implement head/tail summary that preserves:
   - total stdout/stderr chars
   - omitted chars
   - exit code/state
   - run id
   - artifact ids or retrieval hints
-- [ ] Sanitize binary/invalid UTF-8 output.
+- [x] Sanitize binary/invalid UTF-8 output.
 - [ ] Integrate the normalizer into skill subprocess handling.
 - [ ] Integrate the normalizer into sandbox command log/status handling.
-- [ ] Integrate with existing `tool_artifacts` persistence through the narrowest
+- [x] Integrate with existing `tool_artifacts` persistence through the narrowest
   existing tool-envelope/artifact path.
-- [ ] Add high-volume stdout/stderr tests.
-- [ ] Verify small outputs remain inline and useful.
+- [x] Add high-volume stdout/stderr tests.
+- [x] Verify small outputs remain inline and useful.
 - Proof level after this phase:
   - `tested`
 
