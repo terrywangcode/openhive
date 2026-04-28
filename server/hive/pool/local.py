@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING
 import structlog
 
 from hive.agent.config import AgentConfig
+from hive.agent.run_state import RunResumeRequest
 from hive.agent.runtime import HiveAgent
 from hive.errors import NotFoundError, PoolError
 from hive.plugins.evolution.factory import resolve_project_evolution_plugin
@@ -209,6 +210,22 @@ class LocalAgentPool(AgentPool):
             }
             for aid, agent in self.active.items()
         ]
+
+    async def resume_run(
+        self,
+        *,
+        config: AgentConfig,
+        request: RunResumeRequest,
+        session_id: str | None = None,
+        delegation: DelegationContext | None = None,
+    ) -> str:
+        """Resume an approval-interrupted run through the managed local agent."""
+        agent = await self.get_or_create(config)
+        return await agent.resume_from_run_state(
+            request,
+            session_id=session_id,
+            delegation=delegation,
+        )
 
     async def spawn_child(
         self,

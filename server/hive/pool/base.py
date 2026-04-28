@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from hive.agent.config import AgentConfig
+from hive.agent.run_state import RunResumeRequest
 
 
 class ManagedAgent(Protocol):
@@ -36,6 +37,16 @@ class ManagedAgent(Protocol):
         delegation: DelegationContext | None = None,
     ) -> str:
         """Execute one agent turn and return the response text."""
+        ...
+
+    async def resume_from_run_state(
+        self,
+        request: RunResumeRequest,
+        *,
+        session_id: str | None = None,
+        delegation: DelegationContext | None = None,
+    ) -> str:
+        """Resume one approval-interrupted run and return response text."""
         ...
 
 
@@ -99,6 +110,18 @@ class AgentPool(ABC):
     @abstractmethod
     async def list_agents(self) -> list[dict]:
         """Return a status snapshot of all currently active agents."""
+        ...
+
+    @abstractmethod
+    async def resume_run(
+        self,
+        *,
+        config: AgentConfig,
+        request: RunResumeRequest,
+        session_id: str | None = None,
+        delegation: DelegationContext | None = None,
+    ) -> str:
+        """Route one approval resume request through the managed agent lifecycle."""
         ...
 
     @abstractmethod

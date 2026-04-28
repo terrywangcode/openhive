@@ -18,6 +18,7 @@ import httpx
 import structlog
 
 from hive.agent.config import AgentConfig
+from hive.agent.run_state import RunResumeRequest
 from hive.errors import NotFoundError, PoolError
 from hive.pool import runtime_contracts as _runtime_contracts
 from hive.pool.base import AgentPool, ChildAgentTaskStatus, DelegationContext, ManagedAgent
@@ -148,6 +149,28 @@ class AgentRuntimeClient:
             raise RuntimeError("Agent runtime returned a non-string reply payload.")
         return text
 
+    async def resume_run(
+        self,
+        *,
+        request: RunResumeRequest,
+        session_id: str | None = None,
+        delegation: DelegationContext | None = None,
+    ) -> str:
+        payload = {
+            "request": request.model_dump(mode="json"),
+            "session_id": session_id,
+        }
+        if delegation is not None:
+            payload["delegation"] = delegation.to_payload()
+        async with httpx.AsyncClient(timeout=self._timeout, transport=self._transport) as client:
+            response = await client.post(f"{self._base_url}/resume-run", json=payload)
+            response.raise_for_status()
+            body = response.json()
+        text = body.get("reply")
+        if not isinstance(text, str):
+            raise RuntimeError("Agent runtime returned a non-string resume payload.")
+        return text
+
     async def flush_memory(self) -> None:
         async with httpx.AsyncClient(timeout=self._timeout, transport=self._transport) as client:
             response = await client.post(f"{self._base_url}/flush-memory")
@@ -215,6 +238,20 @@ class RemoteAgentHandle:
         return await self._client.run(
             input_msg=input_msg,
             sender=sender,
+            session_id=session_id,
+            delegation=delegation,
+        )
+
+    async def resume_from_run_state(
+        self,
+        request: RunResumeRequest,
+        *,
+        session_id: str | None = None,
+        delegation: DelegationContext | None = None,
+    ) -> str:
+        self.touch()
+        return await self._client.resume_run(
+            request=request,
             session_id=session_id,
             delegation=delegation,
         )
@@ -328,6 +365,21 @@ class ContainerAgentPool(AgentPool):
                 }
             )
         return rows
+
+    async def resume_run(
+        self,
+        *,
+        config: AgentConfig,
+        request: RunResumeRequest,
+        session_id: str | None = None,
+        delegation: DelegationContext | None = None,
+    ) -> str:
+        handle = await self.get_or_create(config)
+        return await handle.resume_from_run_state(
+            request,
+            session_id=session_id,
+            delegation=delegation,
+        )
 
     async def spawn_child(
         self,

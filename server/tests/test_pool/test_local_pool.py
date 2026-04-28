@@ -8,8 +8,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from hive.agent.config import AgentConfig, LLMConfig, MemoryConfig
+from hive.agent.run_state import RunResumeRequest
 from hive.agent.scope import AgentScope
 from hive.errors import PoolError
+from hive.governance.approval_results import ToolApprovalResult, ToolApprovalStatus
 from hive.pool.base import DelegationContext
 from hive.pool.local import LocalAgentPool
 from hive.skills.assignments import SkillAssignment
@@ -105,6 +107,36 @@ async def test_get_or_create_returns_existing():
     agent = await pool.get_or_create(_config())
     assert agent is existing
     existing.touch.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_resume_run_routes_through_managed_agent():
+    pool = LocalAgentPool()
+    existing = MagicMock()
+    existing.touch = MagicMock()
+    existing.resume_from_run_state = AsyncMock(return_value="resumed")
+    pool.active["keeper:test"] = existing
+    request = RunResumeRequest(
+        run_id="run_approval",
+        approval_request_id="approval_1",
+        tool_use_id="tool_1",
+        approval_result=ToolApprovalResult(
+            tool_use_id="tool_1",
+            approval_request_id="approval_1",
+            status=ToolApprovalStatus.REJECTED,
+            model_visible_message="Rejected.",
+        ),
+    )
+
+    result = await pool.resume_run(config=_config(), request=request, session_id="session_1")
+
+    assert result == "resumed"
+    existing.touch.assert_called_once()
+    existing.resume_from_run_state.assert_awaited_once_with(
+        request,
+        session_id="session_1",
+        delegation=None,
+    )
 
 
 @pytest.mark.asyncio
