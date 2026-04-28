@@ -7,13 +7,21 @@ import pytest
 
 from hive.agent.run_state import (
     PendingApprovalRef,
+    RunResumeConflictError,
+    RunResumeRequest,
+    RunResumeStatus,
     RunStateError,
+    RunStateStatus,
     RunStateStore,
     build_completed_tool_call_record,
     build_pending_tool_call,
 )
 from hive.agent.scope import AgentScope
-from hive.governance.approval_results import rejected_tool_approval_result
+from hive.governance.approval_results import (
+    ToolApprovalResult,
+    ToolApprovalStatus,
+    rejected_tool_approval_result,
+)
 
 
 @dataclass(slots=True)
@@ -36,7 +44,9 @@ class _FakeScopedDB:
     async def query(self, table: str, **filters: object) -> list[dict]:
         assert table == "agent_run_states"
         row = self.rows.get(str(filters["run_id"]))
-        return [row] if row is not None else []
+        if row is None or row["project_id"] != self.scope.project_id:
+            return []
+        return [row]
 
     async def update_one(self, table: str, row_id: object, **data: object) -> None:
         if table == "agent_run_states":
@@ -53,6 +63,199 @@ def _db() -> _FakeScopedDB:
         rows={},
         events=[],
     )
+
+
+async def _interrupted_store_state(
+    store: RunStateStore,
+    *,
+    run_id: str = "run_resume",
+    approval_request_id: str = "approval_patch",
+    tool_use_id: str = "tool_patch",
+    expires_at: datetime | None = None,
+):
+    state = await store.create(
+        run_id=run_id,
+        agent_id="keeper:proj_resume",
+        trace_id=f"trace_{run_id}",
+        original_input="apply a risky patch",
+        messages=[
+            {"role": "user", "content": "apply a risky patch"},
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": tool_use_id,
+                        "type": "function",
+                        "function": {"name": "apply_dev_task_patch", "arguments": '{"task_id":"task_1"}'},
+                    }
+                ],
+            },
+        ],
+    )
+    pending_call = build_pending_tool_call(
+        run_id=run_id,
+        turn=1,
+        tool_use_id=tool_use_id,
+        tool_name="apply_dev_task_patch",
+        arguments={"task_id": "task_1"},
+        approval_request_id=approval_request_id,
+    )
+    return await store.interrupt(
+        state,
+        pending_tool_calls=(pending_call,),
+        pending_approvals=(
+            PendingApprovalRef(
+                approval_request_id=approval_request_id,
+                tool_use_id=tool_use_id,
+                approval_surface="dev_task_patch",
+                reason="patch apply requires PM review",
+                expires_at=expires_at,
+            ),
+        ),
+        messages=state.messages,
+        awaiting_approval=True,
+    )
+
+
+def _resume_request(
+    *,
+    run_id: str = "run_resume",
+    approval_request_id: str = "approval_patch",
+    tool_use_id: str = "tool_patch",
+    status: ToolApprovalStatus = ToolApprovalStatus.REJECTED,
+    message: str = "The operator rejected this tool call. Replan safely.",
+) -> RunResumeRequest:
+    return RunResumeRequest(
+        run_id=run_id,
+        approval_request_id=approval_request_id,
+        tool_use_id=tool_use_id,
+        approval_result=ToolApprovalResult(
+            tool_use_id=tool_use_id,
+            approval_request_id=approval_request_id,
+            status=status,
+            model_visible_message=message,
+            reason=f"test_{status.value}",
+        ),
+    )
+
+
+@pytest.mark.asyncio
+async def test_resume_request_records_valid_pending_approval_result() -> None:
+    db = _db()
+    store = RunStateStore(db)  # type: ignore[arg-type]
+    await _interrupted_store_state(store)
+
+    resume = await store.resume_with_approval_result(_resume_request())
+    loaded = await store.load("run_resume")
+
+    assert resume.status is RunResumeStatus.RESUMED
+    assert resume.state is not None
+    assert resume.state.status is RunStateStatus.RUNNING
+    assert resume.pending_tool_call is not None
+    assert resume.pending_tool_call.tool_use_id == "tool_patch"
+    assert loaded is not None
+    assert loaded.pending_approvals == ()
+    assert loaded.pending_tool_calls == ()
+    assert loaded.approval_results[0].status is ToolApprovalStatus.REJECTED
+    assert loaded.messages[-1].role == "tool"
+    assert loaded.messages[-1].tool_use_id == "tool_patch"
+
+
+@pytest.mark.asyncio
+async def test_resume_request_rejects_terminal_run_state_without_mutation() -> None:
+    db = _db()
+    store = RunStateStore(db)  # type: ignore[arg-type]
+    state = await store.create(
+        run_id="run_terminal",
+        agent_id="keeper:proj_resume",
+        trace_id="trace_terminal",
+        original_input="done",
+    )
+    await store.complete(state)
+
+    resume = await store.resume_with_approval_result(_resume_request(run_id="run_terminal"))
+    loaded = await store.load("run_terminal")
+
+    assert resume.status is RunResumeStatus.TERMINAL
+    assert loaded is not None
+    assert loaded.status is RunStateStatus.COMPLETED
+    assert loaded.approval_results == ()
+
+
+@pytest.mark.asyncio
+async def test_resume_request_requires_matching_pending_approval_and_tool_call() -> None:
+    db = _db()
+    store = RunStateStore(db)  # type: ignore[arg-type]
+    await _interrupted_store_state(store)
+
+    missing_approval = await store.resume_with_approval_result(
+        _resume_request(approval_request_id="approval_missing")
+    )
+    mismatched_tool = await store.resume_with_approval_result(_resume_request(tool_use_id="tool_other"))
+
+    assert missing_approval.status is RunResumeStatus.MISMATCH
+    assert mismatched_tool.status is RunResumeStatus.MISMATCH
+    loaded = await store.load("run_resume")
+    assert loaded is not None
+    assert loaded.pending_approvals[0].approval_request_id == "approval_patch"
+    assert loaded.pending_tool_calls[0].tool_use_id == "tool_patch"
+    assert loaded.approval_results == ()
+
+
+@pytest.mark.asyncio
+async def test_resume_request_records_expired_result_for_expired_pending_approval() -> None:
+    db = _db()
+    store = RunStateStore(db)  # type: ignore[arg-type]
+    now = datetime(2026, 4, 28, tzinfo=UTC)
+    await _interrupted_store_state(store, expires_at=now - timedelta(seconds=1))
+
+    resume = await store.resume_with_approval_result(_resume_request(), now=now)
+    loaded = await store.load("run_resume")
+
+    assert resume.status is RunResumeStatus.EXPIRED
+    assert loaded is not None
+    assert loaded.status is RunStateStatus.RUNNING
+    assert loaded.pending_approvals == ()
+    assert loaded.pending_tool_calls == ()
+    assert loaded.approval_results[0].status is ToolApprovalStatus.EXPIRED
+    assert "expired" in loaded.messages[-1].content
+
+
+@pytest.mark.asyncio
+async def test_resume_request_duplicate_same_decision_is_idempotent() -> None:
+    db = _db()
+    store = RunStateStore(db)  # type: ignore[arg-type]
+    await _interrupted_store_state(store)
+    request = _resume_request()
+
+    first = await store.resume_with_approval_result(request)
+    event_count = len(db.events)
+    duplicate = await store.resume_with_approval_result(request)
+    loaded = await store.load("run_resume")
+
+    assert first.status is RunResumeStatus.RESUMED
+    assert duplicate.status is RunResumeStatus.ALREADY_RECORDED
+    assert len(db.events) == event_count
+    assert loaded is not None
+    assert len(loaded.approval_results) == 1
+    assert [message.role for message in loaded.messages[-2:]] == ["assistant", "tool"]
+
+
+@pytest.mark.asyncio
+async def test_resume_request_conflicting_duplicate_decision_fails_loudly() -> None:
+    db = _db()
+    store = RunStateStore(db)  # type: ignore[arg-type]
+    await _interrupted_store_state(store)
+    await store.resume_with_approval_result(_resume_request())
+
+    with pytest.raises(RunResumeConflictError):
+        await store.resume_with_approval_result(
+            _resume_request(
+                status=ToolApprovalStatus.REQUIRES_MORE_CONTEXT,
+                message="Need a safer preview before approval.",
+            )
+        )
 
 
 @pytest.mark.asyncio

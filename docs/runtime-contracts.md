@@ -143,16 +143,23 @@ Current source-tested behavior:
   prompts, and unbounded tool outputs are not part of this contract
 - status changes and approval-result recording emit bounded run events and keep
   the matching `agent_runs` status aligned when a run row exists
+- approval resume decisions enter through a typed `RunResumeRequest` boundary
+  that validates the run status, `approval_request_id`, `tool_use_id`, pending
+  approval ref, and pending tool call before recording model-visible output
+- duplicate submissions of the same approval decision are idempotent, while
+  conflicting duplicate decisions fail closed; expired pending approvals are
+  converted into explicit expired approval-result tool messages
 - live `HiveAgent` runs create RunState rows when scoped DB persistence is
   available, keep bounded replay snapshots current, and record successful tool
   calls in the completed-call ledger without changing the single runtime loop
 
 Proof caveat: these slices prove the typed store, migration model, bounded
 serialization, reload, transitions, completed-call ledger, and approval-result
-resume snapshots by backend tests. Runtime tests now prove live RunState
-creation, snapshot updates, completed tool-call ledger recording, and run-event
-sequence alignment. They do not yet claim live dashboard/operator approval
-resume or distributed locking.
+resume snapshots by backend tests. Store-level approval resume validation now
+covers terminal, missing, mismatched, expired, duplicate, and conflicting
+decisions. Runtime tests now prove live RunState creation, snapshot updates,
+completed tool-call ledger recording, and run-event sequence alignment. They do
+not yet claim live dashboard/operator approval resume or distributed locking.
 
 ### ToolExecutionPlan records
 

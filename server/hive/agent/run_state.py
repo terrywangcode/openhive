@@ -16,11 +16,11 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Literal, Protocol, cast
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from hive.db.scoped import ScopedDB
 from hive.errors import HiveError
-from hive.governance.approval_results import ToolApprovalResult
+from hive.governance.approval_results import ToolApprovalResult, expired_tool_approval_result
 from hive.security.memory_sanitizer import MemorySanitizer
 
 MessageRole = Literal["system", "user", "assistant", "tool"]
@@ -53,6 +53,10 @@ class RunStatePayloadError(RunStateError):
     """Persisted run-state JSON failed typed validation."""
 
 
+class RunResumeConflictError(RunStateError):
+    """A duplicate resume decision conflicts with the previously recorded one."""
+
+
 class RunStateStatus(StrEnum):
     RUNNING = "running"
     INTERRUPTED = "interrupted"
@@ -63,6 +67,18 @@ class RunStateStatus(StrEnum):
     CANCELLED = "cancelled"
 
 
+class RunResumeStatus(StrEnum):
+    """Typed outcomes for store-level approval resume validation."""
+
+    RESUMED = "resumed"
+    ALREADY_RECORDED = "already_recorded"
+    EXPIRED = "expired"
+    NOT_FOUND = "not_found"
+    TERMINAL = "terminal"
+    MISMATCH = "mismatch"
+    FAILED = "failed"
+
+
 _TERMINAL_STATUSES = frozenset(
     {
         RunStateStatus.COMPLETED,
@@ -71,6 +87,48 @@ _TERMINAL_STATUSES = frozenset(
         RunStateStatus.CANCELLED,
     }
 )
+
+
+class RunResumeRequest(BaseModel):
+    """Approval decision request for one pending tool call in a durable run."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    run_id: str
+    approval_request_id: str
+    tool_use_id: str
+    approval_result: ToolApprovalResult
+    actor_id: str | None = None
+    audit_reason: str = ""
+    requested_at: datetime = Field(default_factory=_utcnow)
+
+    @field_validator("run_id", "approval_request_id", "tool_use_id")
+    @classmethod
+    def _non_empty_id(cls, value: str) -> str:
+        if not value:
+            raise ValueError("resume request identifiers must be non-empty")
+        return value[:128]
+
+    @field_validator("actor_id")
+    @classmethod
+    def _bound_actor_id(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return _bounded_text(value, _MAX_POINTER_VALUE_CHARS)
+
+    @field_validator("audit_reason")
+    @classmethod
+    def _bound_audit_reason(cls, value: str) -> str:
+        return _bounded_text(value, _MAX_REASON_CHARS)
+
+    @model_validator(mode="after")
+    def _approval_result_matches_request(self) -> RunResumeRequest:
+        if self.approval_result.approval_request_id != self.approval_request_id:
+            raise ValueError("approval_result.approval_request_id must match the resume request")
+        if self.approval_result.tool_use_id != self.tool_use_id:
+            raise ValueError("approval_result.tool_use_id must match the resume request")
+        return self
+
 
 _ALLOWED_STATUS_TRANSITIONS: dict[RunStateStatus, frozenset[RunStateStatus]] = {
     RunStateStatus.RUNNING: frozenset(
@@ -373,6 +431,20 @@ class RunState(BaseModel):
         return cast(dict[str, object], self.model_dump(mode="json"))
 
 
+class RunResumeResult(BaseModel):
+    """Result of strict RunState approval resume validation."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    status: RunResumeStatus
+    run_id: str
+    message: str
+    state: RunState | None = None
+    pending_tool_call: PendingToolCall | None = None
+    pending_approval: PendingApprovalRef | None = None
+    approval_result: ToolApprovalResult | None = None
+
+
 class _RunStateDB(Protocol):
     scope: object
 
@@ -434,6 +506,105 @@ class RunStateStore:
             return RunState.model_validate(payload)
         except ValidationError as exc:
             raise RunStatePayloadError(f"Run state {run_id!r} failed validation: {exc}") from exc
+
+    async def resume_with_approval_result(
+        self,
+        request: RunResumeRequest,
+        *,
+        now: datetime | None = None,
+    ) -> RunResumeResult:
+        """Validate and record an approval decision against pending RunState refs.
+
+        This store-level boundary does not execute tools or call the model. It
+        records the model-visible approval result only after the decision is
+        proven to match the pending approval/tool-call pair.
+        """
+        state = await self.load(request.run_id)
+        if state is None:
+            return RunResumeResult(
+                status=RunResumeStatus.NOT_FOUND,
+                run_id=request.run_id,
+                message="run state was not found in the current scope",
+            )
+
+        duplicate = _find_approval_result(state, request.approval_request_id)
+        if duplicate is not None:
+            if _approval_results_equivalent(duplicate, request.approval_result):
+                return RunResumeResult(
+                    status=RunResumeStatus.ALREADY_RECORDED,
+                    run_id=request.run_id,
+                    message="approval decision was already recorded",
+                    state=state,
+                    approval_result=duplicate,
+                )
+            raise RunResumeConflictError(
+                f"Approval request {request.approval_request_id!r} already has a different recorded decision."
+            )
+
+        if state.status in _TERMINAL_STATUSES:
+            return RunResumeResult(
+                status=RunResumeStatus.TERMINAL,
+                run_id=request.run_id,
+                message=f"terminal run state cannot resume: {state.status.value}",
+                state=state,
+            )
+
+        if state.status not in {RunStateStatus.AWAITING_APPROVAL, RunStateStatus.INTERRUPTED}:
+            return RunResumeResult(
+                status=RunResumeStatus.FAILED,
+                run_id=request.run_id,
+                message=f"run state is not awaiting approval: {state.status.value}",
+                state=state,
+            )
+
+        pending_approval = _find_pending_approval(state, request.approval_request_id)
+        pending_call = _find_pending_tool_call(state, request.approval_request_id, request.tool_use_id)
+        if (
+            pending_approval is None
+            or pending_call is None
+            or pending_approval.tool_use_id != request.tool_use_id
+            or pending_call.tool_use_id != pending_approval.tool_use_id
+        ):
+            return RunResumeResult(
+                status=RunResumeStatus.MISMATCH,
+                run_id=request.run_id,
+                message="approval decision does not match a pending approval/tool-call pair",
+                state=state,
+                pending_tool_call=pending_call,
+                pending_approval=pending_approval,
+            )
+
+        now = now or _utcnow()
+        if pending_approval.expires_at is not None and pending_approval.expires_at <= now:
+            expired_result = expired_tool_approval_result(
+                tool_use_id=request.tool_use_id,
+                approval_request_id=request.approval_request_id,
+                audit_metadata={
+                    "surface": pending_approval.approval_surface,
+                    "expired_at": pending_approval.expires_at.isoformat(),
+                },
+            )
+            updated = await self.record_approval_result(state, expired_result)
+            return RunResumeResult(
+                status=RunResumeStatus.EXPIRED,
+                run_id=request.run_id,
+                message="approval request expired before resume",
+                state=updated,
+                pending_tool_call=pending_call,
+                pending_approval=pending_approval,
+                approval_result=expired_result,
+            )
+
+        updated = await self.record_approval_result(state, request.approval_result)
+        return RunResumeResult(
+            status=RunResumeStatus.RESUMED,
+            run_id=request.run_id,
+            message="approval decision recorded for runtime resume",
+            state=updated,
+            pending_tool_call=pending_call,
+            pending_approval=pending_approval,
+            approval_result=request.approval_result,
+        )
 
     async def update(self, state: RunState, *, event_type: str = "run_state_updated") -> RunState:
         updated = state.model_copy(update={"updated_at": _utcnow()})
@@ -714,6 +885,46 @@ def _optional_string(value: object) -> str | None:
     return text[:128] if text else None
 
 
+def _find_pending_approval(state: RunState, approval_request_id: str) -> PendingApprovalRef | None:
+    for approval in state.pending_approvals:
+        if approval.approval_request_id == approval_request_id:
+            return approval
+    return None
+
+
+def _find_pending_tool_call(
+    state: RunState,
+    approval_request_id: str,
+    tool_use_id: str,
+) -> PendingToolCall | None:
+    for call in state.pending_tool_calls:
+        if call.tool_use_id != tool_use_id:
+            continue
+        if call.approval_request_id not in {None, approval_request_id}:
+            continue
+        return call
+    return None
+
+
+def _find_approval_result(state: RunState, approval_request_id: str) -> ToolApprovalResult | None:
+    for result in state.approval_results:
+        if result.approval_request_id == approval_request_id:
+            return result
+    return None
+
+
+def _approval_results_equivalent(left: ToolApprovalResult, right: ToolApprovalResult) -> bool:
+    comparable_fields = (
+        "tool_use_id",
+        "approval_request_id",
+        "status",
+        "model_visible_message",
+        "reason",
+        "audit_metadata",
+    )
+    return all(getattr(left, field) == getattr(right, field) for field in comparable_fields)
+
+
 def _scope_project_id(db: _RunStateDB) -> str:
     project_id = getattr(db.scope, "project_id", None)
     if not isinstance(project_id, str) or not project_id:
@@ -731,6 +942,10 @@ __all__ = [
     "RunState",
     "RunStateError",
     "RunStatePayloadError",
+    "RunResumeConflictError",
+    "RunResumeRequest",
+    "RunResumeResult",
+    "RunResumeStatus",
     "RunStateStatus",
     "RunStateStore",
     "build_completed_tool_call_record",
