@@ -179,19 +179,20 @@ Current source-tested behavior:
 - duplicate-completed calls can be identified from a completed tool-call id
   ledger and skipped with a bounded model-visible tool result so the side
   effect is not repeated
-- approval-required planned calls are held before tool hooks or side effects
-  and surfaced as bounded model-visible tool results with approval metadata
+- approval-required planned calls interrupt live `HiveAgent` runs before tool
+  hooks or side effects, persist matching pending tool-call and approval refs in
+  RunState, and return a bounded awaiting-approval response to the caller
 - argument previews and decision reasons are sanitized and bounded; raw
   provider requests, secrets, and unbounded tool outputs are not stored in the
   plan
 
 Proof caveat: this slice proves planning and runtime pre-execution plan
 creation with backend tests while preserving current execution behavior for
-non-duplicate calls. Approval interruption and automatic RunState loading are
-not live until the follow-up integration slices land; live runs do now pass the
-active completed-call ledger into planning when RunState is available and emit
-approval-category events when an execution envelope reports approval-required
-status.
+non-duplicate calls. Runtime tests now prove that approval-required plans stop
+before side effects and persist `awaiting_approval` RunState refs. Automatic
+runtime resume from those refs remains a follow-up integration slice; live runs
+do pass the active completed-call ledger into planning when RunState is
+available.
 
 ### Approval result messages
 

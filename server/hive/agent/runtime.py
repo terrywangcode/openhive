@@ -39,6 +39,7 @@ from hive.agent.prompt_assembler import PromptAssembler
 from hive.agent.providers.base import TokenUsage, ToolCall
 from hive.agent.run_state import (
     ModelResponseSummary,
+    PendingApprovalRef,
     RunState,
     RunStateStore,
     build_completed_tool_call_record,
@@ -526,6 +527,15 @@ class HiveAgent:
                         "tool_plan_created",
                         tool_plan.to_summary(),
                     )
+                approval_required_calls = self._approval_required_plan_calls(tool_plan)
+                if approval_required_calls:
+                    return await self._interrupt_for_tool_approval(
+                        turn=turn,
+                        messages=messages,
+                        response=resp,
+                        tool_calls=resp.tool_calls,
+                        approval_required_calls=approval_required_calls,
+                    )
                 raw_tool_envelopes = await self.tools.execute_envelopes(
                     resp.tool_calls,
                     plan=tool_plan,
@@ -774,6 +784,114 @@ class HiveAgent:
         if self._active_run_state is None:
             return frozenset()
         return frozenset(self._active_run_state.completed_tool_call_ids)
+
+    @staticmethod
+    def _approval_required_plan_calls(tool_plan: object | None) -> tuple[object, ...]:
+        if tool_plan is None:
+            return ()
+        approval_calls = getattr(tool_plan, "approval_required_calls", ())
+        if isinstance(approval_calls, tuple):
+            return approval_calls
+        if isinstance(approval_calls, list):
+            return tuple(approval_calls)
+        return ()
+
+    @staticmethod
+    def _approval_request_id(*, run_id: str, turn: int, tool_use_id: str) -> str:
+        source = f"{run_id}:{turn}:{tool_use_id}:approval"
+        return f"approval_{hashlib.sha256(source.encode('utf-8')).hexdigest()[:24]}"
+
+    async def _interrupt_for_tool_approval(
+        self,
+        *,
+        turn: int,
+        messages: list[dict],
+        response: object,
+        tool_calls: list[ToolCall],
+        approval_required_calls: tuple[object, ...],
+    ) -> str:
+        """Persist a HITL approval interruption without executing held tools."""
+        if self._active_run_state is None:
+            raise HiveError("approval-required tool call cannot interrupt without active RunState")
+
+        call_by_id = {call.id: call for call in tool_calls}
+        pending_tool_calls = []
+        pending_approvals = []
+        approval_request_ids: list[str] = []
+
+        for planned in approval_required_calls:
+            tool_use_id = str(getattr(planned, "tool_use_id", ""))
+            call = call_by_id.get(tool_use_id)
+            if call is None:
+                continue
+            approval_request_id = self._approval_request_id(
+                run_id=self._active_run_id,
+                turn=turn,
+                tool_use_id=tool_use_id,
+            )
+            pending_tool_calls.append(
+                build_pending_tool_call(
+                    run_id=self._active_run_id,
+                    turn=turn,
+                    tool_use_id=call.id,
+                    tool_name=call.name,
+                    arguments=call.arguments,
+                    approval_request_id=approval_request_id,
+                )
+            )
+            approval_request = getattr(planned, "approval_request", None)
+            approval_surface = str(
+                getattr(planned, "approval_policy", "operator_required") or "operator_required"
+            )
+            decision = getattr(planned, "decision", None)
+            approval_reason = str(
+                getattr(approval_request, "reason", "")
+                or getattr(decision, "reason", "")
+                or "operator approval required"
+            )
+            pending_approvals.append(
+                PendingApprovalRef(
+                    approval_request_id=approval_request_id,
+                    tool_use_id=call.id,
+                    approval_surface=approval_surface,
+                    reason=approval_reason,
+                )
+            )
+            approval_request_ids.append(approval_request_id)
+
+        if not pending_tool_calls:
+            raise HiveError("approval-required tool plan did not match any model tool call")
+
+        await self._record_run_event(
+            "approval",
+            "tool_call_requires_approval",
+            {
+                "turn": turn,
+                "tool_use_ids": [call.tool_use_id for call in pending_tool_calls],
+                "approval_request_ids": approval_request_ids,
+                "approval_count": len(pending_tool_calls),
+            },
+        )
+        store = self._run_state_store()
+        self._active_run_state = await store.record_runtime_snapshot(
+            self._active_run_state,
+            current_turn=turn,
+            messages=[dict(message) for message in messages],
+            last_model_response=self._model_response_summary(response),
+        )
+        self._active_run_state = await store.interrupt(
+            self._active_run_state,
+            pending_tool_calls=tuple(pending_tool_calls),
+            pending_approvals=tuple(pending_approvals),
+            messages=self._active_run_state.messages,
+            awaiting_approval=True,
+        )
+        tool_names = ", ".join(call.tool_name for call in pending_tool_calls)
+        return (
+            "This run is awaiting operator approval before executing "
+            f"{len(pending_tool_calls)} tool call(s): {tool_names}. "
+            f"Approval request id(s): {', '.join(approval_request_ids)}."
+        )
 
     async def _record_run_state_snapshot(
         self,

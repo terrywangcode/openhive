@@ -396,29 +396,58 @@ async def test_runtime_persists_run_state_snapshots_and_completed_tool_ledger(tm
 @pytest.mark.asyncio
 async def test_runtime_records_approval_required_tool_event_without_completed_ledger(tmp_path):
     from hive.agent.providers.base import ToolCall
-    from hive.agent.tools.orchestration import ToolExecutionEnvelope
+    from hive.agent.tools.orchestration import (
+        PlannedToolCall,
+        PlannedToolStatus,
+        ToolApprovalRequest,
+        ToolExecutionDecision,
+        ToolExecutionPlan,
+    )
     from hive.agent.tools.registry import ToolRegistry
 
     config = _make_config(tmp_path)
     agent = HiveAgent(config)
     agent.db._session_factory = _session_factory()
 
-    registry_mock = MagicMock(spec=ToolRegistry)
-    registry_mock.schemas.return_value = []
-    registry_mock.execute_envelopes = AsyncMock(
-        return_value=[
-            ToolExecutionEnvelope(
+    plan = ToolExecutionPlan(
+        run_id="",
+        turn=0,
+        calls=(
+            PlannedToolCall(
+                run_id="",
+                turn=0,
                 tool_use_id="call_approval",
                 tool_name="apply_dev_task_patch",
-                content="This tool call is waiting for operator approval before execution.",
-                metadata={"resume_status": "requires_approval", "approval_required": True},
-            )
-        ]
+                capability_ids=("capability.dev_task.patch",),
+                arguments_preview='{"task_id":"task_1"}',
+                arguments_sha256="args_hash",
+                idempotency_key="idem_approval",
+                decision=ToolExecutionDecision(
+                    status=PlannedToolStatus.REQUIRES_APPROVAL,
+                    reason="operator approval required by policy",
+                    model_visible_message="This tool call is waiting for operator approval.",
+                ),
+                requires_approval=True,
+                approval_policy="operator_required",
+                approval_request=ToolApprovalRequest(
+                    tool_use_id="call_approval",
+                    tool_name="apply_dev_task_patch",
+                    approval_policy="operator_required",
+                    reason="operator approval required by policy",
+                    capability_ids=("capability.dev_task.patch",),
+                ),
+            ),
+        ),
     )
+    registry_mock = MagicMock(spec=ToolRegistry)
+    registry_mock.schemas.return_value = []
+    registry_mock.plan_execution.return_value = plan
+    registry_mock.execute_envelopes = AsyncMock()
     agent.tools = registry_mock
 
     inserts: list[tuple[str, dict]] = []
     run_state_rows: dict[str, dict] = {}
+    agent_run_updates: list[dict] = []
 
     async def fake_insert(table: str, **kwargs):
         inserts.append((table, kwargs))
@@ -429,30 +458,44 @@ async def test_runtime_records_approval_required_tool_event_without_completed_le
     async def fake_update(table: str, row_id, **kwargs):
         if table == "agent_run_states":
             run_state_rows[str(row_id)].update(kwargs)
+        if table == "agent_runs":
+            agent_run_updates.append({"row_id": row_id, **kwargs})
 
     agent.db.insert = fake_insert  # type: ignore[method-assign]
     agent.db.update_one = fake_update  # type: ignore[method-assign]
-    responses = [
-        _llm_response(
+    llm = AsyncMock(
+        return_value=_llm_response(
             "",
             tool_calls=[
                 ToolCall(id="call_approval", name="apply_dev_task_patch", arguments={"task_id": "task_1"})
             ],
-        ),
-        _llm_response("approval requested"),
-    ]
+        )
+    )
 
-    with patch.object(agent.llm, "chat", new=AsyncMock(side_effect=responses)):
+    with patch.object(agent.llm, "chat", new=llm):
         result = await agent.run("apply patch")
 
-    assert result == "approval requested"
+    assert "awaiting operator approval" in result
+    llm.assert_awaited_once()
+    registry_mock.execute_envelopes.assert_not_awaited()
     run_id = next(kwargs["id"] for table, kwargs in inserts if table == "agent_runs")
     final_state = run_state_rows[run_id]["state_jsonb"]
+    assert final_state["status"] == "awaiting_approval"
     assert final_state["completed_tool_call_ids"] == []
+    assert final_state["pending_tool_calls"][0]["tool_use_id"] == "call_approval"
+    assert final_state["pending_tool_calls"][0]["tool_name"] == "apply_dev_task_patch"
+    assert final_state["pending_tool_calls"][0]["approval_request_id"]
+    assert final_state["pending_approvals"][0]["tool_use_id"] == "call_approval"
+    assert final_state["pending_approvals"][0]["approval_request_id"] == final_state["pending_tool_calls"][0][
+        "approval_request_id"
+    ]
+    assert [message["role"] for message in final_state["messages"][-2:]] == ["user", "assistant"]
     event_rows = [kwargs for table, kwargs in inserts if table == "agent_run_events"]
     approval_event = next(row for row in event_rows if row["event_type"] == "tool_call_requires_approval")
     assert approval_event["category"] == "approval"
     assert approval_event["payload"]["tool_use_ids"] == ["call_approval"]
+    assert any(row["event_type"] == "run_state_interrupted" for row in event_rows)
+    assert any(update["status"] == "awaiting_approval" for update in agent_run_updates)
 
 
 @pytest.mark.asyncio
