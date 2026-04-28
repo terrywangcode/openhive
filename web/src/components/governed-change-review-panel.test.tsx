@@ -9,15 +9,11 @@ const pendingChange: ChangeRecord = {
   project_id: "proj-001",
   related_run_id: "run-001",
   agent_id: "keeper:proj-001",
-  agent_role: "keeper",
-  agent_name: "Keeper",
-  summary: "Update guided sample copy",
-  diff_summary: "Renames the sample action and refreshes onboarding text.",
-  rationale: "Align dashboard copy with the real guided sample flow.",
+  change_type: "prompt_update",
   created_at: "2026-04-01T10:00:00Z",
+  description: "Update guided sample copy",
   status: "pending",
-  reviewed_by: null,
-  reviewed_at: null,
+  triggered_by: "keeper",
 };
 
 describe("GovernedChangeReviewPanel", () => {

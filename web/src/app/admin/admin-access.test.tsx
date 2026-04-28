@@ -65,6 +65,7 @@ describe("AdminPage access state", () => {
       user: {
         username: "pm_viewer",
         role: "pm",
+        projects: ["proj-001"],
       },
       isLoading: false,
       logout: vi.fn().mockResolvedValue(undefined),
@@ -72,12 +73,12 @@ describe("AdminPage access state", () => {
 
     renderAdminPage();
 
-    expect(screen.getByRole("heading", { name: "Admin access denied" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Admin access required" })).toBeInTheDocument();
     expect(screen.getByText("Current role")).toBeInTheDocument();
     expect(screen.getByText("Required role")).toBeInTheDocument();
-    expect(screen.getByText("pm_viewer")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Back to Projects" })).toHaveAttribute("href", "/projects");
-    expect(screen.getByRole("link", { name: "Open Settings" })).toHaveAttribute("href", "/settings");
+    expect(screen.getByText("PM")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Projects" })).toHaveAttribute("href", "/projects");
+    expect(screen.getByRole("link", { name: "Open Account" })).toHaveAttribute("href", "/settings");
     expect(mockedAdminApi.listUsers).not.toHaveBeenCalled();
     expect(mockedAdminApi.listInviteCodes).not.toHaveBeenCalled();
   });

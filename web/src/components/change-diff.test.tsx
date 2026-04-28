@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import userEvent from "@testing-library/user-event";
 import { ChangeDiff } from "./change-diff";
@@ -177,7 +177,9 @@ describe("ChangeDiff", () => {
     );
 
     await userEvent.click(screen.getByRole("button", { name: "Approve change" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Approve change" }));
     await userEvent.click(screen.getByRole("button", { name: "Reject change" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Reject change" }));
 
     expect(onApproveChange).toHaveBeenCalledTimes(1);
     expect(onRejectChange).toHaveBeenCalledTimes(1);
@@ -201,7 +203,9 @@ describe("ChangeDiff", () => {
     );
 
     await userEvent.click(screen.getByRole("button", { name: "Retry apply" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Retry apply" }));
     await userEvent.click(screen.getByRole("button", { name: "Reject change" }));
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Reject change" }));
 
     expect(onApproveChange).toHaveBeenCalledTimes(1);
     expect(onRejectChange).toHaveBeenCalledTimes(1);

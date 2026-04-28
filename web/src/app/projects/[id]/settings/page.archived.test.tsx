@@ -82,7 +82,7 @@ describe("ProjectSettingsPage archived mode", () => {
       setQueryData: vi.fn(),
     });
     mockedUseAuth.mockReturnValue({
-      user: { username: "admin", role: "admin" },
+      user: { username: "admin", role: "admin", projects: ["proj-archived"] },
       isLoading: false,
       logout: vi.fn(),
     });

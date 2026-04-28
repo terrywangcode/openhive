@@ -33,7 +33,7 @@ describe("RiskyActionDialog", () => {
   it("shows pending state during submit and closes on success", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
-    let resolveConfirm: (() => void) | null = null;
+    let resolveConfirm: (() => void) | undefined;
     const onConfirm = vi.fn(
       () =>
         new Promise<void>((resolve) => {
@@ -60,7 +60,10 @@ describe("RiskyActionDialog", () => {
     expect(screen.getByRole("button", { name: "Rejecting..." })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
 
-    resolveConfirm?.();
+    if (!resolveConfirm) {
+      throw new Error("Expected confirm handler to capture the dialog resolver.");
+    }
+    resolveConfirm();
 
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
   });
