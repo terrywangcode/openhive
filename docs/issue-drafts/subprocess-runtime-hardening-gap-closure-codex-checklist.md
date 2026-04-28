@@ -30,13 +30,13 @@ Proof levels: `source_only`, `tested`, `live_proven`, `blocked_by_environment`.
 
 ## Phase C - Sandbox Command Preview And Log Contract
 
-- [ ] Add bounded stdout/stderr previews or a typed preview companion to sandbox
+- [x] Add bounded stdout/stderr previews or a typed preview companion to sandbox
   command status.
-- [ ] Preserve full log retrieval through explicit log endpoints.
-- [ ] Include sizes, omitted counts, state, exit code, command/session id, and
+- [x] Preserve full log retrieval through explicit log endpoints.
+- [x] Include sizes, omitted counts, state, exit code, command/session id, and
   retrieval hints.
-- [ ] Preserve shell-entrypoint, env-override, and cross-project rejection tests.
-- proof level: `open`
+- [x] Preserve shell-entrypoint, env-override, and cross-project rejection tests.
+- proof level: `tested`
 
 ## Phase D - Governed Process-Session Contract
 

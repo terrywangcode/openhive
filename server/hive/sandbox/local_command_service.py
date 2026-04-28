@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, cast
 
+from hive.runtime.command_output import CommandOutputSummary, summarize_command_output
 from hive.runtime.command_runner import CommandRunHandle, CommandRunner, CommandRunSpec
 from hive.security.command_executor import CommandExecutionError, ControlledCommandExecutor
 
@@ -59,6 +60,7 @@ class SandboxCommandStatus:
     interrupted: bool
     started_at: datetime
     updated_at: datetime
+    output_summary: CommandOutputSummary
 
 
 @dataclass(frozen=True)
@@ -182,6 +184,13 @@ class SandboxLocalCommandService:
             interrupted=False,
             started_at=metadata.created_at,
             updated_at=metadata.created_at,
+            output_summary=summarize_command_output(
+                run_id=metadata.command_id,
+                state="running",
+                exit_code=None,
+                stdout="",
+                stderr="",
+            ),
         )
 
     async def get_command(
@@ -211,6 +220,13 @@ class SandboxLocalCommandService:
             interrupted=snapshot.interrupted,
             started_at=snapshot.started_at,
             updated_at=snapshot.updated_at,
+            output_summary=summarize_command_output(
+                run_id=metadata.command_id,
+                state=snapshot.state,
+                exit_code=snapshot.exit_code,
+                stdout=snapshot.stdout,
+                stderr=snapshot.stderr,
+            ),
         )
 
     async def cancel_command(

@@ -57,6 +57,12 @@ def test_command_api_runs_and_returns_logs(tmp_path: Path):
 
     finished = _poll_command(client, command_id, project_id="proj_1")
     assert finished["state"] == "completed"
+    summary = finished["output_summary"]
+    assert isinstance(summary, dict)
+    assert summary["run_id"] == command_id
+    assert summary["state"] == "completed"
+    assert summary["stdout"]["size_chars"] > 0
+    assert "explicit command log retrieval path" in summary["retrieval_hint"]
 
     logs = client.get(f"/commands/{command_id}/logs", headers={"X-Project-Id": "proj_1"})
     assert logs.status_code == 200
@@ -110,6 +116,58 @@ def test_command_api_rejects_cross_project_scope(tmp_path: Path):
 
     assert response.status_code == 403
     assert response.json()["detail"] == "Project scope mismatch"
+
+
+def test_command_api_status_includes_bounded_output_preview_and_full_logs(tmp_path: Path):
+    test_file = tmp_path / "test_noisy.py"
+    test_file.write_text(
+        "def test_noisy():\n"
+        "    import sys\n"
+        "    print('stdout-head' + 'x' * 2000 + 'stdout-tail')\n"
+        "    print('stderr-head' + 'y' * 2000 + 'stderr-tail', file=sys.stderr)\n"
+        "    assert False\n",
+        encoding="utf-8",
+    )
+    session = AsyncMock()
+    client = TestClient(
+        create_app(
+            session_factory=_async_context_session(session),
+            command_service=SandboxLocalCommandService(commands_root=tmp_path / "commands"),
+        )
+    )
+
+    response = client.post(
+        "/commands",
+        headers={"X-Project-Id": "proj_1"},
+        json={
+            "project_id": "proj_1",
+            "command": ["pytest", "-q", "./test_noisy.py"],
+            "cwd": str(tmp_path),
+        },
+    )
+
+    assert response.status_code == 201
+    command_id = response.json()["command_id"]
+    finished = _poll_command(client, command_id, project_id="proj_1")
+    assert finished["state"] == "failed"
+    assert finished["exit_code"] == 1
+    summary = finished["output_summary"]
+    assert isinstance(summary, dict)
+    assert summary["run_id"] == command_id
+    assert summary["state"] == "failed"
+    stdout_summary = summary["stdout"]
+    assert stdout_summary["size_chars"] > len(stdout_summary["preview"])
+    assert stdout_summary["truncated"] is True
+    assert stdout_summary["omitted_chars"] > 0
+    assert "stdout-head" in stdout_summary["preview"]
+    assert "stdout-tail" in stdout_summary["preview"]
+
+    logs = client.get(f"/commands/{command_id}/logs", headers={"X-Project-Id": "proj_1"})
+    assert logs.status_code == 200
+    stdout_log = logs.json()["stdout"]
+    assert "stdout-head" in stdout_log
+    assert "stdout-tail" in stdout_log
+    assert len(stdout_log) == stdout_summary["size_chars"]
 
 
 def test_command_api_rejects_shell_entrypoints(tmp_path: Path):

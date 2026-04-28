@@ -26,6 +26,29 @@ class SandboxCommandCreateRequest(BaseModel):
     network_mode: Literal["disabled", "allowlisted"] = "disabled"
 
 
+class CommandOutputStreamPreviewInfo(BaseModel):
+    """Bounded preview metadata for one command output stream."""
+
+    stream: Literal["stdout", "stderr"]
+    size_chars: int
+    size_bytes: int
+    preview: str = ""
+    omitted_chars: int = 0
+    truncated: bool = False
+    redacted: bool = False
+
+
+class CommandOutputSummaryInfo(BaseModel):
+    """Bounded, prompt-safe stdout/stderr preview companion."""
+
+    run_id: str
+    state: str
+    exit_code: int | None = None
+    stdout: CommandOutputStreamPreviewInfo
+    stderr: CommandOutputStreamPreviewInfo
+    retrieval_hint: str
+
+
 class SandboxCommandInfo(BaseModel):
     """Current command status returned by the sandbox-local API."""
 
@@ -43,6 +66,7 @@ class SandboxCommandInfo(BaseModel):
     interrupted: bool = False
     started_at: str
     updated_at: str
+    output_summary: CommandOutputSummaryInfo
 
 
 class SandboxCommandLogsResponse(BaseModel):
@@ -69,6 +93,7 @@ def _require_project_scope(x_project_id: str | None = Header(default=None)) -> s
 
 
 def _serialize_status(status_row: SandboxCommandStatus) -> SandboxCommandInfo:
+    output_summary = CommandOutputSummaryInfo.model_validate(status_row.output_summary.as_metadata())
     return SandboxCommandInfo(
         command_id=status_row.command_id,
         project_id=status_row.project_id,
@@ -84,6 +109,7 @@ def _serialize_status(status_row: SandboxCommandStatus) -> SandboxCommandInfo:
         interrupted=status_row.interrupted,
         started_at=status_row.started_at.isoformat(),
         updated_at=status_row.updated_at.isoformat(),
+        output_summary=output_summary,
     )
 
 
