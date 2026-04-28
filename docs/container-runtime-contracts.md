@@ -77,6 +77,10 @@ For clarity:
   that path is not visible inside the sandbox pod, operators may configure an
   explicit host-side apply relay with `HIVE_SANDBOX_WORKSPACE_APPLY_RELAY_URL`
   and `HIVE_SANDBOX_WORKSPACE_APPLY_RELAY_TOKEN`
+- dev-task workspace state now has a source-tested `WorkspaceManifest` shape
+  that records task id, repo path class, artifact manifest path, target paths,
+  source/requested workspace path presence, apply-back mode, and relay
+  configuration without storing raw archives, patches, or secrets in run state
 - that env-auth path still is not the same as a relay-backed sandbox runtime;
   it is a direct provider-env bridge for the local CLI, not a token flow
 - that means vendor-secret residency claims only apply to explicitly

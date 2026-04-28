@@ -242,6 +242,29 @@ Payloads must stay bounded and must not include raw prompts, raw provider
 requests, reusable secrets, or unbounded tool output. Dashboard timeline
 rendering remains a future API/UI proof item.
 
+### Workspace manifest pointers
+
+Resumable runtime state should point at workspace resume state instead of
+embedding archives, patches, or raw command logs. Dev-task workspaces expose a
+source-tested `WorkspaceManifest` shape for that purpose.
+
+Current source-tested behavior:
+
+- manifests record task id, repo path class, apply-back mode, task root, repo
+  path, artifact manifest path, target paths, source/requested workspace path
+  presence, and whether an apply relay is configured
+- repo path classes distinguish task-local, external-local, and archive-seeded
+  workspaces
+- apply-back modes distinguish task workspace, source workspace, requested
+  workspace, apply relay, and unavailable
+- the manifest stores path pointers and booleans only; it does not inline raw
+  workspace archives, patch content, command logs, provider secrets, or relay
+  tokens
+
+Proof caveat: local manifest mapping is covered by backend tests. Remote/K8s
+apply-back remains environment-gated and must not be claimed without live
+topology evidence.
+
 ### Post-run review candidates
 
 Post-run review candidates are a runtime-managed continuity lane, not an

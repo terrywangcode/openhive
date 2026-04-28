@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import tarfile
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
@@ -11,7 +12,11 @@ from pathlib import Path
 import pytest
 
 from hive.container.dev_task_backends import BackendArtifact, DevTaskSpec
-from hive.container.dev_task_workspace import DevTaskWorkspaceManager
+from hive.container.dev_task_workspace import (
+    DevTaskWorkspaceManager,
+    WorkspaceApplyBackMode,
+    WorkspaceRepoPathClass,
+)
 
 
 def _task_spec(task_id: str = "task_1", workspace_path: str | None = None) -> DevTaskSpec:
@@ -191,6 +196,7 @@ def test_seed_repo_from_archive_extracts_workspace_snapshot(tmp_path: Path) -> N
 
     assert layout.repo.joinpath("tracked.txt").read_text(encoding="utf-8") == "seeded from archive\n"
     assert manager.source_workspace_path_for_layout(layout) is None
+    assert manager.seed_mode_for_layout(layout) == "archive"
 
 
 def test_seed_repo_from_archive_rejects_workspace_escape(tmp_path: Path) -> None:
@@ -206,3 +212,58 @@ def test_seed_repo_from_archive_rejects_workspace_escape(tmp_path: Path) -> None
 
     with pytest.raises(ValueError, match="outside the task repo workspace"):
         manager.seed_repo_from_archive(layout, base64.b64encode(archive_buffer.getvalue()).decode("ascii"))
+
+
+def test_workspace_manifest_describes_task_local_workspace(tmp_path: Path) -> None:
+    manager = DevTaskWorkspaceManager(tasks_root=tmp_path / "tasks")
+    layout = manager.prepare(_task_spec())
+
+    manifest = manager.build_workspace_manifest(layout, target_paths=["server/skills/demo"])
+
+    assert manifest.repo_path_class is WorkspaceRepoPathClass.TASK_LOCAL
+    assert manifest.apply_back_mode is WorkspaceApplyBackMode.TASK_WORKSPACE
+    assert manifest.requested_workspace_path_present is False
+    assert manifest.source_workspace_path_present is False
+    assert manifest.to_payload()["artifact_manifest_path"] == str(layout.manifest_file)
+
+
+def test_workspace_manifest_describes_archive_seeded_relay_apply_back(tmp_path: Path) -> None:
+    manager = DevTaskWorkspaceManager(tasks_root=tmp_path / "tasks")
+    source_repo = tmp_path / "source"
+    source_repo.mkdir()
+    (source_repo / "tracked.txt").write_text("seeded from archive\n", encoding="utf-8")
+    archive_buffer = BytesIO()
+    with tarfile.open(fileobj=archive_buffer, mode="w:gz") as archive:
+        archive.add(source_repo, arcname=".")
+    requested_workspace = tmp_path / "requested"
+    layout = manager.prepare(_task_spec())
+    payload = json.loads(layout.meta_file.read_text(encoding="utf-8"))
+    payload["requested_workspace_path"] = str(requested_workspace)
+    layout.meta_file.write_text(json.dumps(payload), encoding="utf-8")
+    manager.seed_repo_from_archive(layout, base64.b64encode(archive_buffer.getvalue()).decode("ascii"))
+
+    manifest = manager.build_workspace_manifest(
+        layout,
+        target_paths=["server/skills/demo"],
+        apply_relay_configured=True,
+    )
+
+    assert manifest.repo_path_class is WorkspaceRepoPathClass.ARCHIVE_SEEDED
+    assert manifest.apply_back_mode is WorkspaceApplyBackMode.APPLY_RELAY
+    assert manifest.requested_workspace_path_present is True
+    assert manifest.source_workspace_path_present is False
+
+
+def test_workspace_manifest_describes_source_workspace_apply_back(tmp_path: Path) -> None:
+    manager = DevTaskWorkspaceManager(tasks_root=tmp_path / "tasks")
+    source_repo = tmp_path / "source"
+    source_repo.mkdir()
+    (source_repo / "tracked.txt").write_text("seeded\n", encoding="utf-8")
+    layout = manager.prepare(_task_spec())
+    manager.seed_repo_from_source(layout, str(source_repo))
+
+    manifest = manager.build_workspace_manifest(layout, target_paths=["server/skills/demo"])
+
+    assert manifest.repo_path_class is WorkspaceRepoPathClass.TASK_LOCAL
+    assert manifest.apply_back_mode is WorkspaceApplyBackMode.SOURCE_WORKSPACE
+    assert manifest.source_workspace_path_present is True

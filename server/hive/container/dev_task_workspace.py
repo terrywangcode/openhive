@@ -8,6 +8,7 @@ import shutil
 import tarfile
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from enum import StrEnum
 from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -48,6 +49,50 @@ class DevTaskWorkspaceLayout:
     command_timeout_file: Path
     source_workspace_path: str | None = None
     requested_workspace_path: str | None = None
+
+
+class WorkspaceRepoPathClass(StrEnum):
+    TASK_LOCAL = "task_local"
+    EXTERNAL_LOCAL = "external_local"
+    ARCHIVE_SEEDED = "archive_seeded"
+
+
+class WorkspaceApplyBackMode(StrEnum):
+    TASK_WORKSPACE = "task_workspace"
+    SOURCE_WORKSPACE = "source_workspace"
+    REQUESTED_WORKSPACE = "requested_workspace"
+    APPLY_RELAY = "apply_relay"
+    UNAVAILABLE = "unavailable"
+
+
+@dataclass(frozen=True)
+class WorkspaceManifest:
+    """Bounded resume/audit manifest for one dev-task workspace."""
+
+    task_id: str
+    repo_path_class: WorkspaceRepoPathClass
+    apply_back_mode: WorkspaceApplyBackMode
+    task_root: str
+    repo_path: str
+    artifact_manifest_path: str
+    target_paths: tuple[str, ...]
+    requested_workspace_path_present: bool
+    source_workspace_path_present: bool
+    apply_relay_configured: bool
+
+    def to_payload(self) -> dict[str, object]:
+        return {
+            "task_id": self.task_id,
+            "repo_path_class": self.repo_path_class.value,
+            "apply_back_mode": self.apply_back_mode.value,
+            "task_root": self.task_root,
+            "repo_path": self.repo_path,
+            "artifact_manifest_path": self.artifact_manifest_path,
+            "target_paths": list(self.target_paths),
+            "requested_workspace_path_present": self.requested_workspace_path_present,
+            "source_workspace_path_present": self.source_workspace_path_present,
+            "apply_relay_configured": self.apply_relay_configured,
+        }
 
 
 class DevTaskWorkspaceManager:
@@ -211,6 +256,7 @@ class DevTaskWorkspaceManager:
                 shutil.copytree(resolved_source, layout.repo, dirs_exist_ok=True)
 
         payload["source_workspace_path"] = normalized_source
+        payload["seed_mode"] = "source" if normalized_source else "task_local"
         layout.meta_file.write_text(
             json.dumps(payload, ensure_ascii=True, indent=2),
             encoding="utf-8",
@@ -247,6 +293,7 @@ class DevTaskWorkspaceManager:
             raise ValueError("Workspace archive payload is not a valid tar.gz archive.") from exc
 
         payload["source_workspace_path"] = None
+        payload["seed_mode"] = "archive"
         layout.meta_file.write_text(
             json.dumps(payload, ensure_ascii=True, indent=2),
             encoding="utf-8",
@@ -293,6 +340,39 @@ class DevTaskWorkspaceManager:
             encoding="utf-8",
         )
 
+    def build_workspace_manifest(
+        self,
+        layout: DevTaskWorkspaceLayout,
+        *,
+        target_paths: list[str],
+        apply_relay_configured: bool = False,
+    ) -> WorkspaceManifest:
+        """Build a bounded manifest pointer for resumable workspace governance."""
+        source_workspace_path = self.source_workspace_path_for_layout(layout)
+        requested_workspace_path = self.requested_workspace_path_for_layout(layout)
+        repo_path_class = _repo_path_class(
+            layout,
+            seed_mode=self.seed_mode_for_layout(layout),
+        )
+        return WorkspaceManifest(
+            task_id=layout.task_id,
+            repo_path_class=repo_path_class,
+            apply_back_mode=_apply_back_mode(
+                layout,
+                repo_path_class=repo_path_class,
+                source_workspace_path=source_workspace_path,
+                requested_workspace_path=requested_workspace_path,
+                apply_relay_configured=apply_relay_configured,
+            ),
+            task_root=str(layout.root),
+            repo_path=str(layout.repo),
+            artifact_manifest_path=str(layout.manifest_file),
+            target_paths=tuple(target_paths),
+            requested_workspace_path_present=bool(requested_workspace_path),
+            source_workspace_path_present=bool(source_workspace_path),
+            apply_relay_configured=apply_relay_configured,
+        )
+
     def cleanup_expired(self, *, now: datetime | None = None) -> list[Path]:
         cutoff = now or _utc_now()
         removed: list[Path] = []
@@ -306,3 +386,44 @@ class DevTaskWorkspaceManager:
                 shutil.rmtree(child, ignore_errors=True)
                 removed.append(child)
         return removed
+
+    def seed_mode_for_layout(self, layout: DevTaskWorkspaceLayout) -> str:
+        if not layout.meta_file.exists():
+            return "task_local"
+        try:
+            payload = json.loads(layout.meta_file.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            return "task_local"
+        raw_mode = payload.get("seed_mode")
+        return raw_mode if isinstance(raw_mode, str) and raw_mode else "task_local"
+
+
+def _repo_path_class(
+    layout: DevTaskWorkspaceLayout,
+    *,
+    seed_mode: str,
+) -> WorkspaceRepoPathClass:
+    if seed_mode == "archive":
+        return WorkspaceRepoPathClass.ARCHIVE_SEEDED
+    if layout.repo == (layout.root / "repo").resolve():
+        return WorkspaceRepoPathClass.TASK_LOCAL
+    return WorkspaceRepoPathClass.EXTERNAL_LOCAL
+
+
+def _apply_back_mode(
+    layout: DevTaskWorkspaceLayout,
+    *,
+    repo_path_class: WorkspaceRepoPathClass,
+    source_workspace_path: str | None,
+    requested_workspace_path: str | None,
+    apply_relay_configured: bool,
+) -> WorkspaceApplyBackMode:
+    if requested_workspace_path and Path(requested_workspace_path).resolve() == layout.repo:
+        return WorkspaceApplyBackMode.REQUESTED_WORKSPACE
+    if source_workspace_path:
+        return WorkspaceApplyBackMode.SOURCE_WORKSPACE
+    if requested_workspace_path and apply_relay_configured:
+        return WorkspaceApplyBackMode.APPLY_RELAY
+    if requested_workspace_path and repo_path_class is WorkspaceRepoPathClass.ARCHIVE_SEEDED:
+        return WorkspaceApplyBackMode.UNAVAILABLE
+    return WorkspaceApplyBackMode.TASK_WORKSPACE
