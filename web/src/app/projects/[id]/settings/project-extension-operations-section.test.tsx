@@ -44,6 +44,18 @@ vi.mock("@/lib/api", () => ({
   },
 }));
 
+vi.mock("@/lib/auth-context", () => ({
+  useAuth: () => ({
+    user: {
+      username: "pm-user",
+      role: "pm",
+      projects: ["proj-001"],
+    },
+    isLoading: false,
+    logout: vi.fn(),
+  }),
+}));
+
 const baseProject: ProjectDetail = {
   project_id: "proj-001",
   project_name: "Project Atlas",
