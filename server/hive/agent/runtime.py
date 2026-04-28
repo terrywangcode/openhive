@@ -340,283 +340,137 @@ class HiveAgent:
             )
             await self._record_run_state_snapshot(current_turn=0, messages=messages)
 
-            # Phase 2: Agent Loop
-            total_usage = TokenUsage()
-            resp = None
-            session_start = time.time()
-            llm_calls = 0
-            tool_calls = preloaded_tool_calls
-            persisted_artifact_ids: list[str] = []
+            return await self._continue_loop(
+                system_prompt=system_prompt,
+                messages=messages,
+                prompt_metadata=prompt_result.metadata,
+                input_msg=input_msg,
+                start_turn=0,
+                preloaded_tool_calls=preloaded_tool_calls,
+            )
 
-            max_turns = self.config.max_turns or self.default_max_turns
-            for turn in range(max_turns):
-                fitted = self.context_mgr.fit_messages(system_prompt, messages)
-                fit_trimmed = max(len(messages) - len(fitted), 0)
-                logger.info(
-                    "agent.turn_started",
-                    agent_id=self.config.agent_id,
-                    turn=turn,
-                    message_count=len(fitted),
-                )
-                assembly_metadata = {
-                    "turn": turn,
-                    "system_layer_names": prompt_result.metadata.system_layer_names,
-                    "memory_layer_names": prompt_result.metadata.memory_layer_names,
-                    "token_counts": prompt_result.metadata.token_counts,
-                    "trimmed_message_count": fit_trimmed,
-                    "fitted_message_count": len(fitted),
-                }
+    async def _continue_loop(
+        self,
+        *,
+        system_prompt: str,
+        messages: list[dict],
+        prompt_metadata: object,
+        input_msg: str,
+        start_turn: int = 0,
+        preloaded_tool_calls: int = 0,
+    ) -> str:
+        """Continue the shared LLM/tool loop for fresh or resumed runs."""
+        # Phase 2: Agent Loop
+        total_usage = TokenUsage()
+        resp = None
+        session_start = time.time()
+        llm_calls = 0
+        tool_calls = preloaded_tool_calls
+        persisted_artifact_ids: list[str] = []
 
-                try:
-                    final_messages = [{"role": "system", "content": system_prompt}] + fitted
-                    tool_schemas = self.tools.schemas() if self.tools else None
-                    if _debug_prompt_enabled():
-                        logger.info(
-                            "agent.full_prompt",
-                            agent_id=self.config.agent_id,
-                            turn=turn,
-                            model=self.config.llm.model,
-                            trimmed_message_count=fit_trimmed,
-                            messages=final_messages,
-                            tools=tool_schemas or [],
-                        )
-                    async with span(
-                        "llm.chat",
-                        project_id=self.scope.project_id,
+        max_turns = self.config.max_turns or self.default_max_turns
+        for turn in range(start_turn, max_turns):
+            fitted = self.context_mgr.fit_messages(system_prompt, messages)
+            fit_trimmed = max(len(messages) - len(fitted), 0)
+            logger.info(
+                "agent.turn_started",
+                agent_id=self.config.agent_id,
+                turn=turn,
+                message_count=len(fitted),
+            )
+            assembly_metadata = {
+                "turn": turn,
+                "system_layer_names": prompt_metadata.system_layer_names,
+                "memory_layer_names": prompt_metadata.memory_layer_names,
+                "token_counts": prompt_metadata.token_counts,
+                "trimmed_message_count": fit_trimmed,
+                "fitted_message_count": len(fitted),
+            }
+
+            try:
+                final_messages = [{"role": "system", "content": system_prompt}] + fitted
+                tool_schemas = self.tools.schemas() if self.tools else None
+                if _debug_prompt_enabled():
+                    logger.info(
+                        "agent.full_prompt",
                         agent_id=self.config.agent_id,
-                        prompt_layers=",".join(prompt_result.metadata.system_layer_names),
+                        turn=turn,
+                        model=self.config.llm.model,
                         trimmed_message_count=fit_trimmed,
-                    ):
-                        resp = await self.llm.chat(
-                            final_messages,
-                            tools=tool_schemas,
-                        )
-                except Exception as exc:
-                    logger.error(
-                        "agent.llm_call_failed",
-                        agent_id=self.config.agent_id,
-                        turn=turn,
-                        error_type=type(exc).__name__,
-                        error=str(exc),
+                        messages=final_messages,
+                        tools=tool_schemas or [],
                     )
-                    if self._is_overflow_error(exc):
-                        logger.warning(
-                            "agent.overflow_retry",
-                            agent_id=self.config.agent_id,
-                            turn=turn,
-                        )
-                        messages = messages[-2:]
-                        await self._record_run_state_snapshot(current_turn=turn, messages=messages)
-                        continue
-                    raise
-
-                llm_calls += 1
-                self._accumulate_usage(total_usage, resp.usage)
-                await self._record_llm_usage(resp.usage)
-                await self._record_run_event(
-                    "llm",
-                    "llm_call_completed",
-                    {
-                        **assembly_metadata,
-                        "stop_reason": resp.stop_reason,
-                        "has_tool_calls": bool(resp.tool_calls),
-                        "tool_call_count": len(resp.tool_calls or []),
-                        "usage": {
-                            "input_tokens": resp.usage.input_tokens,
-                            "output_tokens": resp.usage.output_tokens,
-                        },
-                    },
-                )
-                logger.info(
-                    "agent.llm_call_ok",
+                async with span(
+                    "llm.chat",
+                    project_id=self.scope.project_id,
+                    agent_id=self.config.agent_id,
+                    prompt_layers=",".join(prompt_metadata.system_layer_names),
+                    trimmed_message_count=fit_trimmed,
+                ):
+                    resp = await self.llm.chat(
+                        final_messages,
+                        tools=tool_schemas,
+                    )
+            except Exception as exc:
+                logger.error(
+                    "agent.llm_call_failed",
                     agent_id=self.config.agent_id,
                     turn=turn,
-                    has_tool_calls=bool(resp.tool_calls),
-                    tool_call_names=[tc.name for tc in resp.tool_calls] if resp.tool_calls else [],
-                    reply_preview=resp.text[:80] if resp.text else "",
-                    stop_reason=resp.stop_reason,
+                    error_type=type(exc).__name__,
+                    error=str(exc),
                 )
-
-                if self._should_short_circuit_duplicate_notify_pm(messages, resp):
-                    if not resp.text:
-                        resp.text = self._previous_assistant_content(messages)
+                if self._is_overflow_error(exc):
                     logger.warning(
-                        "agent.duplicate_notify_pm_suppressed",
+                        "agent.overflow_retry",
                         agent_id=self.config.agent_id,
                         turn=turn,
                     )
-                    await self._record_run_event(
-                        "tool",
-                        "duplicate_notify_pm_suppressed",
-                        {"turn": turn, "reply_preview": resp.text[:120]},
-                    )
-                    messages.append({"role": "assistant", "content": resp.text})
-                    await self._record_run_state_snapshot(
-                        current_turn=turn,
-                        messages=messages,
-                        response=resp,
-                    )
-                    scratch_updated = await self.memory.refresh_session_scratch(messages)
-                    await self._record_run_event(
-                        "memory",
-                        "session_scratch_refresh",
-                        {"updated": scratch_updated, "message_count": len(messages)},
-                    )
-                    break
+                    messages = messages[-2:]
+                    await self._record_run_state_snapshot(current_turn=turn, messages=messages)
+                    continue
+                raise
 
-                if not resp.tool_calls:
-                    messages.append({"role": "assistant", "content": resp.text})
-                    await self._record_run_state_snapshot(
-                        current_turn=turn,
-                        messages=messages,
-                        response=resp,
-                    )
-                    scratch_updated = await self.memory.refresh_session_scratch(messages)
-                    await self._record_run_event(
-                        "memory",
-                        "session_scratch_refresh",
-                        {"updated": scratch_updated, "message_count": len(messages)},
-                    )
-                    break
+            llm_calls += 1
+            self._accumulate_usage(total_usage, resp.usage)
+            await self._record_llm_usage(resp.usage)
+            await self._record_run_event(
+                "llm",
+                "llm_call_completed",
+                {
+                    **assembly_metadata,
+                    "stop_reason": resp.stop_reason,
+                    "has_tool_calls": bool(resp.tool_calls),
+                    "tool_call_count": len(resp.tool_calls or []),
+                    "usage": {
+                        "input_tokens": resp.usage.input_tokens,
+                        "output_tokens": resp.usage.output_tokens,
+                    },
+                },
+            )
+            logger.info(
+                "agent.llm_call_ok",
+                agent_id=self.config.agent_id,
+                turn=turn,
+                has_tool_calls=bool(resp.tool_calls),
+                tool_call_names=[tc.name for tc in resp.tool_calls] if resp.tool_calls else [],
+                reply_preview=resp.text[:80] if resp.text else "",
+                stop_reason=resp.stop_reason,
+            )
 
-                # Record assistant message with tool calls in OpenAI wire format
-                messages.append(
-                    {
-                        "role": "assistant",
-                        "content": resp.text or "",
-                        "tool_calls": [
-                            {
-                                "id": tc.id,
-                                "type": "function",
-                                "function": {
-                                    "name": tc.name,
-                                    "arguments": json.dumps(tc.arguments),
-                                },
-                            }
-                            for tc in resp.tool_calls
-                        ],
-                    }
-                )
-
-                # Execute tools
-                if self.tools is None:
-                    logger.error(
-                        "agent.tool_call_without_registry",
-                        agent_id=self.config.agent_id,
-                    )
-                    break
-                tool_calls += len(resp.tool_calls)
-                logger.info(
-                    "agent.tool_exec_started",
+            if self._should_short_circuit_duplicate_notify_pm(messages, resp):
+                if not resp.text:
+                    resp.text = self._previous_assistant_content(messages)
+                logger.warning(
+                    "agent.duplicate_notify_pm_suppressed",
                     agent_id=self.config.agent_id,
                     turn=turn,
-                    tools=[tc.name for tc in resp.tool_calls],
                 )
-                tool_plan = None
-                plan_execution = getattr(self.tools, "plan_execution", None)
-                if callable(plan_execution) and not inspect.iscoroutinefunction(plan_execution):
-                    async with span("tool.plan", project_id=self.scope.project_id, agent_id=self.config.agent_id):
-                        tool_plan = plan_execution(
-                            resp.tool_calls,
-                            run_id=self._active_run_id,
-                            turn=turn,
-                            completed_tool_call_ids=self._active_completed_tool_call_ids(),
-                        )
-                    await self._record_run_event(
-                        "tool",
-                        "tool_plan_created",
-                        tool_plan.to_summary(),
-                    )
-                approval_required_calls = self._approval_required_plan_calls(tool_plan)
-                if approval_required_calls:
-                    return await self._interrupt_for_tool_approval(
-                        turn=turn,
-                        messages=messages,
-                        response=resp,
-                        tool_calls=resp.tool_calls,
-                        approval_required_calls=approval_required_calls,
-                    )
-                raw_tool_envelopes = await self.tools.execute_envelopes(
-                    resp.tool_calls,
-                    plan=tool_plan,
-                    run_id=self._active_run_id,
-                    turn=turn,
-                    completed_tool_call_ids=self._active_completed_tool_call_ids(),
-                )
-                await self._record_completed_tool_calls(
-                    turn=turn,
-                    tool_calls=resp.tool_calls,
-                    tool_envelopes=raw_tool_envelopes,
-                )
-                duplicate_skip_ids = [
-                    envelope.tool_use_id
-                    for envelope in raw_tool_envelopes
-                    if envelope.metadata.get("resume_status") == "skipped_duplicate"
-                ]
-                if duplicate_skip_ids:
-                    await self._record_run_event(
-                        "tool",
-                        "tool_call_skipped_duplicate",
-                        {
-                            "turn": turn,
-                            "tool_use_ids": duplicate_skip_ids,
-                            "skipped_count": len(duplicate_skip_ids),
-                        },
-                    )
-                approval_required_ids = [
-                    envelope.tool_use_id
-                    for envelope in raw_tool_envelopes
-                    if envelope.metadata.get("resume_status") == "requires_approval"
-                ]
-                if approval_required_ids:
-                    await self._record_run_event(
-                        "approval",
-                        "tool_call_requires_approval",
-                        {
-                            "turn": turn,
-                            "tool_use_ids": approval_required_ids,
-                            "approval_count": len(approval_required_ids),
-                        },
-                    )
-                tool_result_chars = sum(
-                    envelope.raw_size_chars or len(envelope.content) for envelope in raw_tool_envelopes
-                )
-                tool_envelopes = microcompact_tool_results(raw_tool_envelopes, policy=self.runtime_policy)
-                artifact_ids = await self._persist_tool_artifacts(
-                    original_envelopes=raw_tool_envelopes,
-                    compacted_envelopes=tool_envelopes,
-                    turn=turn,
-                )
-                persisted_artifact_ids.extend(artifact_ids)
-                compacted_chars = sum(len(envelope.content) for envelope in tool_envelopes)
-                tool_results = [envelope.to_message() for envelope in tool_envelopes]
                 await self._record_run_event(
                     "tool",
-                    "tool_batch_completed",
-                    {
-                        "turn": turn,
-                        "tool_count": len(tool_envelopes),
-                        "artifact_classes": [envelope.artifact_class.value for envelope in tool_envelopes],
-                        "microcompacted_count": sum(1 for envelope in tool_envelopes if envelope.compacted),
-                        "persisted_artifact_count": len(artifact_ids),
-                        "artifact_ids": artifact_ids,
-                        "truncated_tool_use_ids": [
-                            envelope.tool_use_id
-                            for envelope in tool_envelopes
-                            if bool(envelope.metadata.get("artifact_persisted"))
-                        ],
-                        "raw_chars": tool_result_chars,
-                        "normalized_chars": compacted_chars,
-                    },
+                    "duplicate_notify_pm_suppressed",
+                    {"turn": turn, "reply_preview": resp.text[:120]},
                 )
-                logger.info(
-                    "agent.tool_exec_done",
-                    agent_id=self.config.agent_id,
-                    turn=turn,
-                    result_count=len(tool_results),
-                    results_preview=[str(r.get("content") or "")[:60] for r in tool_results],
-                )
-                messages.extend(tool_results)
+                messages.append({"role": "assistant", "content": resp.text})
                 await self._record_run_state_snapshot(
                     current_turn=turn,
                     messages=messages,
@@ -628,142 +482,309 @@ class HiveAgent:
                     "session_scratch_refresh",
                     {"updated": scratch_updated, "message_count": len(messages)},
                 )
+                break
 
-                # Mid-loop context compaction (passes memory_system so pre-compaction flush fires)
-                pre_compaction_count = len(messages)
-                pre_compaction_usage = round(self.context_mgr.estimate_usage_ratio(system_prompt, messages), 3)
-                await self._emit_hook(
-                    "before_context_compaction",
-                    CompactionHookPayload(
-                        context=self._build_hook_context(),
-                        before_count=pre_compaction_count,
-                        after_count=pre_compaction_count,
-                        usage_ratio=pre_compaction_usage,
-                        split_strategy="pending",
-                        chunk_count=0,
-                        fallback_used=False,
-                        fallback_chunk_count=0,
-                        old_message_count=0,
-                        recent_message_count=pre_compaction_count,
-                        old_dialogue_count=0,
-                        old_tool_result_count=0,
-                    ),
+            if not resp.tool_calls:
+                messages.append({"role": "assistant", "content": resp.text})
+                await self._record_run_state_snapshot(
+                    current_turn=turn,
+                    messages=messages,
+                    response=resp,
                 )
-                messages = await self.context_mgr.compact_if_needed(system_prompt, messages, memory_system=self.memory)
-                compaction = self.context_mgr.last_compaction_metadata
-                compaction_metadata = compaction.to_payload()
-                await self._emit_hook(
-                    "after_context_compaction",
-                    CompactionHookPayload(
-                        context=self._build_hook_context(),
-                        before_count=pre_compaction_count,
-                        after_count=len(messages),
-                        usage_ratio=compaction.usage_ratio,
-                        split_strategy=compaction.split_strategy,
-                        chunk_count=compaction.chunk_count,
-                        fallback_used=compaction.fallback_used,
-                        fallback_chunk_count=compaction.fallback_chunk_count,
-                        old_message_count=compaction.old_message_count,
-                        recent_message_count=compaction.recent_message_count,
-                        old_dialogue_count=compaction.old_dialogue_count,
-                        old_tool_result_count=compaction.old_tool_result_count,
-                    ),
-                )
+                scratch_updated = await self.memory.refresh_session_scratch(messages)
                 await self._record_run_event(
-                    "context",
-                    "context_compaction",
+                    "memory",
+                    "session_scratch_refresh",
+                    {"updated": scratch_updated, "message_count": len(messages)},
+                )
+                break
+
+            # Record assistant message with tool calls in OpenAI wire format
+            messages.append(
+                {
+                    "role": "assistant",
+                    "content": resp.text or "",
+                    "tool_calls": [
+                        {
+                            "id": tc.id,
+                            "type": "function",
+                            "function": {
+                                "name": tc.name,
+                                "arguments": json.dumps(tc.arguments),
+                            },
+                        }
+                        for tc in resp.tool_calls
+                    ],
+                }
+            )
+
+            # Execute tools
+            if self.tools is None:
+                logger.error(
+                    "agent.tool_call_without_registry",
+                    agent_id=self.config.agent_id,
+                )
+                break
+            tool_calls += len(resp.tool_calls)
+            logger.info(
+                "agent.tool_exec_started",
+                agent_id=self.config.agent_id,
+                turn=turn,
+                tools=[tc.name for tc in resp.tool_calls],
+            )
+            tool_plan = None
+            plan_execution = getattr(self.tools, "plan_execution", None)
+            if callable(plan_execution) and not inspect.iscoroutinefunction(plan_execution):
+                async with span("tool.plan", project_id=self.scope.project_id, agent_id=self.config.agent_id):
+                    tool_plan = plan_execution(
+                        resp.tool_calls,
+                        run_id=self._active_run_id,
+                        turn=turn,
+                        completed_tool_call_ids=self._active_completed_tool_call_ids(),
+                    )
+                await self._record_run_event(
+                    "tool",
+                    "tool_plan_created",
+                    tool_plan.to_summary(),
+                )
+            approval_required_calls = self._approval_required_plan_calls(tool_plan)
+            if approval_required_calls:
+                return await self._interrupt_for_tool_approval(
+                    turn=turn,
+                    messages=messages,
+                    response=resp,
+                    tool_calls=resp.tool_calls,
+                    approval_required_calls=approval_required_calls,
+                )
+            raw_tool_envelopes = await self.tools.execute_envelopes(
+                resp.tool_calls,
+                plan=tool_plan,
+                run_id=self._active_run_id,
+                turn=turn,
+                completed_tool_call_ids=self._active_completed_tool_call_ids(),
+            )
+            await self._record_completed_tool_calls(
+                turn=turn,
+                tool_calls=resp.tool_calls,
+                tool_envelopes=raw_tool_envelopes,
+            )
+            duplicate_skip_ids = [
+                envelope.tool_use_id
+                for envelope in raw_tool_envelopes
+                if envelope.metadata.get("resume_status") == "skipped_duplicate"
+            ]
+            if duplicate_skip_ids:
+                await self._record_run_event(
+                    "tool",
+                    "tool_call_skipped_duplicate",
                     {
-                        "before_count": pre_compaction_count,
-                        "after_count": len(messages),
-                        "compacted": len(messages) < pre_compaction_count,
-                        **compaction_metadata,
+                        "turn": turn,
+                        "tool_use_ids": duplicate_skip_ids,
+                        "skipped_count": len(duplicate_skip_ids),
                     },
                 )
-
-                # Checkpoint: persist last 20 messages for crash recovery (best-effort)
-                await self._save_checkpoint(messages)
-
-            else:
-                logger.warning(
-                    "agent.max_turns_reached",
-                    agent_id=self.config.agent_id,
-                    max_turns=max_turns,
+            approval_required_ids = [
+                envelope.tool_use_id
+                for envelope in raw_tool_envelopes
+                if envelope.metadata.get("resume_status") == "requires_approval"
+            ]
+            if approval_required_ids:
+                await self._record_run_event(
+                    "approval",
+                    "tool_call_requires_approval",
+                    {
+                        "turn": turn,
+                        "tool_use_ids": approval_required_ids,
+                        "approval_count": len(approval_required_ids),
+                    },
                 )
-                # Phase 3 (error path): persist whatever partial response we have before raising
-                if resp is not None:
-                    try:
-                        await self.memory.maybe_save(input_msg, resp, messages)
-                    except Exception as save_exc:
-                        logger.warning(
-                            "agent.memory_save_failed_on_error",
-                            agent_id=self.config.agent_id,
-                            error=str(save_exc),
-                        )
-                await self._finish_run_record(
-                    status="failed",
-                    usage=total_usage,
-                    llm_calls=llm_calls,
-                    tool_calls=tool_calls,
-                    duration_ms=int((time.time() - session_start) * 1000),
-                    error_message="max_turns_reached",
-                )
-                raise HiveError(
-                    f"Agent {self.config.agent_id!r} produced no response after "
-                    f"{max_turns} turns — possible infinite tool-call loop"
-                )
+            tool_result_chars = sum(
+                envelope.raw_size_chars or len(envelope.content) for envelope in raw_tool_envelopes
+            )
+            tool_envelopes = microcompact_tool_results(raw_tool_envelopes, policy=self.runtime_policy)
+            artifact_ids = await self._persist_tool_artifacts(
+                original_envelopes=raw_tool_envelopes,
+                compacted_envelopes=tool_envelopes,
+                turn=turn,
+            )
+            persisted_artifact_ids.extend(artifact_ids)
+            compacted_chars = sum(len(envelope.content) for envelope in tool_envelopes)
+            tool_results = [envelope.to_message() for envelope in tool_envelopes]
+            await self._record_run_event(
+                "tool",
+                "tool_batch_completed",
+                {
+                    "turn": turn,
+                    "tool_count": len(tool_envelopes),
+                    "artifact_classes": [envelope.artifact_class.value for envelope in tool_envelopes],
+                    "microcompacted_count": sum(1 for envelope in tool_envelopes if envelope.compacted),
+                    "persisted_artifact_count": len(artifact_ids),
+                    "artifact_ids": artifact_ids,
+                    "truncated_tool_use_ids": [
+                        envelope.tool_use_id
+                        for envelope in tool_envelopes
+                        if bool(envelope.metadata.get("artifact_persisted"))
+                    ],
+                    "raw_chars": tool_result_chars,
+                    "normalized_chars": compacted_chars,
+                },
+            )
+            logger.info(
+                "agent.tool_exec_done",
+                agent_id=self.config.agent_id,
+                turn=turn,
+                result_count=len(tool_results),
+                results_preview=[str(r.get("content") or "")[:60] for r in tool_results],
+            )
+            messages.extend(tool_results)
+            await self._record_run_state_snapshot(
+                current_turn=turn,
+                messages=messages,
+                response=resp,
+            )
+            scratch_updated = await self.memory.refresh_session_scratch(messages)
+            await self._record_run_event(
+                "memory",
+                "session_scratch_refresh",
+                {"updated": scratch_updated, "message_count": len(messages)},
+            )
 
-            # Phase 3: Post-Processing
+            # Mid-loop context compaction (passes memory_system so pre-compaction flush fires)
+            pre_compaction_count = len(messages)
+            pre_compaction_usage = round(self.context_mgr.estimate_usage_ratio(system_prompt, messages), 3)
+            await self._emit_hook(
+                "before_context_compaction",
+                CompactionHookPayload(
+                    context=self._build_hook_context(),
+                    before_count=pre_compaction_count,
+                    after_count=pre_compaction_count,
+                    usage_ratio=pre_compaction_usage,
+                    split_strategy="pending",
+                    chunk_count=0,
+                    fallback_used=False,
+                    fallback_chunk_count=0,
+                    old_message_count=0,
+                    recent_message_count=pre_compaction_count,
+                    old_dialogue_count=0,
+                    old_tool_result_count=0,
+                ),
+            )
+            messages = await self.context_mgr.compact_if_needed(system_prompt, messages, memory_system=self.memory)
+            compaction = self.context_mgr.last_compaction_metadata
+            compaction_metadata = compaction.to_payload()
+            await self._emit_hook(
+                "after_context_compaction",
+                CompactionHookPayload(
+                    context=self._build_hook_context(),
+                    before_count=pre_compaction_count,
+                    after_count=len(messages),
+                    usage_ratio=compaction.usage_ratio,
+                    split_strategy=compaction.split_strategy,
+                    chunk_count=compaction.chunk_count,
+                    fallback_used=compaction.fallback_used,
+                    fallback_chunk_count=compaction.fallback_chunk_count,
+                    old_message_count=compaction.old_message_count,
+                    recent_message_count=compaction.recent_message_count,
+                    old_dialogue_count=compaction.old_dialogue_count,
+                    old_tool_result_count=compaction.old_tool_result_count,
+                ),
+            )
+            await self._record_run_event(
+                "context",
+                "context_compaction",
+                {
+                    "before_count": pre_compaction_count,
+                    "after_count": len(messages),
+                    "compacted": len(messages) < pre_compaction_count,
+                    **compaction_metadata,
+                },
+            )
+
+            # Checkpoint: persist last 20 messages for crash recovery (best-effort)
+            await self._save_checkpoint(messages)
+
+        else:
+            logger.warning(
+                "agent.max_turns_reached",
+                agent_id=self.config.agent_id,
+                max_turns=max_turns,
+            )
+            # Phase 3 (error path): persist whatever partial response we have before raising
             if resp is not None:
-                await self._save_checkpoint(messages)
-                await self.memory.maybe_save(input_msg, resp, messages)
-                # Accumulate messages for save_on_release() at pool eviction time
-                self._session_messages.extend(
-                    [
-                        {
-                            **message,
-                            "_run_id": self._active_run_id,
-                            "_trace_id": get_trace_id(),
-                            "_session_id": self._active_session_id,
-                        }
-                        for message in messages[-10:]
-                    ]
-                )  # keep recent 10 per run with provenance metadata
-                duration_ms = int((time.time() - session_start) * 1000)
-                await self._report_metrics(total_usage, llm_calls, tool_calls, duration_ms)
-                await self._finish_run_record(
-                    status="completed",
-                    usage=total_usage,
-                    llm_calls=llm_calls,
-                    tool_calls=tool_calls,
-                    duration_ms=duration_ms,
-                )
-                await self._emit_hook(
-                    "before_response_emit",
-                    ResponseHookPayload(
-                        context=self._build_hook_context(),
-                        turn=turn,
-                        text_preview=(resp.text or "")[:200],
-                        has_tool_calls=bool(resp.tool_calls),
-                        stop_reason=resp.stop_reason,
-                    ),
-                )
-                await self._run_post_run_review(
-                    input_msg=input_msg,
-                    response_text=resp.text or "",
-                    message_count=len(messages),
-                    tool_artifact_ids=tuple(persisted_artifact_ids),
-                )
-                return resp.text
-
+                try:
+                    await self.memory.maybe_save(input_msg, resp, messages)
+                except Exception as save_exc:
+                    logger.warning(
+                        "agent.memory_save_failed_on_error",
+                        agent_id=self.config.agent_id,
+                        error=str(save_exc),
+                    )
             await self._finish_run_record(
                 status="failed",
                 usage=total_usage,
                 llm_calls=llm_calls,
                 tool_calls=tool_calls,
                 duration_ms=int((time.time() - session_start) * 1000),
-                error_message="no_response",
+                error_message="max_turns_reached",
             )
-            raise HiveError(f"Agent {self.config.agent_id!r} produced no response after {max_turns} turns")
+            raise HiveError(
+                f"Agent {self.config.agent_id!r} produced no response after "
+                f"{max_turns} turns — possible infinite tool-call loop"
+            )
+
+        # Phase 3: Post-Processing
+        if resp is not None:
+            await self._save_checkpoint(messages)
+            await self.memory.maybe_save(input_msg, resp, messages)
+            # Accumulate messages for save_on_release() at pool eviction time
+            self._session_messages.extend(
+                [
+                    {
+                        **message,
+                        "_run_id": self._active_run_id,
+                        "_trace_id": get_trace_id(),
+                        "_session_id": self._active_session_id,
+                    }
+                    for message in messages[-10:]
+                ]
+            )  # keep recent 10 per run with provenance metadata
+            duration_ms = int((time.time() - session_start) * 1000)
+            await self._report_metrics(total_usage, llm_calls, tool_calls, duration_ms)
+            await self._finish_run_record(
+                status="completed",
+                usage=total_usage,
+                llm_calls=llm_calls,
+                tool_calls=tool_calls,
+                duration_ms=duration_ms,
+            )
+            await self._emit_hook(
+                "before_response_emit",
+                ResponseHookPayload(
+                    context=self._build_hook_context(),
+                    turn=turn,
+                    text_preview=(resp.text or "")[:200],
+                    has_tool_calls=bool(resp.tool_calls),
+                    stop_reason=resp.stop_reason,
+                ),
+            )
+            await self._run_post_run_review(
+                input_msg=input_msg,
+                response_text=resp.text or "",
+                message_count=len(messages),
+                tool_artifact_ids=tuple(persisted_artifact_ids),
+            )
+            return resp.text
+
+        await self._finish_run_record(
+            status="failed",
+            usage=total_usage,
+            llm_calls=llm_calls,
+            tool_calls=tool_calls,
+            duration_ms=int((time.time() - session_start) * 1000),
+            error_message="no_response",
+        )
+        raise HiveError(f"Agent {self.config.agent_id!r} produced no response after {max_turns} turns")
+
 
     def _build_hook_context(self) -> HookContext:
         return HookContext(
