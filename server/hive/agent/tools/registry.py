@@ -425,11 +425,19 @@ class ToolRegistry:
             for planned in self._last_execution_plan.calls
             if planned.decision.status == PlannedToolStatus.SKIPPED_DUPLICATE
         }
+        approval_required_ids = {
+            planned.tool_use_id
+            for planned in self._last_execution_plan.calls
+            if planned.decision.status == PlannedToolStatus.REQUIRES_APPROVAL
+        }
         planned_by_id = {planned.tool_use_id: planned for planned in self._last_execution_plan.calls}
 
         for call in tool_calls:
             if call.id in skipped_duplicate_ids:
                 results.append(self._duplicate_skip_envelope(planned_by_id[call.id]))
+                continue
+            if call.id in approval_required_ids:
+                results.append(self._approval_required_envelope(planned_by_id[call.id]))
                 continue
             blocked_reason = self._blocked_runtime_gated_tool_reason(call.name)
             if blocked_reason is not None:
@@ -513,6 +521,23 @@ class ToolRegistry:
                 "resume_status": PlannedToolStatus.SKIPPED_DUPLICATE.value,
                 "idempotency_key": planned.idempotency_key,
                 "duplicate_completed": True,
+            },
+        )
+
+    @staticmethod
+    def _approval_required_envelope(planned: PlannedToolCall) -> ToolExecutionEnvelope:
+        return ToolExecutionEnvelope(
+            tool_use_id=planned.tool_use_id,
+            tool_name=planned.tool_name,
+            content=planned.decision.model_visible_message
+            or "This tool call is waiting for operator approval before execution.",
+            artifact_class=ToolArtifactClass.STRUCTURED_QUERY,
+            raw_size_chars=0,
+            metadata={
+                "resume_status": PlannedToolStatus.REQUIRES_APPROVAL.value,
+                "idempotency_key": planned.idempotency_key,
+                "approval_required": True,
+                "approval_policy": planned.approval_policy,
             },
         )
 

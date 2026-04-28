@@ -191,3 +191,32 @@ async def test_tool_registry_skips_completed_duplicate_without_tool_side_effect(
     assert envelopes[0].tool_use_id == "tool_done"
     assert envelopes[0].metadata["resume_status"] == "skipped_duplicate"
     assert "already completed" in envelopes[0].content
+
+
+@pytest.mark.asyncio
+async def test_tool_registry_holds_approval_required_call_without_side_effect() -> None:
+    registry = ToolRegistry(tool_names=[], scope=_scope())
+    tool = _CountingTool()
+    registry._tools = {"apply_dev_task_patch": tool}
+    registry._validator.validate = MagicMock(return_value=(True, ""))
+    registry._before_tool_call = MagicMock()
+    registry._after_tool_call = MagicMock()
+    registry._refresh_target_enabled_extensions_from_runtime_state = MagicMock()
+    registry._configure_discoverability = MagicMock()
+    call = _call("apply_dev_task_patch", "tool_approval", task_id="task_1")
+    plan = registry.plan_execution(
+        [call],
+        run_id="run_approval",
+        turn=1,
+        approval_required_tool_names=frozenset({"apply_dev_task_patch"}),
+    )
+
+    envelopes = await registry.execute_envelopes([call], plan=plan, run_id="run_approval", turn=1)
+
+    assert tool.execution_count == 0
+    assert len(envelopes) == 1
+    assert envelopes[0].tool_use_id == "tool_approval"
+    assert envelopes[0].metadata["resume_status"] == "requires_approval"
+    assert envelopes[0].metadata["approval_required"] is True
+    assert "approval" in envelopes[0].content
+    registry._before_tool_call.assert_not_called()

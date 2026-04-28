@@ -553,6 +553,21 @@ class HiveAgent:
                             "skipped_count": len(duplicate_skip_ids),
                         },
                     )
+                approval_required_ids = [
+                    envelope.tool_use_id
+                    for envelope in raw_tool_envelopes
+                    if envelope.metadata.get("resume_status") == "requires_approval"
+                ]
+                if approval_required_ids:
+                    await self._record_run_event(
+                        "approval",
+                        "tool_call_requires_approval",
+                        {
+                            "turn": turn,
+                            "tool_use_ids": approval_required_ids,
+                            "approval_count": len(approval_required_ids),
+                        },
+                    )
                 tool_result_chars = sum(
                     envelope.raw_size_chars or len(envelope.content) for envelope in raw_tool_envelopes
                 )
@@ -790,7 +805,7 @@ class HiveAgent:
         state = self._active_run_state
         store = self._run_state_store()
         for envelope in tool_envelopes:
-            if envelope.is_error or envelope.metadata.get("resume_status") == "skipped_duplicate":
+            if envelope.is_error or envelope.metadata.get("resume_status"):
                 continue
             call = calls_by_id.get(envelope.tool_use_id)
             if call is None:

@@ -394,6 +394,68 @@ async def test_runtime_persists_run_state_snapshots_and_completed_tool_ledger(tm
 
 
 @pytest.mark.asyncio
+async def test_runtime_records_approval_required_tool_event_without_completed_ledger(tmp_path):
+    from hive.agent.providers.base import ToolCall
+    from hive.agent.tools.orchestration import ToolExecutionEnvelope
+    from hive.agent.tools.registry import ToolRegistry
+
+    config = _make_config(tmp_path)
+    agent = HiveAgent(config)
+    agent.db._session_factory = _session_factory()
+
+    registry_mock = MagicMock(spec=ToolRegistry)
+    registry_mock.schemas.return_value = []
+    registry_mock.execute_envelopes = AsyncMock(
+        return_value=[
+            ToolExecutionEnvelope(
+                tool_use_id="call_approval",
+                tool_name="apply_dev_task_patch",
+                content="This tool call is waiting for operator approval before execution.",
+                metadata={"resume_status": "requires_approval", "approval_required": True},
+            )
+        ]
+    )
+    agent.tools = registry_mock
+
+    inserts: list[tuple[str, dict]] = []
+    run_state_rows: dict[str, dict] = {}
+
+    async def fake_insert(table: str, **kwargs):
+        inserts.append((table, kwargs))
+        if table == "agent_run_states":
+            run_state_rows[str(kwargs["run_id"])] = {**kwargs, "project_id": agent.scope.project_id}
+        return kwargs
+
+    async def fake_update(table: str, row_id, **kwargs):
+        if table == "agent_run_states":
+            run_state_rows[str(row_id)].update(kwargs)
+
+    agent.db.insert = fake_insert  # type: ignore[method-assign]
+    agent.db.update_one = fake_update  # type: ignore[method-assign]
+    responses = [
+        _llm_response(
+            "",
+            tool_calls=[
+                ToolCall(id="call_approval", name="apply_dev_task_patch", arguments={"task_id": "task_1"})
+            ],
+        ),
+        _llm_response("approval requested"),
+    ]
+
+    with patch.object(agent.llm, "chat", new=AsyncMock(side_effect=responses)):
+        result = await agent.run("apply patch")
+
+    assert result == "approval requested"
+    run_id = next(kwargs["id"] for table, kwargs in inserts if table == "agent_runs")
+    final_state = run_state_rows[run_id]["state_jsonb"]
+    assert final_state["completed_tool_call_ids"] == []
+    event_rows = [kwargs for table, kwargs in inserts if table == "agent_run_events"]
+    approval_event = next(row for row in event_rows if row["event_type"] == "tool_call_requires_approval")
+    assert approval_event["category"] == "approval"
+    assert approval_event["payload"]["tool_use_ids"] == ["call_approval"]
+
+
+@pytest.mark.asyncio
 async def test_run_marks_scheduler_invocation_source(tmp_path):
     """Scheduler-triggered runs must get a separate runtime-context channel marker."""
     config = _make_config(tmp_path)
