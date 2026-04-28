@@ -625,6 +625,142 @@ async def test_resume_rejected_approval_appends_tool_result_and_continues_loop(t
 
 
 @pytest.mark.asyncio
+async def test_resume_approved_approval_executes_pending_tool_once(tmp_path):
+    from hive.agent.run_state import (
+        PendingApprovalRef,
+        RunResumeRequest,
+        RunStateStore,
+        build_pending_tool_call,
+    )
+    from hive.agent.tools.orchestration import ToolExecutionEnvelope
+    from hive.governance.approval_results import ToolApprovalResult, ToolApprovalStatus
+
+    config = _make_config(tmp_path)
+    agent = HiveAgent(config)
+    agent.db._session_factory = _session_factory()
+    registry_mock = MagicMock()
+    registry_mock.schemas.return_value = []
+    registry_mock.execute_envelopes = AsyncMock(
+        return_value=[
+            ToolExecutionEnvelope(
+                tool_use_id="tool_patch",
+                tool_name="apply_dev_task_patch",
+                content="patch applied",
+            )
+        ]
+    )
+    agent.tools = registry_mock
+
+    inserts: list[tuple[str, dict]] = []
+    run_state_rows: dict[str, dict] = {}
+
+    async def fake_insert(table: str, **kwargs):
+        inserts.append((table, kwargs))
+        if table == "agent_run_states":
+            run_state_rows[str(kwargs["run_id"])] = {**kwargs, "project_id": agent.scope.project_id}
+        return kwargs
+
+    async def fake_query(table: str, **kwargs):
+        assert table == "agent_run_states"
+        row = run_state_rows.get(str(kwargs["run_id"]))
+        return [row] if row is not None else []
+
+    async def fake_update(table: str, row_id, **kwargs):
+        if table == "agent_run_states":
+            run_state_rows[str(row_id)].update(kwargs)
+
+    agent.db.insert = fake_insert  # type: ignore[method-assign]
+    agent.db.query = fake_query  # type: ignore[method-assign]
+    agent.db.update_one = fake_update  # type: ignore[method-assign]
+    store = RunStateStore(agent.db)  # type: ignore[arg-type]
+    state = await store.create(
+        run_id="run_resume_approve",
+        agent_id=config.agent_id,
+        trace_id="trace_resume_approve",
+        original_input="apply patch",
+        current_turn=0,
+        messages=[
+            {"role": "user", "content": "apply patch"},
+            {
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [
+                    {
+                        "id": "tool_patch",
+                        "type": "function",
+                        "function": {"name": "apply_dev_task_patch", "arguments": '{"task_id":"task_1"}'},
+                    }
+                ],
+            },
+        ],
+    )
+    pending_call = build_pending_tool_call(
+        run_id=state.run_id,
+        turn=0,
+        tool_use_id="tool_patch",
+        tool_name="apply_dev_task_patch",
+        arguments={"task_id": "task_1"},
+        approval_request_id="approval_patch",
+    )
+    await store.interrupt(
+        state,
+        pending_tool_calls=(pending_call,),
+        pending_approvals=(
+            PendingApprovalRef(
+                approval_request_id="approval_patch",
+                tool_use_id="tool_patch",
+                approval_surface="dev_task_patch",
+                reason="operator approval required",
+            ),
+        ),
+        messages=state.messages,
+        awaiting_approval=True,
+    )
+    captured_messages: list[dict] = []
+
+    async def mock_chat(messages, tools=None):
+        captured_messages.extend(messages)
+        return _llm_response("Patch is applied.")
+
+    request = RunResumeRequest(
+        run_id="run_resume_approve",
+        approval_request_id="approval_patch",
+        tool_use_id="tool_patch",
+        approval_result=ToolApprovalResult(
+            tool_use_id="tool_patch",
+            approval_request_id="approval_patch",
+            status=ToolApprovalStatus.APPROVED,
+            model_visible_message="Approved.",
+        ),
+    )
+
+    with patch.object(agent.llm, "chat", new=mock_chat):
+        result = await agent.resume_from_run_state(request)
+
+    assert result == "Patch is applied."
+    registry_mock.execute_envelopes.assert_awaited_once()
+    executed_call = registry_mock.execute_envelopes.await_args.args[0][0]
+    assert executed_call.id == "tool_patch"
+    assert executed_call.name == "apply_dev_task_patch"
+    assert executed_call.arguments == {"task_id": "task_1"}
+    assert [message["role"] for message in captured_messages][-3:] == ["user", "assistant", "tool"]
+    assert captured_messages[-1]["tool_use_id"] == "tool_patch"
+    assert captured_messages[-1]["content"] == "patch applied"
+    final_state = run_state_rows["run_resume_approve"]["state_jsonb"]
+    assert final_state["status"] == "completed"
+    assert final_state["completed_tool_call_ids"] == ["tool_patch"]
+    assert final_state["approval_results"][0]["status"] == "approved"
+    assert final_state["messages"][-2]["role"] == "tool"
+    assert final_state["messages"][-2]["content"] == "patch applied"
+
+    registry_mock.execute_envelopes.reset_mock()
+    duplicate = await agent.resume_from_run_state(request)
+
+    assert duplicate == "approval decision was already recorded"
+    registry_mock.execute_envelopes.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_run_marks_scheduler_invocation_source(tmp_path):
     """Scheduler-triggered runs must get a separate runtime-context channel marker."""
     config = _make_config(tmp_path)

@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from hive.db.scoped import ScopedDB
 from hive.errors import HiveError
-from hive.governance.approval_results import ToolApprovalResult, expired_tool_approval_result
+from hive.governance.approval_results import ToolApprovalResult, ToolApprovalStatus, expired_tool_approval_result
 from hive.security.memory_sanitizer import MemorySanitizer
 
 MessageRole = Literal["system", "user", "assistant", "tool"]
@@ -401,10 +401,12 @@ class RunState(BaseModel):
         )
 
     def with_approval_result(self, result: ToolApprovalResult) -> RunState:
-        """Return a copy that records an approval result as resume-visible tool output."""
+        """Return a copy that records an approval result for runtime resume."""
         running = self.transition(RunStateStatus.RUNNING)
-        tool_message = result.to_tool_message()
-        updated_messages = (*running.messages, *normalize_message_snapshot([tool_message]))
+        updated_messages = running.messages
+        if result.status is not ToolApprovalStatus.APPROVED:
+            tool_message = result.to_tool_message()
+            updated_messages = (*running.messages, *normalize_message_snapshot([tool_message]))
         pending_approvals = tuple(
             approval
             for approval in running.pending_approvals

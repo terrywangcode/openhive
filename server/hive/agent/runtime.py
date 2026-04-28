@@ -41,6 +41,7 @@ from hive.agent.run_state import (
     ModelResponseSummary,
     NormalizedMessageSnapshot,
     PendingApprovalRef,
+    PendingToolCall,
     RunResumeRequest,
     RunResumeStatus,
     RunState,
@@ -56,6 +57,7 @@ from hive.agent.tools.registry import ToolRegistry
 from hive.db.queries import get_agent_session_summary, upsert_agent_session_summary
 from hive.db.scoped import ScopedDB
 from hive.errors import HiveError
+from hive.governance.approval_results import ToolApprovalStatus
 from hive.pool.base import DelegationContext
 from hive.runtime.post_run_review import (
     DEFERRED_RUNTIME_CANDIDATE_TYPES,
@@ -312,6 +314,15 @@ class HiveAgent:
             if resume_result.state is None:
                 raise RunStateError("Approval resume validation returned no run state.")
             self._active_run_state = resume_result.state
+            messages = self._runtime_messages_from_snapshots(self._active_run_state.messages)
+            if (
+                resume_result.approval_result is not None
+                and resume_result.approval_result.status is ToolApprovalStatus.APPROVED
+            ):
+                messages = await self._append_approved_tool_result(
+                    messages=messages,
+                    pending_tool_call=resume_result.pending_tool_call,
+                )
             await self._hydrate_session_summary()
             prompt_result = await self.prompt_assembler.assemble(
                 role_prompt=self.config.system_prompt,
@@ -321,7 +332,6 @@ class HiveAgent:
                 restored_messages=[],
                 invocation_source="approval_resume",
             )
-            messages = self._runtime_messages_from_snapshots(self._active_run_state.messages)
             async with span(
                 "agent.run",
                 project_id=self.scope.project_id,
@@ -930,6 +940,41 @@ class HiveAgent:
                 message["is_error"] = True
             messages.append(message)
         return messages
+
+    async def _append_approved_tool_result(
+        self,
+        *,
+        messages: list[dict],
+        pending_tool_call: PendingToolCall | None,
+    ) -> list[dict]:
+        if pending_tool_call is None:
+            raise RunStateError("Approved resume has no pending tool call to execute.")
+        if self.tools is None:
+            raise RunStateError("Approved resume requires a tool registry.")
+        tool_call = ToolCall(
+            id=pending_tool_call.tool_use_id,
+            name=pending_tool_call.tool_name,
+            arguments=dict(pending_tool_call.arguments),
+        )
+        raw_envelopes = await self.tools.execute_envelopes(
+            [tool_call],
+            run_id=self._active_run_id,
+            turn=self._active_run_state.current_turn if self._active_run_state is not None else 0,
+            completed_tool_call_ids=self._active_completed_tool_call_ids(),
+        )
+        await self._record_completed_tool_calls(
+            turn=self._active_run_state.current_turn if self._active_run_state is not None else 0,
+            tool_calls=[tool_call],
+            tool_envelopes=raw_envelopes,
+        )
+        tool_envelopes = microcompact_tool_results(raw_envelopes, policy=self.runtime_policy)
+        tool_results = [envelope.to_message() for envelope in tool_envelopes]
+        resumed_messages = [*messages, *tool_results]
+        await self._record_run_state_snapshot(
+            current_turn=self._active_run_state.current_turn if self._active_run_state is not None else 0,
+            messages=resumed_messages,
+        )
+        return resumed_messages
 
     async def _interrupt_for_tool_approval(
         self,

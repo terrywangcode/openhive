@@ -213,6 +213,10 @@ Current source-tested behavior:
 - rejected or expired approval decisions can be recorded through the typed
   resume boundary, appended as matching tool messages, and continued through the
   same private `HiveAgent` loop used by fresh runs
+- approved decisions load the original pending tool call from RunState, execute
+  it once through the normal tool registry path, append the real tool result
+  with the original `tool_use_id`, and record the completed-call ledger before
+  continuing the shared loop
 - governed change reviews, dev-task patch decisions, and post-run review
   outcomes can map into the shared result type without changing their current
   domain storage
@@ -221,8 +225,9 @@ Proof caveat: this slice proves approval result serialization and sanitization
 by backend tests. The RunState store can append these messages as
 resume-visible snapshots and clear matching pending approval refs, and runtime
 tests prove rejected approval resume continues through `HiveAgent` without
-adding a plain user confirmation. Approved resume execution remains a later
-integration slice.
+adding a plain user confirmation. Runtime tests also prove approved resume
+executes the original pending tool call once and skips duplicate approved
+submissions after the decision is already recorded.
 
 ### Guardrail stage results
 
