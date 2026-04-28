@@ -103,6 +103,8 @@ async def test_execute_envelopes_marks_skill_run_tools_as_skill_execution(tool_n
     registry._after_tool_call = AsyncMock(return_value=None)
     recording_tool = _RecordingUnsafeTool()
     registry._tools = {tool_name: recording_tool}
+    progress_events = []
+    registry._emit_progress = progress_events.append
 
     results = await registry.execute_envelopes(
         [_call(tool_name, "skill_1", value='{"ok": true}', skill_name="intent-classifier")]
@@ -114,6 +116,12 @@ async def test_execute_envelopes_marks_skill_run_tools_as_skill_execution(tool_n
     assert results[0].metadata["execution_context"] == "skill"
     assert results[0].metadata["execution_name"] == "intent-classifier"
     assert results[0].metadata["skill_name"] == "intent-classifier"
+    assert [event.stage for event in progress_events] == ["queued", "running", "completed"]
+    for event in progress_events:
+        subprocess_metadata = event.metadata["subprocess"]
+        assert subprocess_metadata["tool_use_id"] == "skill_1"
+        assert subprocess_metadata["env_policy_mode"] == "skill_subprocess_minimal"
+        assert "argv" not in subprocess_metadata
 
 
 @pytest.mark.asyncio

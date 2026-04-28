@@ -510,6 +510,7 @@ class ToolRegistry:
                 tool_use_id=call.id,
                 tool_name=call.name,
                 stage="queued",
+                metadata=self._build_progress_metadata(call=call, stage="queued"),
             )
         )
         _t_start = time.monotonic()
@@ -519,6 +520,7 @@ class ToolRegistry:
                     tool_use_id=call.id,
                     tool_name=call.name,
                     stage="running",
+                    metadata=self._build_progress_metadata(call=call, stage="running"),
                 )
             )
             async with span("tool.execute", tool_name=call.name):
@@ -539,6 +541,7 @@ class ToolRegistry:
                     tool_use_id=call.id,
                     tool_name=call.name,
                     stage="completed",
+                    metadata=self._build_progress_metadata(call=call, stage="completed"),
                 )
             )
         except Exception as exc:
@@ -550,6 +553,7 @@ class ToolRegistry:
                     tool_name=call.name,
                     stage="failed",
                     message=str(exc),
+                    metadata=self._build_progress_metadata(call=call, stage="failed"),
                 )
             )
         duration_ms = int((time.monotonic() - _t_start) * 1000)
@@ -562,7 +566,20 @@ class ToolRegistry:
             tool=event.tool_name,
             stage=event.stage,
             message=event.message,
+            metadata=event.metadata,
         )
+
+    @staticmethod
+    def _build_progress_metadata(*, call: ToolCall, stage: str) -> dict[str, object]:
+        if call.name not in {"run_skill", "run_keeper_skill"}:
+            return {}
+        return {
+            "subprocess": {
+                "tool_use_id": call.id,
+                "state": stage,
+                "env_policy_mode": "skill_subprocess_minimal",
+            }
+        }
 
     def _build_execution_metadata(self, *, call: ToolCall, tool: Tool | None) -> dict[str, str | int | float | bool]:
         metadata: dict[str, str | int | float | bool] = {

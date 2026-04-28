@@ -68,10 +68,10 @@ Proof levels: `source_only`, `tested`, `live_proven`, `blocked_by_environment`.
 
 ## Phase G - Progress Events And Observability
 
-- [ ] Add optional safe subprocess metadata to progress/runtime events.
-- [ ] Exclude env values, raw output, and unsanitized argv values.
-- [ ] Add payload shape and sentinel absence tests.
-- proof level: `open`
+- [x] Add optional safe subprocess metadata to progress/runtime events.
+- [x] Exclude env values, raw output, and unsanitized argv values.
+- [x] Add payload shape and sentinel absence tests.
+- proof level: `tested`
 
 ## Phase H - Docs And Proof Alignment
 

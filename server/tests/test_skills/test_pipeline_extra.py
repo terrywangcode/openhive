@@ -241,7 +241,16 @@ async def test_run_skill_emits_structured_lifecycle_events():
     assert events[0][1]["produces_artifacts"] is True
     assert events[0][1]["artifact_types"] == ["report_markdown"]
     assert events[1][1]["subprocess_run_id"] == "cmd_1"
+    assert "command" not in events[1][1]
+    subprocess_metadata = events[1][1]["subprocess"]
+    assert isinstance(subprocess_metadata, dict)
+    assert subprocess_metadata["tool_use_id"] == "tool_1"
+    assert subprocess_metadata["subprocess_run_id"] == "cmd_1"
+    assert subprocess_metadata["env_policy_mode"] == "skill_subprocess_minimal"
+    assert events[2][1]["subprocess"]["env_policy_mode"] == "skill_subprocess_minimal"
     assert events[2][1]["tool_use_id"] == "tool_1"
+    spec = command_runner.start.await_args.args[0]
+    assert spec.inherit_parent_env is False
 
 
 @pytest.mark.asyncio

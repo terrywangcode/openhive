@@ -331,6 +331,7 @@ class SkillPipeline:
                         cancel_path=str(runtime_dir / "cancel"),
                         timeout_path=str(runtime_dir / "timeout"),
                         timeout_seconds=timeout_seconds,
+                        inherit_parent_env=False,
                     )
                 )
                 await self._emit_event(
@@ -339,9 +340,17 @@ class SkillPipeline:
                         **self._base_event_payload(meta=meta, tool_use_id=tool_use_id),
                         "subprocess_run_id": handle.run_id,
                         "pid": handle.pid,
-                        "command": list(command),
                         "cwd": str(cwd),
                         "timeout_seconds": timeout_seconds,
+                        "subprocess": {
+                            "tool_use_id": tool_use_id,
+                            "subprocess_run_id": handle.run_id,
+                            "state": "running",
+                            "pid": handle.pid,
+                            "timeout_seconds": timeout_seconds,
+                            "env_policy_mode": "skill_subprocess_minimal",
+                            "command_name": Path(command[0]).name if command else "",
+                        },
                     },
                 )
 
@@ -386,6 +395,18 @@ class SkillPipeline:
             "interrupted": snapshot.interrupted,
             "stdout_chars": len(snapshot.stdout),
             "stderr_chars": len(snapshot.stderr),
+            "subprocess": {
+                "subprocess_run_id": snapshot.run_id,
+                "state": snapshot.state,
+                "pid": snapshot.pid,
+                "exit_code": snapshot.exit_code,
+                "duration_ms": snapshot.duration_ms,
+                "timed_out": snapshot.timed_out,
+                "interrupted": snapshot.interrupted,
+                "stdout_chars": len(snapshot.stdout),
+                "stderr_chars": len(snapshot.stderr),
+                "env_policy_mode": "skill_subprocess_minimal",
+            },
         }
 
     @staticmethod

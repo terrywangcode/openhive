@@ -60,3 +60,14 @@
   - `cd /Users/terrywong/Downloads/vibe_coding/openhive && /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python scripts/verify/trust_boundary.py --python-executable /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python`
   - `cd server && /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m ruff check hive/container/dev_task_backends.py tests/test_container/test_dev_task_backends.py hive/runtime/subprocess_env.py`
 - remaining follow-up: docs should continue to distinguish scrubbed default CodexAdapter behavior from explicit direct-env allowlist behavior.
+
+## Phase G - Progress Events And Observability
+
+- status: `done`
+- proof level: `tested`
+- files changed: `server/hive/agent/tools/orchestration.py`, `server/hive/agent/tools/registry.py`, `server/hive/skills/pipeline.py`, `server/tests/test_agent/test_tools/test_tool_orchestration.py`, `server/tests/test_skills/test_pipeline_extra.py`, `.artifacts/subprocess-runtime-hardening-ledger.md`, `docs/issue-drafts/subprocess-runtime-hardening-gap-closure-codex-checklist.md`
+- tests run:
+  - `cd server && /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m pytest tests/test_skills/test_pipeline_extra.py tests/test_agent/test_tools/test_tool_orchestration.py -v`
+  - `cd server && /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m pytest tests/test_skills/test_pipeline.py tests/test_acceptance/test_scenario_scout_skill.py -v`
+  - `cd server && /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m ruff check hive/agent/tools/orchestration.py hive/agent/tools/registry.py hive/skills/pipeline.py tests/test_skills/test_pipeline_extra.py tests/test_agent/test_tools/test_tool_orchestration.py`
+- remaining follow-up: broader dev-task runtime-event enrichment can be added when PM/dashboard process-session design is expanded; current source-tested slice covers tool progress and skill subprocess runtime events without raw argv/output/env values.
