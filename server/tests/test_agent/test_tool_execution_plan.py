@@ -165,6 +165,7 @@ def test_tool_registry_exposes_pre_execution_plan_and_execute_envelopes_preserve
     assert registry._last_execution_plan == plan
     assert plan.calls[0].decision.status is PlannedToolStatus.READY
     assert plan.calls[0].capability_ids == ("core.data.query",)
+    registry._validator.validate.assert_not_called()
 
 
 @pytest.mark.asyncio

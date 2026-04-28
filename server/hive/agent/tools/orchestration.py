@@ -176,6 +176,7 @@ def build_tool_execution_plan(
     blocked_tool_reasons: Mapping[str, str] | None = None,
     completed_tool_call_ids: set[str] | frozenset[str] | None = None,
     approval_required_tool_names: set[str] | frozenset[str] | None = None,
+    run_validator: bool = True,
 ) -> ToolExecutionPlan:
     """Plan tool calls before side effects, preserving bounded audit metadata."""
     blocked_reasons = blocked_tool_reasons or {}
@@ -201,6 +202,7 @@ def build_tool_execution_plan(
             blocked_tool_reasons=blocked_reasons,
             completed_tool_call_ids=completed_ids,
             approval_required_tool_names=approval_required_names,
+            run_validator=run_validator,
         )
         approval_request = None
         approval_policy: ApprovalPolicy = "none"
@@ -243,6 +245,7 @@ def _plan_tool_decision(
     blocked_tool_reasons: Mapping[str, str],
     completed_tool_call_ids: set[str] | frozenset[str],
     approval_required_tool_names: set[str] | frozenset[str],
+    run_validator: bool,
 ) -> ToolExecutionDecision:
     if call.id in completed_tool_call_ids:
         return ToolExecutionDecision(
@@ -263,14 +266,15 @@ def _plan_tool_decision(
             reason=f"Unknown tool: {call.name}",
             model_visible_message=f"Unknown tool: {call.name}",
         )
-    allowed, reject_reason = validator.validate(scope, call.name, call.arguments)
-    if not allowed:
-        reason = _bounded_text(reject_reason, _DECISION_REASON_CHARS)
-        return ToolExecutionDecision(
-            status=PlannedToolStatus.BLOCKED,
-            reason=reason,
-            model_visible_message=f"Blocked: {reason}",
-        )
+    if run_validator:
+        allowed, reject_reason = validator.validate(scope, call.name, call.arguments)
+        if not allowed:
+            reason = _bounded_text(reject_reason, _DECISION_REASON_CHARS)
+            return ToolExecutionDecision(
+                status=PlannedToolStatus.BLOCKED,
+                reason=reason,
+                model_visible_message=f"Blocked: {reason}",
+            )
     if call.name in approval_required_tool_names:
         return ToolExecutionDecision(
             status=PlannedToolStatus.REQUIRES_APPROVAL,

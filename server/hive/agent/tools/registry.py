@@ -543,6 +543,7 @@ class ToolRegistry:
             blocked_tool_reasons=blocked_reasons,
             completed_tool_call_ids=completed_tool_call_ids,
             approval_required_tool_names=approval_required_tool_names,
+            run_validator=False,
         )
         self._last_execution_plan = plan
         return plan
