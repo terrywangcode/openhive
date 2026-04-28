@@ -3,6 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from unittest.mock import MagicMock
 
+import pytest
+
 from hive.agent.providers.base import ToolCall
 from hive.agent.scope import AgentScope
 from hive.agent.tools.orchestration import (
@@ -30,6 +32,15 @@ class _Tool:
 
     async def execute(self, **params: object) -> str:
         return "ok"
+
+
+class _CountingTool(_Tool):
+    def __init__(self) -> None:
+        self.execution_count = 0
+
+    async def execute(self, **params: object) -> str:
+        self.execution_count += 1
+        return "executed"
 
 
 def _scope() -> AgentScope:
@@ -154,3 +165,28 @@ def test_tool_registry_exposes_pre_execution_plan_and_execute_envelopes_preserve
     assert registry._last_execution_plan == plan
     assert plan.calls[0].decision.status is PlannedToolStatus.READY
     assert plan.calls[0].capability_ids == ("core.data.query",)
+
+
+@pytest.mark.asyncio
+async def test_tool_registry_skips_completed_duplicate_without_tool_side_effect() -> None:
+    registry = ToolRegistry(tool_names=[], scope=_scope())
+    tool = _CountingTool()
+    registry._tools = {"notify_pm": tool}
+    registry._validator.validate = MagicMock(return_value=(True, ""))
+    registry._before_tool_call = MagicMock()
+    registry._after_tool_call = MagicMock()
+    registry._refresh_target_enabled_extensions_from_runtime_state = MagicMock()
+    registry._configure_discoverability = MagicMock()
+
+    envelopes = await registry.execute_envelopes(
+        [_call("notify_pm", "tool_done", message="already sent")],
+        run_id="run_duplicate",
+        turn=4,
+        completed_tool_call_ids=frozenset({"tool_done"}),
+    )
+
+    assert tool.execution_count == 0
+    assert len(envelopes) == 1
+    assert envelopes[0].tool_use_id == "tool_done"
+    assert envelopes[0].metadata["resume_status"] == "skipped_duplicate"
+    assert "already completed" in envelopes[0].content

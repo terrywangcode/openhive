@@ -24,6 +24,8 @@ from hive.agent.tools import system_tools as _system_tools  # noqa: F401
 from hive.agent.tools.base import TOOL_REGISTRY, Tool
 from hive.agent.tools.bootstrap import optional_builtin_tool_names_by_extension_id
 from hive.agent.tools.orchestration import (
+    PlannedToolCall,
+    PlannedToolStatus,
     PreparedToolCall,
     ToolArtifactClass,
     ToolExecutionEnvelope,
@@ -405,15 +407,30 @@ class ToolRegistry:
         plan: ToolExecutionPlan | None = None,
         run_id: str = "",
         turn: int = 0,
+        completed_tool_call_ids: set[str] | frozenset[str] | None = None,
     ) -> list[ToolExecutionEnvelope]:
         """Execute tool calls with conservative orchestration and typed envelopes."""
         self._refresh_target_enabled_extensions_from_runtime_state()
         self._configure_discoverability()
-        self._last_execution_plan = plan or self.plan_execution(tool_calls, run_id=run_id, turn=turn)
+        self._last_execution_plan = plan or self.plan_execution(
+            tool_calls,
+            run_id=run_id,
+            turn=turn,
+            completed_tool_call_ids=completed_tool_call_ids,
+        )
         results: list[ToolExecutionEnvelope] = []
         prepared_calls: list[PreparedToolCall] = []
+        skipped_duplicate_ids = {
+            planned.tool_use_id
+            for planned in self._last_execution_plan.calls
+            if planned.decision.status == PlannedToolStatus.SKIPPED_DUPLICATE
+        }
+        planned_by_id = {planned.tool_use_id: planned for planned in self._last_execution_plan.calls}
 
         for call in tool_calls:
+            if call.id in skipped_duplicate_ids:
+                results.append(self._duplicate_skip_envelope(planned_by_id[call.id]))
+                continue
             blocked_reason = self._blocked_runtime_gated_tool_reason(call.name)
             if blocked_reason is not None:
                 results.append(self._error_envelope(call, blocked_reason))
@@ -480,6 +497,24 @@ class ToolRegistry:
             results.extend(batch_results)
 
         return results
+
+    @staticmethod
+    def _duplicate_skip_envelope(planned: PlannedToolCall) -> ToolExecutionEnvelope:
+        return ToolExecutionEnvelope(
+            tool_use_id=planned.tool_use_id,
+            tool_name=planned.tool_name,
+            content=(
+                "Tool call skipped: it was already completed earlier in this run; "
+                "no side effects were repeated."
+            ),
+            artifact_class=ToolArtifactClass.STRUCTURED_QUERY,
+            raw_size_chars=0,
+            metadata={
+                "resume_status": PlannedToolStatus.SKIPPED_DUPLICATE.value,
+                "idempotency_key": planned.idempotency_key,
+                "duplicate_completed": True,
+            },
+        )
 
     def plan_execution(
         self,

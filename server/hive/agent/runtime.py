@@ -510,6 +510,21 @@ class HiveAgent:
                     run_id=self._active_run_id,
                     turn=turn,
                 )
+                duplicate_skip_ids = [
+                    envelope.tool_use_id
+                    for envelope in raw_tool_envelopes
+                    if envelope.metadata.get("resume_status") == "skipped_duplicate"
+                ]
+                if duplicate_skip_ids:
+                    await self._record_run_event(
+                        "tool",
+                        "tool_call_skipped_duplicate",
+                        {
+                            "turn": turn,
+                            "tool_use_ids": duplicate_skip_ids,
+                            "skipped_count": len(duplicate_skip_ids),
+                        },
+                    )
                 tool_result_chars = sum(
                     envelope.raw_size_chars or len(envelope.content) for envelope in raw_tool_envelopes
                 )

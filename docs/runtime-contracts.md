@@ -165,15 +165,16 @@ Current source-tested behavior:
 - unknown tools and validator-blocked calls are represented as planned
   rejected/blocked decisions instead of only appearing after execution
 - duplicate-completed calls can be identified from a completed tool-call id
-  ledger, but runtime duplicate skipping is a later slice
+  ledger and skipped with a bounded model-visible tool result so the side
+  effect is not repeated
 - argument previews and decision reasons are sanitized and bounded; raw
   provider requests, secrets, and unbounded tool outputs are not stored in the
   plan
 
 Proof caveat: this slice proves planning and runtime pre-execution plan
-creation with backend tests while preserving current execution behavior.
-Approval interruption and duplicate-skip execution are not live until the
-follow-up RunState integration slices land.
+creation with backend tests while preserving current execution behavior for
+non-duplicate calls. Approval interruption and automatic RunState loading are
+not live until the follow-up integration slices land.
 
 ### Post-run review candidates
 
