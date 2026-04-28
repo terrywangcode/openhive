@@ -1,5 +1,11 @@
 # Structural Spec: Extension-First PM Authorization And Project-Local Customization
 
+Implementation follow-up for the current repo gaps:
+
+- `docs/issue-drafts/extension-governance-boundary-hardening-implementation-spec.md`
+- `docs/issue-drafts/extension-governance-boundary-hardening-implementation-checklist.md`
+- `docs/issue-drafts/extension-governance-boundary-hardening-file-plan.md`
+
 ## 1. Summary
 
 - Problem:

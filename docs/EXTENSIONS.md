@@ -208,11 +208,27 @@ OpenHive now treats extensions as the PM-facing project operations model.
 Installed skills still exist, but they are the runtime activation lane rather
 than the primary product abstraction.
 
+The permission model has four distinct layers:
+
+1. platform governance: admins install, enable, remove, sync sources, and set
+   whether each extension is `hidden`, `internal`, or `published`
+2. PM visibility / entitlement: PM extension discovery shows only `published`
+   extensions plus `internal` extensions explicitly entitled to that PM
+3. project authorization: admins authorize visible or hidden/internal
+   extensions for one project and grant project-local operation rights
+4. runtime assignment / materialization: assigning a starter extension
+   materializes auditable installed-skill entries for the selected Keeper or
+   Scout target
+
 Current project rules:
 
 - instance-level install, enable, and trust decisions still happen in the
-  Extension Hub
+  admin Extension Hub
+- PM Extension Hub discovery is a platform-visible directory, not the admin
+  lifecycle/source-management surface
 - admin authorizes an extension for a project before PM can use it there
+- PM project operations require both platform visibility/entitlement and
+  project authorization
 - each authorization can independently control `can_assign`,
   `can_edit_local_copy`, `can_pin_version`, `can_upgrade_version`,
   `can_override_source`, and `can_promote_shared`
@@ -222,6 +238,9 @@ Current project rules:
   copies unless admin revokes that right
 - direct skill-install APIs remain advanced or admin compatibility lanes during
   migration; they are not the normal PM flow
+- raw `skill_policy.install_grants` remains a runtime compatibility contract;
+  public PM flows must not depend on client-supplied `actor_role` or raw skill
+  catalogs
 
 This keeps the public model simple: PM works with project extensions, while the
 runtime still executes auditable installed-skill assignments and materialized

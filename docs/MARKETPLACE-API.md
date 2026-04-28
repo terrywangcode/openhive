@@ -182,8 +182,13 @@ Recommended path prefix:
 
 Purpose:
 
-- power the dashboard Extension Hub
+- power the admin dashboard Extension Hub platform-management view
 - merge built-in, community, private, and local-upload sources
+
+Access:
+
+- admin only
+- PM discovery must use the PM-visible catalog endpoint below
 
 Suggested query params:
 
@@ -207,6 +212,8 @@ class ListExtensionCatalogResponse(BaseModel):
 
 `GET /api/extensions/installed`
 
+Admin-only local install-state view.
+
 Suggested response:
 
 ```python
@@ -228,6 +235,8 @@ Suggested response should combine:
 ### 3.4 Install Extension
 
 `POST /api/extensions/install`
+
+Admin-only instance lifecycle operation.
 
 Suggested request:
 
@@ -251,10 +260,45 @@ class InstallExtensionResponse(BaseModel):
 
 `POST /api/extensions/{extension_id}/enable`
 
+Admin-only instance lifecycle operation.
+
 ```python
 class SetExtensionEnabledRequest(BaseModel):
     enabled: bool
 ```
+
+### 3.5a Platform Extension Governance
+
+`GET /api/extensions/governance`
+
+Admin reads platform visibility state for catalog entries.
+
+`PUT /api/extensions/governance/{extension_id}`
+
+Admin sets the platform visibility state and PM entitlements.
+
+Visibility values:
+
+- `hidden` — admin-only listing
+- `internal` — visible only to explicitly entitled PMs
+- `published` — visible to all logged-in PMs, still subject to project
+  authorization before use
+
+Suggested request:
+
+```python
+class UpdatePlatformExtensionGovernanceRequest(BaseModel):
+    visibility: Literal["hidden", "internal", "published"]
+    entitled_operator_user_ids: list[str]
+```
+
+### 3.5b PM-Visible Extension Catalog
+
+`GET /api/extensions/visible-catalog`
+
+Returns only extensions visible to the current PM at the platform layer.
+This is discovery only; assignment and local-copy operations still require
+project authorization through `/api/extensions/projects/{project_id}/authorized`.
 
 ### 3.6 Assign Extension To Project Or Agent
 
@@ -314,12 +358,16 @@ Returns only the extensions visible to the current operator in the current
 project, plus the matching authorization record and any concrete assignment
 rows.
 
-This is the PM-facing project install source. It intentionally replaces the raw
-skill-catalog view as the normal PM dashboard abstraction.
+For non-admin callers this endpoint applies both project authorization and
+platform visibility/entitlement. This is the PM-facing project install source.
+It intentionally replaces the raw skill-catalog view as the normal PM dashboard
+abstraction.
 
 ### 3.7 List Marketplace Sources
 
 `GET /api/extensions/sources`
+
+Admin-only source-management view.
 
 Suggested response:
 
@@ -333,6 +381,7 @@ class ListMarketplaceSourcesResponse(BaseModel):
 `POST /api/extensions/sources/{source_id}/sync`
 
 This should trigger a sync/import job for a remote or uploaded source.
+It is an admin-only source-management operation.
 
 Suggested response:
 

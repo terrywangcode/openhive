@@ -64,7 +64,9 @@ The local marketplace is the operational control point for a specific instance.
 
 Responsibilities:
 
-- list built-in extensions
+- list built-in extensions through admin platform-management APIs
+- expose a separate PM-visible directory filtered by platform visibility and
+  PM entitlement
 - list installed extensions
 - import or sync extension indexes
 - install extensions into the instance
@@ -142,14 +144,18 @@ and the first contract slice expected by the local sync implementation.
 ## Project Authorization Layer
 
 The marketplace install state is not the full project-governance story.
-OpenHive now separates three concerns:
+OpenHive now separates four concerns:
 
-- instance install state — whether the extension is available in this OpenHive deployment
+- platform governance — whether admins have installed/enabled the extension and
+  whether the listing is `hidden`, `internal`, or `published`
+- PM visibility / entitlement — whether a PM can discover the extension before
+  a project authorization decision
 - project authorization — whether a PM may assign or customize the extension in one project
 - concrete assignment — which Keeper or Scout target currently carries the extension-derived runtime copy
 
 This keeps PM-facing project operations extension-first without collapsing the
-runtime back into raw skill-governance terms.
+runtime back into raw skill-governance terms. Raw installed-skill policy remains
+an admin/system compatibility layer, not the PM product catalog.
 
 ## Product Model
 
