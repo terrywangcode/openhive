@@ -27,6 +27,7 @@
 - **Pydantic v2 immutability**: never mutate a model after construction. Use `model_copy(update=...)`.
 - **pytest-asyncio**: requires `asyncio_mode = "auto"` in `pyproject.toml` and `@pytest.mark.asyncio` on async tests.
 - **APScheduler**: `AsyncIOScheduler` must be started after the event loop is running, not at import time.
+- **Alembic renamed revision aliases**: if a local DB stores a superseded revision id such as `0042_platform_extension_entitlement_rights`, startup must repair `alembic_version` before `command.upgrade()` loads the repo script directory. Add the alias to `_LEGACY_REVISION_REPAIRS` with schema checks so complete DBs are stamped to the canonical id and incomplete DBs fall back to the prior revision.
 
 ## Patterns That Failed → What Worked
 

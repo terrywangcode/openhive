@@ -14,6 +14,7 @@ from hive.db.migration_runner import (
     _resolve_legacy_revision_target,
     build_alembic_config,
     get_repo_migration_heads,
+    repair_legacy_revision_aliases_for_sync_connection,
     run_pending_migrations,
 )
 
@@ -155,20 +156,62 @@ def test_resolve_legacy_revision_target_falls_back_when_schema_is_incomplete() -
     assert target == "0037_post_run_review_candidates"
 
 
+def test_resolve_platform_extension_rights_legacy_revision_uses_canonical_when_schema_matches() -> None:
+    sync_connection = object()
+    inspector = MagicMock()
+    inspector.has_table.return_value = True
+    inspector.get_columns.return_value = [
+        {"name": "can_assign"},
+        {"name": "can_edit_local_copy"},
+        {"name": "can_pin_version"},
+        {"name": "can_upgrade_version"},
+        {"name": "can_override_source"},
+        {"name": "can_promote_shared"},
+    ]
+    inspector.get_indexes.return_value = []
+
+    with patch("hive.db.migration_runner.sa.inspect", return_value=inspector):
+        target = _resolve_legacy_revision_target(
+            sync_connection,
+            "0042_platform_extension_entitlement_rights",
+        )
+
+    assert target == "0042_extension_entitlements"
+
+
+def test_resolve_platform_extension_rights_legacy_revision_falls_back_when_schema_is_incomplete() -> None:
+    sync_connection = object()
+    inspector = MagicMock()
+    inspector.has_table.return_value = True
+    inspector.get_columns.return_value = [{"name": "can_assign"}]
+    inspector.get_indexes.return_value = []
+
+    with patch("hive.db.migration_runner.sa.inspect", return_value=inspector):
+        target = _resolve_legacy_revision_target(
+            sync_connection,
+            "0042_platform_extension_entitlement_rights",
+        )
+
+    assert target == "0041_extension_governance"
+
+
 def test_repair_legacy_revision_aliases_updates_alembic_version() -> None:
     execute_result = [("0038_post_run_review_candidate_lifecycle",)]
     executed_statements: list[tuple[str, dict[str, str] | None]] = []
 
-    class _FakeConnection:
-        async def execute(self, statement, params=None):
+    class _FakeSyncConnection:
+        def execute(self, statement, params=None):
             compiled = str(statement)
             executed_statements.append((compiled, params))
             if "SELECT version_num FROM alembic_version" in compiled:
                 return execute_result
             return None
 
+    fake_sync_connection = _FakeSyncConnection()
+
+    class _FakeConnection:
         async def run_sync(self, fn, *args):
-            return fn(object(), *args)
+            return fn(fake_sync_connection, *args)
 
     class _FakeBeginContext:
         async def __aenter__(self):
@@ -202,4 +245,31 @@ def test_repair_legacy_revision_aliases_updates_alembic_version() -> None:
     assert executed_statements[1][1] == {
         "target_revision": "0038_post_run_review_lifecycle",
         "current_revision": "0038_post_run_review_candidate_lifecycle",
+    }
+
+
+def test_repair_legacy_revision_aliases_for_sync_connection_updates_alembic_version() -> None:
+    executed_statements: list[tuple[str, dict[str, str] | None]] = []
+
+    class _FakeSyncConnection:
+        def execute(self, statement, params=None):
+            compiled = str(statement)
+            executed_statements.append((compiled, params))
+            if "SELECT version_num FROM alembic_version" in compiled:
+                return [("0042_platform_extension_entitlement_rights",)]
+            return None
+
+    with patch(
+        "hive.db.migration_runner._resolve_legacy_revision_target",
+        return_value="0042_extension_entitlements",
+    ):
+        repair_legacy_revision_aliases_for_sync_connection(_FakeSyncConnection())
+
+    assert executed_statements[0][0] == "SELECT version_num FROM alembic_version"
+    assert executed_statements[1][0] == (
+        "UPDATE alembic_version SET version_num = :target_revision WHERE version_num = :current_revision"
+    )
+    assert executed_statements[1][1] == {
+        "target_revision": "0042_extension_entitlements",
+        "current_revision": "0042_platform_extension_entitlement_rights",
     }

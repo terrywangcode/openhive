@@ -8,6 +8,7 @@ from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
+from hive.db.migration_runner import repair_legacy_revision_aliases_for_sync_connection
 from hive.db.models import Base
 
 # Alembic Config object — access alembic.ini values
@@ -50,6 +51,8 @@ async def run_async_migrations() -> None:
         poolclass=pool.NullPool,
     )
     async with connectable.connect() as connection:
+        await connection.run_sync(repair_legacy_revision_aliases_for_sync_connection)
+        await connection.commit()
         await connection.run_sync(do_run_migrations)
     await connectable.dispose()
 

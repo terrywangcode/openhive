@@ -11,6 +11,7 @@ from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import text
+from sqlalchemy.engine import Connection
 from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -38,7 +39,23 @@ _LEGACY_REVISION_REPAIRS: dict[str, _LegacyRevisionRepair] = {
             }
         ),
         required_indexes=frozenset({"idx_post_run_review_candidates_status_expires"}),
-    )
+    ),
+    "0042_platform_extension_entitlement_rights": _LegacyRevisionRepair(
+        canonical_revision="0042_extension_entitlements",
+        fallback_revision="0041_extension_governance",
+        table_name="platform_extension_entitlements",
+        required_columns=frozenset(
+            {
+                "can_assign",
+                "can_edit_local_copy",
+                "can_pin_version",
+                "can_upgrade_version",
+                "can_override_source",
+                "can_promote_shared",
+            }
+        ),
+        required_indexes=frozenset(),
+    ),
 }
 
 
@@ -92,33 +109,39 @@ async def _repair_legacy_revision_aliases(database_url: str) -> None:
     engine = create_async_engine(database_url)
     try:
         async with engine.begin() as connection:
-            try:
-                result = await connection.execute(text("SELECT version_num FROM alembic_version"))
-            except ProgrammingError as exc:
-                if "alembic_version" not in str(exc).lower():
-                    raise
-                return
-
-            current_revisions = [str(row[0]) for row in result]
-            for current_revision in current_revisions:
-                if current_revision not in _LEGACY_REVISION_REPAIRS:
-                    continue
-                target_revision = await connection.run_sync(_resolve_legacy_revision_target, current_revision)
-                if target_revision == current_revision:
-                    continue
-                await connection.execute(
-                    text(
-                        "UPDATE alembic_version "
-                        "SET version_num = :target_revision "
-                        "WHERE version_num = :current_revision"
-                    ),
-                    {
-                        "target_revision": target_revision,
-                        "current_revision": current_revision,
-                    },
-                )
+            await connection.run_sync(repair_legacy_revision_aliases_for_sync_connection)
     finally:
         await engine.dispose()
+
+
+def repair_legacy_revision_aliases_for_sync_connection(sync_connection: Connection) -> None:
+    """Rewrite known stale Alembic revision ids before Alembic resolves heads."""
+
+    try:
+        result = sync_connection.execute(text("SELECT version_num FROM alembic_version"))
+    except ProgrammingError as exc:
+        if "alembic_version" not in str(exc).lower():
+            raise
+        return
+
+    current_revisions = [str(row[0]) for row in result]
+    for current_revision in current_revisions:
+        if current_revision not in _LEGACY_REVISION_REPAIRS:
+            continue
+        target_revision = _resolve_legacy_revision_target(sync_connection, current_revision)
+        if target_revision == current_revision:
+            continue
+        sync_connection.execute(
+            text(
+                "UPDATE alembic_version "
+                "SET version_num = :target_revision "
+                "WHERE version_num = :current_revision"
+            ),
+            {
+                "target_revision": target_revision,
+                "current_revision": current_revision,
+            },
+        )
 
 
 def run_pending_migrations(database_url: str, *, alembic_ini_path: Path | None = None) -> None:
