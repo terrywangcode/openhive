@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, cast
 
+from hive.runtime.command_output import CommandOutputSummary, summarize_command_output
 from hive.runtime.command_runner import CommandRunHandle, CommandRunner, CommandRunSpec
 from hive.security.command_executor import CommandExecutionError, ControlledCommandExecutor
 
@@ -59,6 +60,7 @@ class SandboxCommandStatus:
     interrupted: bool
     started_at: datetime
     updated_at: datetime
+    output_summary: CommandOutputSummary
 
 
 @dataclass(frozen=True)
@@ -184,6 +186,13 @@ class SandboxLocalCommandService:
             interrupted=False,
             started_at=metadata.created_at,
             updated_at=metadata.created_at,
+            output_summary=summarize_command_output(
+                run_id=metadata.command_id,
+                state="running",
+                exit_code=None,
+                stdout="",
+                stderr="",
+            ),
         )
 
     async def get_command(
@@ -213,7 +222,33 @@ class SandboxLocalCommandService:
             interrupted=snapshot.interrupted,
             started_at=snapshot.started_at,
             updated_at=snapshot.updated_at,
+            output_summary=summarize_command_output(
+                run_id=metadata.command_id,
+                state=snapshot.state,
+                exit_code=snapshot.exit_code,
+                stdout=snapshot.stdout,
+                stderr=snapshot.stderr,
+            ),
         )
+
+    async def list_commands(self, *, project_id: str | None = None) -> list[SandboxCommandStatus]:
+        """List known sandbox-local command sessions, optionally scoped by project."""
+        if not self._commands_root.exists():
+            return []
+        statuses: list[SandboxCommandStatus] = []
+        for command_root in sorted(self._commands_root.iterdir(), key=lambda path: path.name):
+            if not command_root.is_dir():
+                continue
+            layout = self._layout_for_command(command_root.name)
+            metadata = self._read_metadata(layout)
+            if metadata is None:
+                continue
+            if project_id is not None and metadata.project_id != project_id:
+                continue
+            status = await self.get_command(metadata.command_id, layout=layout)
+            if status is not None:
+                statuses.append(status)
+        return statuses
 
     async def cancel_command(
         self,

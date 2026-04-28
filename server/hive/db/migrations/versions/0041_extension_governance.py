@@ -1,6 +1,6 @@
 """Add platform extension visibility governance.
 
-Revision ID: 0041_platform_extension_governance
+Revision ID: 0041_extension_governance
 Revises: 0040_auth_user_status_audit
 Create Date: 2026-04-28
 """
@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.engine.reflection import Inspector
 
-revision = "0041_platform_extension_governance"
+revision = "0041_extension_governance"
 down_revision = "0040_auth_user_status_audit"
 branch_labels = None
 depends_on = None

@@ -21,15 +21,17 @@ from packages.shared.api_types import (
     ListExtensionCatalogResponse,
     ListInstalledExtensionsResponse,
     ListMarketplaceSourcesResponse,
+    ListPlatformExtensionEntitlementsResponse,
     ListPlatformExtensionGovernanceResponse,
     ListProjectExtensionAuthorizationsResponse,
     ListVisibleExtensionCatalogResponse,
     MarketplaceSourceRecord,
+    PlatformExtensionEntitlementRecord,
+    PlatformExtensionEntitlementRights,
     PlatformExtensionGovernanceRecord,
     PlatformExtensionVisibility,
     ProjectExtensionAssignment,
     ProjectExtensionAuthorizationRecord,
-    ProjectExtensionAuthorizationRights,
     ProjectExtensionAuthorizationUpdateRequest,
     SetExtensionEnabledRequest,
     SetExtensionEnabledResponse,
@@ -37,6 +39,7 @@ from packages.shared.api_types import (
     UnassignExtensionRequest,
     UpdateExtensionAssignmentVersionRequest,
     UpdateExtensionAssignmentVersionResponse,
+    UpdatePlatformExtensionEntitlementRequest,
     UpdatePlatformExtensionGovernanceRequest,
     VisibleExtensionCatalogItem,
 )
@@ -50,7 +53,6 @@ from hive.db.models import (
     PlatformExtensionEntitlement,
     PlatformExtensionGovernance,
     Project,
-    ProjectExtensionAuthorization,
 )
 from hive.extensions.activation import sync_extension_managed_skills_for_project
 from hive.extensions.catalog import MarketplaceSourceType as CatalogMarketplaceSourceType
@@ -65,13 +67,11 @@ from hive.extensions.hub import (
     MarketplaceSourceSyncError,
 )
 from hive.extensions.models import TrustTier
-from hive.extensions.policy import (
-    ProjectExtensionAuthorizationRights as PolicyProjectExtensionAuthorizationRights,
-)
+from hive.extensions.policy import PlatformExtensionEntitlementRights as PolicyPlatformExtensionEntitlementRights
 from hive.extensions.policy import (
     extension_assignment_decision,
-    normalize_project_extension_authorization_rights,
-    project_extension_authorization_is_visible,
+    normalize_platform_extension_entitlement_rights,
+    platform_extension_entitlement_is_usable,
 )
 from hive.gateway.api.projects import (
     _raise_archived_project_read_only,
@@ -107,22 +107,6 @@ class _ExtensionAssignmentRow(Protocol):
     assigned_by: str
 
 
-class _ProjectExtensionAuthorizationRow(Protocol):
-    id: int
-    project_id: str
-    extension_id: str
-    operator_user_id: str
-    can_assign: bool
-    can_edit_local_copy: bool
-    can_pin_version: bool
-    can_upgrade_version: bool
-    can_override_source: bool
-    can_promote_shared: bool
-    created_at: datetime
-    updated_at: datetime
-    updated_by: str
-
-
 class _PlatformExtensionGovernanceRow(Protocol):
     extension_id: str
     visibility: str
@@ -134,6 +118,12 @@ class _PlatformExtensionGovernanceRow(Protocol):
 class _PlatformExtensionEntitlementRow(Protocol):
     extension_id: str
     operator_user_id: str
+    can_assign: bool
+    can_edit_local_copy: bool
+    can_pin_version: bool
+    can_upgrade_version: bool
+    can_override_source: bool
+    can_promote_shared: bool
     created_at: datetime
     updated_at: datetime
     updated_by: str
@@ -159,12 +149,6 @@ class _ExtensionTargetContext:
 
 def _as_extension_assignment_row(row: ExtensionAssignment) -> _ExtensionAssignmentRow:
     return cast(_ExtensionAssignmentRow, row)
-
-
-def _as_project_extension_authorization_row(
-    row: ProjectExtensionAuthorization,
-) -> _ProjectExtensionAuthorizationRow:
-    return cast(_ProjectExtensionAuthorizationRow, row)
 
 
 def _as_platform_extension_governance_row(row: PlatformExtensionGovernance) -> _PlatformExtensionGovernanceRow:
@@ -226,14 +210,11 @@ async def list_project_extension_authorizations(
     current_user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> ListProjectExtensionAuthorizationsResponse:
-    await _get_project_for_user(project_id, current_user, session)
-    _require_admin_user(current_user)
-    rows = await _list_project_extension_authorization_rows(
-        session=session,
-        project_id=project_id,
+    del project_id, current_user, session
+    raise HTTPException(
+        status_code=410,
+        detail="Project extension authorizations are retired. Grant extension permissions to PM users instead.",
     )
-    items = [_serialize_project_extension_authorization(row) for row in rows]
-    return ListProjectExtensionAuthorizationsResponse(items=items, total=len(items))
 
 
 @router.put(
@@ -248,42 +229,11 @@ async def update_project_extension_authorization(
     session: AsyncSession = Depends(get_db_session),
     service: LocalExtensionMarketplaceService = Depends(get_extension_marketplace_service),
 ) -> ProjectExtensionAuthorizationRecord:
-    project = await _get_project_for_user(
-        project_id,
-        current_user,
-        session,
-        access_mode="mutate",
-        operation="Project extension authorization updates",
+    del project_id, extension_id, request, current_user, session, service
+    raise HTTPException(
+        status_code=410,
+        detail="Project extension authorizations are retired. Grant extension permissions to PM users instead.",
     )
-    _require_admin_user(current_user)
-    catalog_entry = _find_catalog_extension_entry(service=service, extension_id=extension_id)
-    if catalog_entry is None:
-        raise HTTPException(status_code=404, detail=f"Extension {extension_id!r} was not found in the local catalog.")
-
-    authorization = await _upsert_project_extension_authorization(
-        session=session,
-        project_id=project_id,
-        extension_id=extension_id,
-        operator_user_id=request.operator_user_id,
-        rights=_to_policy_authorization_rights(request.rights),
-        updated_by=current_user["user_id"],
-    )
-    serialized = _serialize_project_extension_authorization(authorization)
-    await _write_extension_audit_event(
-        session=session,
-        current_user=current_user,
-        change_type="extension_authorization_update",
-        description=(f"Updated extension authorization for {extension_id!r} in project {project.id!r}."),
-        payload={
-            "event_type": "extension_authorization_update",
-            "project_id": project.id,
-            "extension_id": extension_id,
-            "operator_user_id": serialized.operator_user_id,
-            "rights": serialized.rights.model_dump(mode="json"),
-            "catalog_version": catalog_entry.version,
-        },
-    )
-    return serialized
 
 
 @router.delete(
@@ -297,40 +247,11 @@ async def delete_project_extension_authorization(
     current_user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ) -> ProjectExtensionAuthorizationRecord:
-    project = await _get_project_for_user(
-        project_id,
-        current_user,
-        session,
-        access_mode="mutate",
-        operation="Project extension authorization removal",
+    del project_id, extension_id, operator_user_id, current_user, session
+    raise HTTPException(
+        status_code=410,
+        detail="Project extension authorizations are retired. Revoke PM extension permissions instead.",
     )
-    _require_admin_user(current_user)
-    authorization = await _get_project_extension_authorization(
-        session=session,
-        project_id=project_id,
-        extension_id=extension_id,
-        operator_user_id=operator_user_id,
-    )
-    if authorization is None:
-        raise HTTPException(status_code=404, detail="Project extension authorization not found")
-
-    serialized = _serialize_project_extension_authorization(authorization)
-    await session.delete(authorization)
-    await session.flush()
-    await _write_extension_audit_event(
-        session=session,
-        current_user=current_user,
-        change_type="extension_authorization_revoke",
-        description=(f"Revoked extension authorization for {extension_id!r} in project {project.id!r}."),
-        payload={
-            "event_type": "extension_authorization_revoke",
-            "project_id": project.id,
-            "extension_id": extension_id,
-            "operator_user_id": serialized.operator_user_id,
-            "rights": serialized.rights.model_dump(mode="json"),
-        },
-    )
-    return serialized
 
 
 @router.get(
@@ -344,14 +265,6 @@ async def list_project_authorized_extensions(
     service: LocalExtensionMarketplaceService = Depends(get_extension_marketplace_service),
 ) -> ListAuthorizedProjectExtensionsResponse:
     await _get_project_for_user(project_id, current_user, session)
-    rows = await _list_project_extension_authorization_rows(
-        session=session,
-        project_id=project_id,
-    )
-    visible_rows = _filter_visible_authorization_rows(
-        rows=rows,
-        current_user=current_user,
-    )
     governance_by_extension, entitlements_by_extension = await _load_platform_extension_visibility(
         session=session,
     )
@@ -366,27 +279,41 @@ async def list_project_authorized_extensions(
     catalog_lookup = {item.extension_id: item for item in service.list_catalog_entries()}
     installed_lookup = {item.extension_id: item for item in service.list_installed_extensions()}
     items: list[AuthorizedProjectExtensionItem] = []
-    for row in visible_rows:
-        catalog = catalog_lookup.get(row.extension_id)
+    current_operator_id = str(current_user.get("user_id") or "")
+    for extension_id, catalog in catalog_lookup.items():
         if catalog is None:
             continue
         governance = _serialize_platform_extension_governance_for_catalog(
-            extension_id=row.extension_id,
+            extension_id=extension_id,
             governance_by_extension=governance_by_extension,
             entitlements_by_extension=entitlements_by_extension,
         )
         if not _platform_extension_is_visible_to_user(governance=governance, current_user=current_user):
             continue
+        entitlement = _find_platform_extension_entitlement_for_operator(
+            entitlements=entitlements_by_extension.get(extension_id, []),
+            operator_user_id=current_operator_id,
+        )
+        if current_user.get("role") != "admin" and entitlement is None:
+            continue
+        if entitlement is None:
+            entitlement = _admin_implicit_platform_extension_entitlement(
+                extension_id=extension_id,
+                operator_user_id=current_operator_id or str(current_user.get("role") or "admin"),
+            )
+        rights = _entitlement_rights_from_row(entitlement)
+        if current_user.get("role") != "admin" and not platform_extension_entitlement_is_usable(rights):
+            continue
         items.append(
             AuthorizedProjectExtensionItem(
                 catalog=ExtensionCatalogRecord.model_validate(catalog.model_dump(mode="json")),
                 installed=(
-                    InstalledExtensionRecord.model_validate(installed_lookup[row.extension_id].model_dump(mode="json"))
-                    if row.extension_id in installed_lookup
+                    InstalledExtensionRecord.model_validate(installed_lookup[extension_id].model_dump(mode="json"))
+                    if extension_id in installed_lookup
                     else None
                 ),
-                authorization=_serialize_project_extension_authorization(row),
-                assignments=assignments_by_extension.get(row.extension_id, []),
+                entitlement=_serialize_platform_extension_entitlement(entitlement),
+                assignments=assignments_by_extension.get(extension_id, []),
             )
         )
 
@@ -454,6 +381,113 @@ async def update_platform_extension_governance(
     return record
 
 
+@router.get("/entitlements", response_model=ListPlatformExtensionEntitlementsResponse)
+async def list_platform_extension_entitlements(
+    extension_id: str | None = Query(default=None),
+    operator_user_id: str | None = Query(default=None),
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> ListPlatformExtensionEntitlementsResponse:
+    _require_admin_user(current_user)
+    statement = select(PlatformExtensionEntitlement)
+    if extension_id:
+        statement = statement.where(PlatformExtensionEntitlement.extension_id == extension_id)
+    if operator_user_id:
+        statement = statement.where(PlatformExtensionEntitlement.operator_user_id == operator_user_id)
+    statement = statement.order_by(
+        PlatformExtensionEntitlement.extension_id.asc(),
+        PlatformExtensionEntitlement.operator_user_id.asc(),
+    )
+    result = await session.execute(statement)
+    items = [_serialize_platform_extension_entitlement(row) for row in result.scalars().all()]
+    return ListPlatformExtensionEntitlementsResponse(items=items, total=len(items))
+
+
+@router.put(
+    "/entitlements/{extension_id}/{operator_user_id}",
+    response_model=PlatformExtensionEntitlementRecord,
+)
+async def update_platform_extension_entitlement(
+    extension_id: str,
+    operator_user_id: str,
+    request: UpdatePlatformExtensionEntitlementRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    service: LocalExtensionMarketplaceService = Depends(get_extension_marketplace_service),
+) -> PlatformExtensionEntitlementRecord:
+    _require_admin_user(current_user)
+    catalog_entry = _find_catalog_extension_entry(service=service, extension_id=extension_id)
+    if catalog_entry is None:
+        raise HTTPException(status_code=404, detail=f"Extension {extension_id!r} was not found in the local catalog.")
+    if not operator_user_id:
+        raise HTTPException(status_code=400, detail="operator_user_id is required")
+
+    await _ensure_platform_extension_governance(
+        session=session,
+        extension_id=extension_id,
+        updated_by=current_user["user_id"],
+    )
+    entitlement = await _upsert_platform_extension_entitlement(
+        session=session,
+        extension_id=extension_id,
+        operator_user_id=operator_user_id,
+        rights=normalize_platform_extension_entitlement_rights(request.rights.model_dump(mode="json")),
+        updated_by=current_user["user_id"],
+    )
+    serialized = _serialize_platform_extension_entitlement(entitlement)
+    await _write_extension_audit_event(
+        session=session,
+        current_user=current_user,
+        change_type="extension_entitlement_update",
+        description=(f"Updated extension entitlement for {extension_id!r} and PM {operator_user_id!r}."),
+        payload={
+            "event_type": "extension_entitlement_update",
+            "extension_id": extension_id,
+            "operator_user_id": operator_user_id,
+            "rights": serialized.rights.model_dump(mode="json"),
+            "catalog_version": catalog_entry.version,
+        },
+    )
+    return serialized
+
+
+@router.delete(
+    "/entitlements/{extension_id}/{operator_user_id}",
+    response_model=PlatformExtensionEntitlementRecord,
+)
+async def delete_platform_extension_entitlement(
+    extension_id: str,
+    operator_user_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> PlatformExtensionEntitlementRecord:
+    _require_admin_user(current_user)
+    entitlement = await _get_platform_extension_entitlement(
+        session=session,
+        extension_id=extension_id,
+        operator_user_id=operator_user_id,
+    )
+    if entitlement is None:
+        raise HTTPException(status_code=404, detail="Platform extension entitlement not found")
+
+    serialized = _serialize_platform_extension_entitlement(entitlement)
+    await session.delete(entitlement)
+    await session.flush()
+    await _write_extension_audit_event(
+        session=session,
+        current_user=current_user,
+        change_type="extension_entitlement_revoke",
+        description=(f"Revoked extension entitlement for {extension_id!r} and PM {operator_user_id!r}."),
+        payload={
+            "event_type": "extension_entitlement_revoke",
+            "extension_id": extension_id,
+            "operator_user_id": operator_user_id,
+            "rights": serialized.rights.model_dump(mode="json"),
+        },
+    )
+    return serialized
+
+
 @router.get("/visible-catalog", response_model=ListVisibleExtensionCatalogResponse)
 async def list_visible_extension_catalog(
     current_user: dict = Depends(get_current_user),
@@ -464,6 +498,7 @@ async def list_visible_extension_catalog(
         session=session,
     )
     items: list[VisibleExtensionCatalogItem] = []
+    current_operator_id = str(current_user.get("user_id") or "")
     for catalog_item in service.list_catalog_entries():
         governance = _serialize_platform_extension_governance_for_catalog(
             extension_id=catalog_item.extension_id,
@@ -474,10 +509,20 @@ async def list_visible_extension_catalog(
             governance=governance,
             current_user=current_user,
         ):
+            entitlement = _find_platform_extension_entitlement_for_operator(
+                entitlements=entitlements_by_extension.get(catalog_item.extension_id, []),
+                operator_user_id=current_operator_id,
+            )
             items.append(
                 VisibleExtensionCatalogItem(
                     catalog=ExtensionCatalogRecord.model_validate(catalog_item.model_dump(mode="json")),
                     governance=governance,
+                    entitlement=(
+                        _serialize_platform_extension_entitlement(entitlement)
+                        if entitlement is not None
+                        else None
+                    ),
+                    request_access_required=current_user.get("role") != "admin" and entitlement is None,
                 )
             )
     return ListVisibleExtensionCatalogResponse(items=items, total=len(items))
@@ -1265,7 +1310,7 @@ async def _get_agent_for_project(
 
 def _require_admin_user(current_user: dict) -> None:
     if current_user.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="Only admins may manage project extension authorizations")
+        raise HTTPException(status_code=403, detail="Only admins may manage platform extension governance")
 
 
 def _find_catalog_extension_entry(
@@ -1285,7 +1330,7 @@ def _validate_platform_extension_visibility(value: str) -> PlatformExtensionVisi
 async def _load_platform_extension_visibility(
     *,
     session: AsyncSession,
-) -> tuple[dict[str, _PlatformExtensionGovernanceRow], dict[str, set[str]]]:
+) -> tuple[dict[str, _PlatformExtensionGovernanceRow], dict[str, list[PlatformExtensionEntitlement]]]:
     governance_result = await session.execute(select(PlatformExtensionGovernance))
     governance_rows = [
         _as_platform_extension_governance_row(row)
@@ -1293,10 +1338,10 @@ async def _load_platform_extension_visibility(
     ]
 
     entitlement_result = await session.execute(select(PlatformExtensionEntitlement))
-    entitlements_by_extension: dict[str, set[str]] = {}
+    entitlements_by_extension: dict[str, list[PlatformExtensionEntitlement]] = {}
     for row in entitlement_result.scalars().all():
         entitlement = _as_platform_extension_entitlement_row(row)
-        entitlements_by_extension.setdefault(entitlement.extension_id, set()).add(entitlement.operator_user_id)
+        entitlements_by_extension.setdefault(entitlement.extension_id, []).append(row)
 
     return (
         {row.extension_id: row for row in governance_rows},
@@ -1308,14 +1353,18 @@ def _serialize_platform_extension_governance_for_catalog(
     *,
     extension_id: str,
     governance_by_extension: dict[str, _PlatformExtensionGovernanceRow],
-    entitlements_by_extension: dict[str, set[str]],
+    entitlements_by_extension: dict[str, list[PlatformExtensionEntitlement]],
 ) -> PlatformExtensionGovernanceRecord:
+    entitled_operator_user_ids = sorted(
+        _as_platform_extension_entitlement_row(entitlement).operator_user_id
+        for entitlement in entitlements_by_extension.get(extension_id, [])
+    )
     governance = governance_by_extension.get(extension_id)
     if governance is None:
         return PlatformExtensionGovernanceRecord(
             extension_id=extension_id,
             visibility="hidden",
-            entitled_operator_user_ids=sorted(entitlements_by_extension.get(extension_id, set())),
+            entitled_operator_user_ids=entitled_operator_user_ids,
             created_at=None,
             updated_at=None,
             updated_by=None,
@@ -1323,7 +1372,7 @@ def _serialize_platform_extension_governance_for_catalog(
     return PlatformExtensionGovernanceRecord(
         extension_id=extension_id,
         visibility=_validate_platform_extension_visibility(governance.visibility),
-        entitled_operator_user_ids=sorted(entitlements_by_extension.get(extension_id, set())),
+        entitled_operator_user_ids=entitled_operator_user_ids,
         created_at=governance.created_at,
         updated_at=governance.updated_at,
         updated_by=governance.updated_by,
@@ -1337,11 +1386,76 @@ def _platform_extension_is_visible_to_user(
 ) -> bool:
     if current_user.get("role") == "admin":
         return True
-    if governance.visibility == "published":
-        return True
-    if governance.visibility == "internal":
-        return current_user.get("user_id") in set(governance.entitled_operator_user_ids)
-    return False
+    return governance.visibility in {"internal", "published"}
+
+
+def _serialize_platform_extension_entitlement(
+    entitlement: PlatformExtensionEntitlement,
+) -> PlatformExtensionEntitlementRecord:
+    row = _as_platform_extension_entitlement_row(entitlement)
+    return PlatformExtensionEntitlementRecord(
+        extension_id=row.extension_id,
+        operator_user_id=row.operator_user_id,
+        rights=PlatformExtensionEntitlementRights(
+            can_assign=row.can_assign,
+            can_edit_local_copy=row.can_edit_local_copy,
+            can_pin_version=row.can_pin_version,
+            can_upgrade_version=row.can_upgrade_version,
+            can_override_source=row.can_override_source,
+            can_promote_shared=row.can_promote_shared,
+        ),
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+        updated_by=row.updated_by,
+    )
+
+
+def _find_platform_extension_entitlement_for_operator(
+    *,
+    entitlements: list[PlatformExtensionEntitlement],
+    operator_user_id: str,
+) -> PlatformExtensionEntitlement | None:
+    for entitlement in entitlements:
+        if _as_platform_extension_entitlement_row(entitlement).operator_user_id == operator_user_id:
+            return entitlement
+    return None
+
+
+def _admin_implicit_platform_extension_entitlement(
+    *,
+    extension_id: str,
+    operator_user_id: str,
+) -> PlatformExtensionEntitlement:
+    now = datetime.now(UTC).replace(tzinfo=None, microsecond=0)
+    return PlatformExtensionEntitlement(
+        extension_id=extension_id,
+        operator_user_id=operator_user_id,
+        can_assign=True,
+        can_edit_local_copy=True,
+        can_pin_version=True,
+        can_upgrade_version=True,
+        can_override_source=True,
+        can_promote_shared=True,
+        created_at=now,
+        updated_at=now,
+        updated_by="system",
+    )
+
+
+def _entitlement_rights_from_row(
+    entitlement: PlatformExtensionEntitlement,
+) -> PolicyPlatformExtensionEntitlementRights:
+    row = _as_platform_extension_entitlement_row(entitlement)
+    return normalize_platform_extension_entitlement_rights(
+        {
+            "can_assign": row.can_assign,
+            "can_edit_local_copy": row.can_edit_local_copy,
+            "can_pin_version": row.can_pin_version,
+            "can_upgrade_version": row.can_upgrade_version,
+            "can_override_source": row.can_override_source,
+            "can_promote_shared": row.can_promote_shared,
+        }
+    )
 
 
 async def _get_platform_extension_governance(
@@ -1357,6 +1471,25 @@ async def _get_platform_extension_governance(
     return result.scalars().first()
 
 
+async def _ensure_platform_extension_governance(
+    *,
+    session: AsyncSession,
+    extension_id: str,
+    updated_by: str,
+) -> PlatformExtensionGovernance:
+    governance = await _get_platform_extension_governance(session=session, extension_id=extension_id)
+    if governance is not None:
+        return governance
+    governance = PlatformExtensionGovernance(
+        extension_id=extension_id,
+        visibility="hidden",
+        updated_by=updated_by,
+    )
+    session.add(governance)
+    await session.flush()
+    return governance
+
+
 async def _list_platform_extension_entitlements(
     *,
     session: AsyncSession,
@@ -1368,6 +1501,64 @@ async def _list_platform_extension_entitlements(
         )
     )
     return list(result.scalars().all())
+
+
+async def _get_platform_extension_entitlement(
+    *,
+    session: AsyncSession,
+    extension_id: str,
+    operator_user_id: str,
+) -> PlatformExtensionEntitlement | None:
+    result = await session.execute(
+        select(PlatformExtensionEntitlement).where(
+            PlatformExtensionEntitlement.extension_id == extension_id,
+            PlatformExtensionEntitlement.operator_user_id == operator_user_id,
+        )
+    )
+    return result.scalars().first()
+
+
+async def _upsert_platform_extension_entitlement(
+    *,
+    session: AsyncSession,
+    extension_id: str,
+    operator_user_id: str,
+    rights: PolicyPlatformExtensionEntitlementRights,
+    updated_by: str,
+) -> PlatformExtensionEntitlement:
+    entitlement = await _get_platform_extension_entitlement(
+        session=session,
+        extension_id=extension_id,
+        operator_user_id=operator_user_id,
+    )
+    updated_at = datetime.now(UTC).replace(tzinfo=None, microsecond=0)
+    if entitlement is None:
+        entitlement = PlatformExtensionEntitlement(
+            extension_id=extension_id,
+            operator_user_id=operator_user_id,
+            can_assign=rights.can_assign,
+            can_edit_local_copy=rights.can_edit_local_copy,
+            can_pin_version=rights.can_pin_version,
+            can_upgrade_version=rights.can_upgrade_version,
+            can_override_source=rights.can_override_source,
+            can_promote_shared=rights.can_promote_shared,
+            created_at=updated_at,
+            updated_at=updated_at,
+            updated_by=updated_by,
+        )
+        session.add(entitlement)
+    else:
+        row = _as_platform_extension_entitlement_row(entitlement)
+        row.can_assign = rights.can_assign
+        row.can_edit_local_copy = rights.can_edit_local_copy
+        row.can_pin_version = rights.can_pin_version
+        row.can_upgrade_version = rights.can_upgrade_version
+        row.can_override_source = rights.can_override_source
+        row.can_promote_shared = rights.can_promote_shared
+        row.updated_at = updated_at
+        row.updated_by = updated_by
+    await session.flush()
+    return entitlement
 
 
 async def _upsert_platform_extension_governance(
@@ -1412,6 +1603,12 @@ async def _upsert_platform_extension_governance(
                 PlatformExtensionEntitlement(
                     extension_id=extension_id,
                     operator_user_id=operator_user_id,
+                    can_assign=True,
+                    can_edit_local_copy=True,
+                    can_pin_version=True,
+                    can_upgrade_version=True,
+                    can_override_source=False,
+                    can_promote_shared=False,
                     updated_by=updated_by,
                 )
             )
@@ -1470,90 +1667,6 @@ async def _list_project_extension_assignments(
     return tuple(result.scalars().all())
 
 
-async def _get_project_extension_authorization(
-    *,
-    session: AsyncSession,
-    project_id: str,
-    extension_id: str,
-    operator_user_id: str | None,
-) -> ProjectExtensionAuthorization | None:
-    normalized_operator_user_id = operator_user_id or ""
-    result = await session.execute(
-        select(ProjectExtensionAuthorization).where(
-            ProjectExtensionAuthorization.project_id == project_id,
-            ProjectExtensionAuthorization.extension_id == extension_id,
-            ProjectExtensionAuthorization.operator_user_id == normalized_operator_user_id,
-        )
-    )
-    return result.scalars().first()
-
-
-async def _list_project_extension_authorization_rows(
-    *,
-    session: AsyncSession,
-    project_id: str,
-) -> tuple[ProjectExtensionAuthorization, ...]:
-    result = await session.execute(
-        select(ProjectExtensionAuthorization)
-        .where(
-            ProjectExtensionAuthorization.project_id == project_id,
-        )
-        .order_by(
-            ProjectExtensionAuthorization.extension_id.asc(),
-            ProjectExtensionAuthorization.operator_user_id.asc(),
-            ProjectExtensionAuthorization.updated_at.asc(),
-        )
-    )
-    return tuple(result.scalars().all())
-
-
-async def _upsert_project_extension_authorization(
-    *,
-    session: AsyncSession,
-    project_id: str,
-    extension_id: str,
-    operator_user_id: str | None,
-    rights: PolicyProjectExtensionAuthorizationRights,
-    updated_by: str,
-) -> ProjectExtensionAuthorization:
-    authorization = await _get_project_extension_authorization(
-        session=session,
-        project_id=project_id,
-        extension_id=extension_id,
-        operator_user_id=operator_user_id,
-    )
-    normalized_operator_user_id = operator_user_id or ""
-    updated_at = datetime.now(UTC).replace(tzinfo=None, microsecond=0)
-    if authorization is None:
-        authorization = ProjectExtensionAuthorization(
-            project_id=project_id,
-            extension_id=extension_id,
-            operator_user_id=normalized_operator_user_id,
-            can_assign=rights.can_assign,
-            can_edit_local_copy=rights.can_edit_local_copy,
-            can_pin_version=rights.can_pin_version,
-            can_upgrade_version=rights.can_upgrade_version,
-            can_override_source=rights.can_override_source,
-            can_promote_shared=rights.can_promote_shared,
-            created_at=updated_at,
-            updated_at=updated_at,
-            updated_by=updated_by,
-        )
-        session.add(authorization)
-    else:
-        row = _as_project_extension_authorization_row(authorization)
-        row.can_assign = rights.can_assign
-        row.can_edit_local_copy = rights.can_edit_local_copy
-        row.can_pin_version = rights.can_pin_version
-        row.can_upgrade_version = rights.can_upgrade_version
-        row.can_override_source = rights.can_override_source
-        row.can_promote_shared = rights.can_promote_shared
-        row.updated_by = updated_by
-        row.updated_at = updated_at
-    await session.flush()
-    return authorization
-
-
 def _serialize_assignment(assignment: ExtensionAssignment) -> ProjectExtensionAssignment:
     assignment_row = _as_extension_assignment_row(assignment)
     return ProjectExtensionAssignment(
@@ -1568,94 +1681,6 @@ def _serialize_assignment(assignment: ExtensionAssignment) -> ProjectExtensionAs
     )
 
 
-def _serialize_project_extension_authorization(
-    authorization: ProjectExtensionAuthorization,
-) -> ProjectExtensionAuthorizationRecord:
-    row = _as_project_extension_authorization_row(authorization)
-    return ProjectExtensionAuthorizationRecord(
-        project_id=row.project_id,
-        extension_id=row.extension_id,
-        operator_user_id=row.operator_user_id or None,
-        rights=ProjectExtensionAuthorizationRights(
-            can_assign=row.can_assign,
-            can_edit_local_copy=row.can_edit_local_copy,
-            can_pin_version=row.can_pin_version,
-            can_upgrade_version=row.can_upgrade_version,
-            can_override_source=row.can_override_source,
-            can_promote_shared=row.can_promote_shared,
-        ),
-        created_at=row.created_at,
-        updated_at=row.updated_at,
-        updated_by=row.updated_by,
-    )
-
-
-def _authorization_rights_from_row(
-    authorization: ProjectExtensionAuthorization,
-) -> PolicyProjectExtensionAuthorizationRights:
-    row = _as_project_extension_authorization_row(authorization)
-    return normalize_project_extension_authorization_rights(
-        {
-            "can_assign": row.can_assign,
-            "can_edit_local_copy": row.can_edit_local_copy,
-            "can_pin_version": row.can_pin_version,
-            "can_upgrade_version": row.can_upgrade_version,
-            "can_override_source": row.can_override_source,
-            "can_promote_shared": row.can_promote_shared,
-        }
-    )
-
-
-def _to_policy_authorization_rights(
-    rights: ProjectExtensionAuthorizationRights,
-) -> PolicyProjectExtensionAuthorizationRights:
-    return normalize_project_extension_authorization_rights(
-        rights.model_dump(mode="json"),
-    )
-
-
-def _filter_visible_authorization_rows(
-    *,
-    rows: tuple[ProjectExtensionAuthorization, ...],
-    current_user: dict,
-) -> tuple[ProjectExtensionAuthorization, ...]:
-    user_id = str(current_user.get("user_id") or "")
-    role = current_user.get("role")
-    visible: list[ProjectExtensionAuthorization] = []
-    for row in rows:
-        auth_row = _as_project_extension_authorization_row(row)
-        if role != "admin" and auth_row.operator_user_id not in {"", user_id}:
-            continue
-        rights = _authorization_rights_from_row(row)
-        if role != "admin" and not project_extension_authorization_is_visible(rights):
-            continue
-        visible.append(row)
-    return tuple(visible)
-
-
-async def _resolve_project_extension_authorization_for_user(
-    *,
-    session: AsyncSession,
-    project_id: str,
-    extension_id: str,
-    operator_user_id: str,
-) -> ProjectExtensionAuthorization | None:
-    specific = await _get_project_extension_authorization(
-        session=session,
-        project_id=project_id,
-        extension_id=extension_id,
-        operator_user_id=operator_user_id,
-    )
-    if specific is not None:
-        return specific
-    return await _get_project_extension_authorization(
-        session=session,
-        project_id=project_id,
-        extension_id=extension_id,
-        operator_user_id=None,
-    )
-
-
 async def _require_pm_assignment_authorization(
     *,
     session: AsyncSession,
@@ -1663,28 +1688,42 @@ async def _require_pm_assignment_authorization(
     project_id: str,
     extension_id: str,
 ) -> PolicyDecision | None:
+    del project_id
     if current_user.get("role") != "pm":
         return None
-    authorization = await _resolve_project_extension_authorization_for_user(
+    entitlement = await _get_platform_extension_entitlement(
         session=session,
-        project_id=project_id,
         extension_id=extension_id,
         operator_user_id=str(current_user.get("user_id") or ""),
     )
-    if authorization is None:
+    if entitlement is None:
         return PolicyDecision.deny(
-            reason=(f"PM assignment is blocked because extension {extension_id!r} is not authorized for this project."),
-            rule_id="extension.authorization.missing",
+            reason=(
+                f"PM assignment is blocked because extension {extension_id!r} is not entitled "
+                f"for PM {current_user.get('user_id')!r}."
+            ),
+            rule_id="extension.entitlement.missing",
         )
-    rights = _authorization_rights_from_row(authorization)
+    governance = await _get_platform_extension_governance(session=session, extension_id=extension_id)
+    if governance is None or _validate_platform_extension_visibility(
+        _as_platform_extension_governance_row(governance).visibility,
+    ) == "hidden":
+        return PolicyDecision.deny(
+            reason=(
+                f"PM assignment is blocked because extension {extension_id!r} is not platform-visible "
+                "to PM users."
+            ),
+            rule_id="extension.visibility.hidden",
+        )
+    rights = _entitlement_rights_from_row(entitlement)
     if rights.can_assign:
         return None
     return PolicyDecision.deny(
         reason=(
             f"PM assignment is blocked because extension {extension_id!r} is not assignable under the "
-            "current project authorization."
+            "current PM entitlement."
         ),
-        rule_id="extension.authorization.assign_denied",
+        rule_id="extension.entitlement.assign_denied",
     )
 
 
@@ -1698,29 +1737,41 @@ async def _require_pm_version_authorization(
     requested_version: str,
     installed_version: str,
 ) -> PolicyDecision | None:
+    del project_id
     if current_user.get("role") != "pm":
         return None
-    authorization = await _resolve_project_extension_authorization_for_user(
+    entitlement = await _get_platform_extension_entitlement(
         session=session,
-        project_id=project_id,
         extension_id=extension_id,
         operator_user_id=str(current_user.get("user_id") or ""),
     )
-    if authorization is None:
+    if entitlement is None:
         return PolicyDecision.deny(
             reason=(
-                f"PM version changes are blocked because extension {extension_id!r} is not authorized for this project."
+                f"PM version changes are blocked because extension {extension_id!r} is not entitled "
+                f"for PM {current_user.get('user_id')!r}."
             ),
-            rule_id="extension.authorization.missing",
+            rule_id="extension.entitlement.missing",
         )
-    rights = _authorization_rights_from_row(authorization)
+    governance = await _get_platform_extension_governance(session=session, extension_id=extension_id)
+    if governance is None or _validate_platform_extension_visibility(
+        _as_platform_extension_governance_row(governance).visibility,
+    ) == "hidden":
+        return PolicyDecision.deny(
+            reason=(
+                f"PM version changes are blocked because extension {extension_id!r} is not platform-visible "
+                "to PM users."
+            ),
+            rule_id="extension.visibility.hidden",
+        )
+    rights = _entitlement_rights_from_row(entitlement)
     if requested_version != installed_version and not rights.can_override_source:
         return PolicyDecision.deny(
             reason=(
                 f"PM version changes for extension {extension_id!r} may only target the currently installed "
                 f"version {installed_version!r}. Source override remains admin-only."
             ),
-            rule_id="extension.authorization.source_override_denied",
+            rule_id="extension.entitlement.source_override_denied",
         )
     if requested_version == current_version:
         if rights.can_pin_version:
@@ -1728,18 +1779,18 @@ async def _require_pm_version_authorization(
         return PolicyDecision.deny(
             reason=(
                 f"PM version pinning is blocked because extension {extension_id!r} does not allow pin actions "
-                "under the current project authorization."
+                "under the current PM entitlement."
             ),
-            rule_id="extension.authorization.pin_denied",
+            rule_id="extension.entitlement.pin_denied",
         )
     if rights.can_upgrade_version:
         return None
     return PolicyDecision.deny(
         reason=(
             f"PM upgrades are blocked because extension {extension_id!r} does not allow version upgrades "
-            "under the current project authorization."
+            "under the current PM entitlement."
         ),
-        rule_id="extension.authorization.upgrade_denied",
+        rule_id="extension.entitlement.upgrade_denied",
     )
 
 

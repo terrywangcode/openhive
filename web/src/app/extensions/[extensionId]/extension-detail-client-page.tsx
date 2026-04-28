@@ -106,6 +106,10 @@ export default function ExtensionDetailClientPage() {
     const visibleCatalog = (visibleCatalogQuery.data?.items ?? []).map((item) => item.catalog);
     return buildExtensionHubEntries(visibleCatalog, []).find((item) => item.catalog.extension_id === extensionId) ?? null;
   }, [catalogQuery.data?.items, extensionId, installedQuery.data?.items, isAdmin, visibleCatalogQuery.data?.items]);
+  const visibleCatalogItem = useMemo(
+    () => (visibleCatalogQuery.data?.items ?? []).find((item) => item.catalog.extension_id === extensionId) ?? null,
+    [extensionId, visibleCatalogQuery.data?.items],
+  );
   const sourceRecord = useMemo(
     () => findMarketplaceSource(sourcesQuery.data?.items ?? [], entry?.catalog.source_id ?? ""),
     [entry?.catalog.source_id, sourcesQuery.data?.items],
@@ -509,8 +513,12 @@ export default function ExtensionDetailClientPage() {
       >
         {!isAdmin ? (
           <EmptyState
-            title={t("extensions.detail.assignmentUnavailableTitle")}
-            description={t("extensions.detail.pmAssignmentDescription")}
+            title={visibleCatalogItem?.request_access_required
+              ? t("extensions.detail.requestAccessTitle")
+              : t("extensions.detail.assignmentUnavailableTitle")}
+            description={visibleCatalogItem?.request_access_required
+              ? t("extensions.detail.requestAccessDescription")
+              : t("extensions.detail.pmAssignmentDescription")}
           />
         ) : !supportsDirectAssignment ? (
           <p className="text-sm text-[var(--text-secondary)]">

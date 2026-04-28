@@ -15,7 +15,6 @@ import type {
   CurrentUser,
   EffectiveAgentAISettings,
   ExtensionCatalogRecord,
-  ProjectExtensionAuthorizationRecord,
   SignalRecord,
   InstalledExtensionRecord,
   InviteCodeInfo,
@@ -24,6 +23,7 @@ import type {
   MetricsData,
   OrphanedProjectInfo,
   PlatformAISettings_Output,
+  PlatformExtensionEntitlementRecord,
   PlatformExtensionGovernanceRecord,
   ProjectDetail,
   ProjectAISettingsResponse,
@@ -912,7 +912,26 @@ export const mockInviteCodes: InviteCodeInfo[] = [
   },
 ] satisfies InviteCodeInfo[];
 
-export const mockProjectExtensionAuthorizations: ProjectExtensionAuthorizationRecord[] = [];
+export const mockPlatformExtensionEntitlements: PlatformExtensionEntitlementRecord[] = [
+  "blueprint.document.assistant",
+  "bundle.document.assistant",
+  "skill_pack.document.reader",
+  "plugin.alpha",
+].map((extensionId) => ({
+  extension_id: extensionId,
+  operator_user_id: "admin",
+  rights: {
+    can_assign: true,
+    can_edit_local_copy: true,
+    can_pin_version: true,
+    can_upgrade_version: true,
+    can_override_source: false,
+    can_promote_shared: false,
+  },
+  created_at: "2025-06-01T08:00:00Z",
+  updated_at: "2025-06-01T08:00:00Z",
+  updated_by: "admin",
+}));
 
 export const mockPlatformExtensionGovernance: PlatformExtensionGovernanceRecord[] = [
   {

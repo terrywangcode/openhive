@@ -1309,11 +1309,25 @@ class ListMarketplaceSourcesResponse(BaseModel):
     items: list[MarketplaceSourceRecord] = Field(default_factory=list)
 
 
+class PlatformExtensionEntitlementRights(BaseModel):
+    """PM-facing rights for one platform-entitled extension."""
+
+    can_assign: bool = True
+    can_edit_local_copy: bool = True
+    can_pin_version: bool = True
+    can_upgrade_version: bool = True
+    can_override_source: bool = False
+    can_promote_shared: bool = False
+
+
 class PlatformExtensionEntitlementRecord(BaseModel):
-    """One PM-specific platform visibility entitlement for an internal extension."""
+    """One PM-specific platform usage entitlement for an extension."""
 
     extension_id: str
     operator_user_id: str
+    rights: PlatformExtensionEntitlementRights = Field(
+        default_factory=PlatformExtensionEntitlementRights
+    )
     created_at: datetime
     updated_at: datetime
     updated_by: str
@@ -1331,10 +1345,25 @@ class PlatformExtensionGovernanceRecord(BaseModel):
 
 
 class UpdatePlatformExtensionGovernanceRequest(BaseModel):
-    """Admin payload to replace platform visibility and internal PM entitlements."""
+    """Admin payload to replace platform visibility and optionally PM entitlements."""
 
     visibility: PlatformExtensionVisibility
     entitled_operator_user_ids: list[str] = Field(default_factory=list)
+
+
+class UpdatePlatformExtensionEntitlementRequest(BaseModel):
+    """Admin payload to create or replace one PM usage entitlement."""
+
+    rights: PlatformExtensionEntitlementRights = Field(
+        default_factory=PlatformExtensionEntitlementRights
+    )
+
+
+class ListPlatformExtensionEntitlementsResponse(BaseModel):
+    """Admin platform extension entitlement listing."""
+
+    items: list[PlatformExtensionEntitlementRecord] = Field(default_factory=list)
+    total: int = 0
 
 
 class ListPlatformExtensionGovernanceResponse(BaseModel):
@@ -1349,6 +1378,8 @@ class VisibleExtensionCatalogItem(BaseModel):
 
     catalog: ExtensionCatalogRecord
     governance: PlatformExtensionGovernanceRecord
+    entitlement: PlatformExtensionEntitlementRecord | None = None
+    request_access_required: bool = False
 
 
 class ListVisibleExtensionCatalogResponse(BaseModel):
@@ -1400,7 +1431,7 @@ class SetExtensionEnabledResponse(BaseModel):
 
 
 class ProjectExtensionAuthorizationRights(BaseModel):
-    """PM-facing rights for one authorized extension inside a project."""
+    """Deprecated compatibility alias for legacy project-scoped authorization rights."""
 
     can_assign: bool = True
     can_edit_local_copy: bool = True
@@ -1452,11 +1483,11 @@ class ProjectExtensionAssignment(BaseModel):
 
 
 class AuthorizedProjectExtensionItem(BaseModel):
-    """One PM-visible project extension with authorization, install, and assignment context."""
+    """One PM-usable project extension with user entitlement, install, and assignment context."""
 
     catalog: ExtensionCatalogRecord
     installed: InstalledExtensionRecord | None = None
-    authorization: ProjectExtensionAuthorizationRecord
+    entitlement: PlatformExtensionEntitlementRecord
     assignments: list[ProjectExtensionAssignment] = Field(default_factory=list)
 
 

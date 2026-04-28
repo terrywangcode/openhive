@@ -27,6 +27,7 @@ class ToolProgressEvent:
     tool_name: str
     stage: ProgressStage
     message: str | None = None
+    metadata: dict[str, object] = field(default_factory=dict)
 
 
 @dataclass(slots=True)

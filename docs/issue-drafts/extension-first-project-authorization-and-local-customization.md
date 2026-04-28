@@ -1,5 +1,12 @@
 # Structural Spec: Extension-First PM Authorization And Project-Local Customization
 
+> April 28, 2026 correction: PM-facing authorization is now user-level
+> extension entitlement, not admin project-scoped authorization. Admin grants
+> extension rights to PM users; PMs assign entitled extensions to their own
+> Keeper/Scout targets. Sections below that mention project-scoped admin
+> authorization are retained as historical draft context unless explicitly
+> superseded by `docs/EXTENSIONS.md` and `docs/MARKETPLACE-API.md`.
+
 Implementation follow-up for the current repo gaps:
 
 - `docs/issue-drafts/extension-governance-boundary-hardening-implementation-spec.md`

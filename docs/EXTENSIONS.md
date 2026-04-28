@@ -191,32 +191,36 @@ The trust tier influences:
 
 ## Typical Installation Flow
 
-1. A platform admin or project owner opens the Extension Hub.
-2. They choose a built-in, public, private, or local extension.
+1. A platform admin opens the Extension Hub management view.
+2. The admin chooses a built-in, public, private, or local extension.
 3. OpenHive validates compatibility, trust tier, and policy requirements.
 4. The extension is installed locally into the instance.
-5. The extension is enabled for a project or agent.
-6. For `skill_pack` and `bundle` starter extensions, assignment materializes the
+5. The admin sets platform visibility and grants PM user entitlements as needed.
+6. An entitled PM assigns the extension to a project or agent they manage.
+7. For `skill_pack` and `bundle` starter extensions, assignment materializes the
    governed installed-skill entries for the target Keeper or Scout.
-7. Operators can later revoke one project or Scout target with `unassign`
+8. PMs can later revoke one project or Scout target with `unassign`
    without disabling the extension instance-wide.
-8. The platform exposes only the capabilities allowed by policy.
+9. The platform exposes only the capabilities allowed by policy.
 
-## Project Authorization And PM Operations
+## PM Entitlement And Project Operations
 
 OpenHive now treats extensions as the PM-facing project operations model.
 Installed skills still exist, but they are the runtime activation lane rather
 than the primary product abstraction.
 
-The permission model has four distinct layers:
+The permission model has five distinct layers:
 
 1. platform governance: admins install, enable, remove, sync sources, and set
    whether each extension is `hidden`, `internal`, or `published`
-2. PM visibility / entitlement: PM extension discovery shows only `published`
-   extensions plus `internal` extensions explicitly entitled to that PM
-3. project authorization: admins authorize visible or hidden/internal
-   extensions for one project and grant project-local operation rights
-4. runtime assignment / materialization: assigning a starter extension
+2. PM visibility: PM extension discovery shows all platform-visible extensions
+   (`internal` or `published`) even when the PM does not yet have usage rights
+3. PM entitlement: admins grant or revoke extension usage rights for a PM user,
+   including `can_assign`, `can_edit_local_copy`, `can_pin_version`,
+   `can_upgrade_version`, `can_override_source`, and `can_promote_shared`
+4. project/agent access: PMs may apply entitled extensions only inside projects
+   and agent targets they are allowed to manage
+5. runtime assignment / materialization: assigning a starter extension
    materializes auditable installed-skill entries for the selected Keeper or
    Scout target
 
@@ -226,14 +230,16 @@ Current project rules:
   admin Extension Hub
 - PM Extension Hub discovery is a platform-visible directory, not the admin
   lifecycle/source-management surface
-- admin authorizes an extension for a project before PM can use it there
-- PM project operations require both platform visibility/entitlement and
-  project authorization
-- each authorization can independently control `can_assign`,
+- admin grants extension permissions to PM users, not directly to projects or
+  agents
+- PM project operations require platform visibility, a PM user entitlement, and
+  normal project/agent access
+- each PM entitlement can independently control `can_assign`,
   `can_edit_local_copy`, `can_pin_version`, `can_upgrade_version`,
   `can_override_source`, and `can_promote_shared`
-- PM project settings show only authorized extensions for the current project
-  and target agent
+- PM project settings show only extensions the current PM is entitled to use;
+  the global Extension Hub may still show visible but unentitled extensions with
+  an ask-admin/access-needed state
 - PM local-copy editing is allowed by default for extension-managed installed
   copies unless admin revokes that right
 - direct skill-install APIs remain advanced or admin compatibility lanes during
@@ -242,8 +248,9 @@ Current project rules:
   public PM flows must not depend on client-supplied `actor_role` or raw skill
   catalogs
 
-This keeps the public model simple: PM works with project extensions, while the
-runtime still executes auditable installed-skill assignments and materialized
+This keeps the public model simple: admin controls platform trust and PM
+entitlements, PM assigns entitled extensions to their own project targets, and
+the runtime still executes auditable installed-skill assignments and materialized
 agent-local copies.
 
 ## What Ships With OpenHive

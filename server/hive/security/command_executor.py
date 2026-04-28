@@ -9,7 +9,9 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from hive.runtime.command_output import summarize_command_output
 from hive.runtime.execution_classification import classify_command_execution
+from hive.runtime.subprocess_env import build_subprocess_env
 from hive.security.dev_task_network import (
     NetworkPolicyError,
     SandboxNetworkPolicy,
@@ -347,19 +349,26 @@ class ControlledCommandExecutor:
         return destinations
 
     def _build_env(self) -> dict[str, str]:
-        env = {
-            "PATH": os.getenv("PATH", ""),
-            "HOME": str(self._project_root),
-            "LANG": os.getenv("LANG", "C.UTF-8"),
-            "LC_ALL": os.getenv("LC_ALL", "C.UTF-8"),
-        }
-        return env
+        return build_subprocess_env(
+            explicit_env={
+                "HOME": str(self._project_root),
+                "LANG": os.getenv("LANG", "C.UTF-8"),
+                "LC_ALL": os.getenv("LC_ALL", "C.UTF-8"),
+            },
+            inherit_parent_env=False,
+        ).env
 
     def _truncate(self, value: str) -> str:
-        if len(value) <= self._output_limit:
-            return value.strip()
-        clipped = value[: self._output_limit].rstrip()
-        return f"{clipped}\n...[truncated]"
+        summary = summarize_command_output(
+            run_id="project_command",
+            state="completed",
+            exit_code=0,
+            stdout=value,
+            stderr="",
+            max_preview_chars=self._output_limit,
+            edge_chars=max(self._output_limit // 2, 0),
+        )
+        return str(summary.stdout.preview).strip()
 
     @staticmethod
     def format_summary(result: CommandExecutionResult) -> str:

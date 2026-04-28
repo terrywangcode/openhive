@@ -21,11 +21,11 @@ import type {
   ExtensionCatalogRecord,
   InstalledExtensionRecord,
   ProjectDetail,
-  ProjectExtensionAuthorizationRecord,
-  ProjectExtensionAuthorizationRights,
+  PlatformExtensionEntitlementRecord,
+  PlatformExtensionEntitlementRights,
 } from "@/types/api";
 
-type RightsKey = keyof Required<ProjectExtensionAuthorizationRights>;
+type RightsKey = keyof Required<PlatformExtensionEntitlementRights>;
 type RightsDraft = Record<RightsKey, boolean>;
 type RightsDraftState = {
   key: string;
@@ -53,13 +53,14 @@ const DEFAULT_RIGHTS: RightsDraft = {
 const CHECKBOX_CLASS =
   "mt-0.5 h-4 w-4 rounded border border-[var(--border-strong)] bg-[var(--surface-panel)] text-[var(--text-primary)]";
 
-export function ProjectExtensionAuthorizationSection({
+export function ProjectExtensionEntitlementSection({
   projectId,
   project,
 }: {
   projectId: string;
   project: ProjectDetail;
 }) {
+  void projectId;
   const queryClient = useQueryClient();
   const { language, t } = useDashboardLanguage();
   const [selectedExtensionId, setSelectedExtensionId] = useState("");
@@ -78,9 +79,9 @@ export function ProjectExtensionAuthorizationSection({
     queryKey: ["extensions", "installed"],
     queryFn: () => extensionsApi.listInstalled(),
   });
-  const authorizationsQuery = useQuery({
-    queryKey: ["project-extension-authorizations", projectId],
-    queryFn: () => extensionsApi.listProjectAuthorizations(projectId),
+  const entitlementsQuery = useQuery({
+    queryKey: ["platform-extension-entitlements"],
+    queryFn: () => extensionsApi.listEntitlements(),
   });
   const usersQuery = useQuery({
     queryKey: ["admin", "users"],
@@ -95,16 +96,16 @@ export function ProjectExtensionAuthorizationSection({
     () => new Map((installedQuery.data?.items ?? []).map((item) => [item.extension_id, item])),
     [installedQuery.data?.items],
   );
-  const authorizations = useMemo(
-    () => [...(authorizationsQuery.data?.items ?? [])].sort(sortAuthorizations),
-    [authorizationsQuery.data?.items],
+  const entitlements = useMemo(
+    () => [...(entitlementsQuery.data?.items ?? [])].sort(sortEntitlements),
+    [entitlementsQuery.data?.items],
   );
 
   const effectiveSelectedExtensionId = selectedExtensionId || catalogItems[0]?.extension_id || "";
 
-  const selectedAuthorization = authorizations.find((authorization) => (
-    authorization.extension_id === effectiveSelectedExtensionId
-    && (authorization.operator_user_id ?? "") === selectedOperatorId
+  const selectedEntitlement = entitlements.find((entitlement) => (
+    entitlement.extension_id === effectiveSelectedExtensionId
+    && (entitlement.operator_user_id) === selectedOperatorId
   )) ?? null;
 
   const pmUsers = useMemo(
@@ -115,43 +116,41 @@ export function ProjectExtensionAuthorizationSection({
   const draftKey = `${effectiveSelectedExtensionId}:${selectedOperatorId}`;
   const rightsDraft = rightsDraftState.key === draftKey
     ? rightsDraftState.rights
-    : normalizeRights(selectedAuthorization?.rights);
+    : normalizeRights(selectedEntitlement?.rights);
   const selectedCatalog = catalogItems.find((item) => item.extension_id === effectiveSelectedExtensionId) ?? null;
   const selectedInstalled = effectiveSelectedExtensionId ? installedById.get(effectiveSelectedExtensionId) ?? null : null;
-  const grantIsDirty = selectedAuthorization
-    ? !rightsEqual(rightsDraft, normalizeRights(selectedAuthorization.rights))
+  const grantIsDirty = selectedEntitlement
+    ? !rightsEqual(rightsDraft, normalizeRights(selectedEntitlement.rights))
     : true;
-  const queriesPending = catalogQuery.isPending || installedQuery.isPending || authorizationsQuery.isPending || usersQuery.isPending;
-  const loadError = catalogQuery.error ?? installedQuery.error ?? authorizationsQuery.error ?? usersQuery.error;
+  const queriesPending = catalogQuery.isPending || installedQuery.isPending || entitlementsQuery.isPending || usersQuery.isPending;
+  const loadError = catalogQuery.error ?? installedQuery.error ?? entitlementsQuery.error ?? usersQuery.error;
 
   const saveMutation = useMutation({
-    mutationFn: () => extensionsApi.updateProjectAuthorization(projectId, effectiveSelectedExtensionId, {
-      operator_user_id: selectedOperatorId || null,
+    mutationFn: () => extensionsApi.updateEntitlement(effectiveSelectedExtensionId, selectedOperatorId, {
       rights: rightsDraft,
     }),
     onSuccess: async () => {
-      setNotice(selectedAuthorization
+      setNotice(selectedEntitlement
         ? t("projectSettings.extensionGrants.notice.updated")
         : t("projectSettings.extensionGrants.notice.created"));
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["project-extension-authorizations", projectId] }),
-        queryClient.invalidateQueries({ queryKey: ["project-authorized-extensions", projectId] }),
+        queryClient.invalidateQueries({ queryKey: ["platform-extension-entitlements"] }),
+        queryClient.invalidateQueries({ queryKey: ["project-usable-extensions", projectId] }),
       ]);
     },
   });
 
   const revokeMutation = useMutation({
-    mutationFn: (authorization: ProjectExtensionAuthorizationRecord) =>
-      extensionsApi.deleteProjectAuthorization(
-        projectId,
-        authorization.extension_id,
-        authorization.operator_user_id ?? null,
+    mutationFn: (entitlement: PlatformExtensionEntitlementRecord) =>
+      extensionsApi.deleteEntitlement(
+        entitlement.extension_id,
+        entitlement.operator_user_id,
       ),
     onSuccess: async () => {
       setNotice(t("projectSettings.extensionGrants.notice.revoked"));
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["project-extension-authorizations", projectId] }),
-        queryClient.invalidateQueries({ queryKey: ["project-authorized-extensions", projectId] }),
+        queryClient.invalidateQueries({ queryKey: ["platform-extension-entitlements"] }),
+        queryClient.invalidateQueries({ queryKey: ["project-usable-extensions", projectId] }),
       ]);
     },
   });
@@ -191,7 +190,7 @@ export function ProjectExtensionAuthorizationSection({
           <div className="space-y-4 rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] p-4">
             <div>
               <h3 className="text-base font-semibold text-[var(--text-primary)]">
-                {selectedAuthorization
+                {selectedEntitlement
                   ? t("projectSettings.extensionGrants.form.updateTitle")
                   : t("projectSettings.extensionGrants.form.createTitle")}
               </h3>
@@ -220,13 +219,10 @@ export function ProjectExtensionAuthorizationSection({
                   setSelectedOperatorId(event.target.value);
                   setNotice(null);
                 }}
-                options={[
-                  { value: "", label: t("projectSettings.extensionGrants.operator.projectWide") },
-                  ...pmUsers.map((user) => ({
-                    value: user.username,
-                    label: formatPmUserLabel(user, project.pm_user_id, t),
-                  })),
-                ]}
+                options={pmUsers.map((user) => ({
+                  value: user.username,
+                  label: formatPmUserLabel(user, project.pm_user_id, t),
+                }))}
                 helperText={t("projectSettings.extensionGrants.operator.helper")}
               />
             </div>
@@ -279,13 +275,11 @@ export function ProjectExtensionAuthorizationSection({
 
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-xs leading-5 text-[var(--text-tertiary)]">
-                {selectedOperatorId
-                  ? t("projectSettings.extensionGrants.scope.pm", { operator: selectedOperatorId })
-                  : t("projectSettings.extensionGrants.scope.project")}
+                {t("projectSettings.extensionGrants.scope.pm", { operator: selectedOperatorId })}
               </p>
               <Button
                 variant={grantIsDirty ? "primary" : "secondary"}
-                disabled={!effectiveSelectedExtensionId || saveMutation.isPending || !grantIsDirty}
+                disabled={!effectiveSelectedExtensionId || !selectedOperatorId || saveMutation.isPending || !grantIsDirty}
                 onClick={() => {
                   setNotice(null);
                   saveMutation.mutate();
@@ -293,7 +287,7 @@ export function ProjectExtensionAuthorizationSection({
               >
                 {saveMutation.isPending
                   ? t("projectSettings.extensionGrants.saving")
-                  : selectedAuthorization
+                  : selectedEntitlement
                     ? t("projectSettings.extensionGrants.update")
                     : t("projectSettings.extensionGrants.grant")}
               </Button>
@@ -310,35 +304,35 @@ export function ProjectExtensionAuthorizationSection({
               </p>
             </div>
 
-            {authorizations.length === 0 ? (
+            {entitlements.length === 0 ? (
               <EmptyState
                 title={t("projectSettings.extensionGrants.emptyTitle")}
                 description={t("projectSettings.extensionGrants.emptyDescription")}
               />
             ) : (
               <div className="grid gap-3">
-                {authorizations.map((authorization) => {
-                  const catalog = catalogItems.find((item) => item.extension_id === authorization.extension_id) ?? null;
-                  const installed = installedById.get(authorization.extension_id) ?? null;
+                {entitlements.map((entitlement) => {
+                  const catalog = catalogItems.find((item) => item.extension_id === entitlement.extension_id) ?? null;
+                  const installed = installedById.get(entitlement.extension_id) ?? null;
                   return (
-                    <AuthorizationCard
-                      key={`${authorization.extension_id}:${authorization.operator_user_id ?? "project"}`}
-                      authorization={authorization}
+                    <EntitlementCard
+                      key={`${entitlement.extension_id}:${entitlement.operator_user_id}`}
+                      entitlement={entitlement}
                       catalog={catalog}
                       installed={installed}
                       language={language}
                       active={
-                        authorization.extension_id === effectiveSelectedExtensionId
-                        && (authorization.operator_user_id ?? "") === selectedOperatorId
+                        entitlement.extension_id === effectiveSelectedExtensionId
+                        && (entitlement.operator_user_id) === selectedOperatorId
                       }
                       onEdit={() => {
-                        setSelectedExtensionId(authorization.extension_id);
-                        setSelectedOperatorId(authorization.operator_user_id ?? "");
+                        setSelectedExtensionId(entitlement.extension_id);
+                        setSelectedOperatorId(entitlement.operator_user_id);
                         setNotice(null);
                       }}
                       onRevoke={() => {
                         setNotice(null);
-                        revokeMutation.mutate(authorization);
+                        revokeMutation.mutate(entitlement);
                       }}
                       revokePending={revokeMutation.isPending}
                     />
@@ -384,8 +378,8 @@ function SelectedExtensionSummary({
   );
 }
 
-function AuthorizationCard({
-  authorization,
+function EntitlementCard({
+  entitlement,
   catalog,
   installed,
   language,
@@ -394,7 +388,7 @@ function AuthorizationCard({
   onRevoke,
   revokePending,
 }: {
-  authorization: ProjectExtensionAuthorizationRecord;
+  entitlement: PlatformExtensionEntitlementRecord;
   catalog: ExtensionCatalogRecord | null;
   installed: InstalledExtensionRecord | null;
   language: ReturnType<typeof useDashboardLanguage>["language"];
@@ -404,7 +398,7 @@ function AuthorizationCard({
   revokePending: boolean;
 }) {
   const { t } = useDashboardLanguage();
-  const rights = normalizeRights(authorization.rights);
+  const rights = normalizeRights(entitlement.rights);
   return (
     <div
       className={[
@@ -415,10 +409,10 @@ function AuthorizationCard({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h4 className="text-sm font-semibold text-[var(--text-primary)]">
-            {catalog?.display_name ?? authorization.extension_id}
+            {catalog?.display_name ?? entitlement.extension_id}
           </h4>
           <p className="mt-1 break-all font-mono text-xs text-[var(--text-secondary)]">
-            {authorization.extension_id}
+            {entitlement.extension_id}
           </p>
         </div>
         <Chip tone={installed?.enabled ? "success" : "warning"}>
@@ -438,9 +432,7 @@ function AuthorizationCard({
           </>
         ) : null}
         <Chip tone="neutral">
-          {authorization.operator_user_id
-            ? t("projectSettings.extensionGrants.card.pmScope", { operator: authorization.operator_user_id })
-            : t("projectSettings.extensionGrants.card.projectScope")}
+          {t("projectSettings.extensionGrants.card.pmScope", { operator: entitlement.operator_user_id })}
         </Chip>
       </div>
 
@@ -455,8 +447,8 @@ function AuthorizationCard({
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
         <p className="text-xs text-[var(--text-tertiary)]">
           {t("projectSettings.extensionGrants.card.updated", {
-            by: authorization.updated_by,
-            at: formatDashboardDateTime(language, authorization.updated_at),
+            by: entitlement.updated_by,
+            at: formatDashboardDateTime(language, entitlement.updated_at),
           })}
         </p>
         <div className="flex flex-wrap gap-2">
@@ -472,7 +464,7 @@ function AuthorizationCard({
   );
 }
 
-function normalizeRights(rights: ProjectExtensionAuthorizationRights | undefined): RightsDraft {
+function normalizeRights(rights: PlatformExtensionEntitlementRights | undefined): RightsDraft {
   return {
     can_assign: rights?.can_assign ?? DEFAULT_RIGHTS.can_assign,
     can_edit_local_copy: rights?.can_edit_local_copy ?? DEFAULT_RIGHTS.can_edit_local_copy,
@@ -487,12 +479,12 @@ function rightsEqual(left: RightsDraft, right: RightsDraft): boolean {
   return RIGHT_KEYS.every((key) => left[key] === right[key]);
 }
 
-function sortAuthorizations(
-  left: ProjectExtensionAuthorizationRecord,
-  right: ProjectExtensionAuthorizationRecord,
+function sortEntitlements(
+  left: PlatformExtensionEntitlementRecord,
+  right: PlatformExtensionEntitlementRecord,
 ): number {
   return left.extension_id.localeCompare(right.extension_id)
-    || (left.operator_user_id ?? "").localeCompare(right.operator_user_id ?? "");
+    || left.operator_user_id.localeCompare(right.operator_user_id);
 }
 
 function buildPmUserOptions(users: AuthorizedUser[], projectPmUserId: string): AuthorizedUser[] {

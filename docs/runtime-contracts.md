@@ -154,3 +154,54 @@ The supported contract is:
 - governed promotion and application remain explicit and auditable; the
   dashboard may still collapse them into one operator action when the runtime
   can safely approve and apply through the same bounded governance path
+
+## 4. Subprocess Runtime Contracts
+
+OpenHive preserves an argv-first governed execution model. Runtime hardening
+does not add a broad shell, terminal, `bash`, or `bash -c` tool surface.
+
+### Environment Contract
+
+- subprocesses use `hive.runtime.subprocess_env.build_subprocess_env()` for
+  common env construction
+- sensitive parent env names such as provider API keys, database credentials,
+  dashboard/session secrets, gateway relay tokens, app credentials, and cloud
+  credentials are scrubbed from inherited env by default
+- governed skills run with parent-env inheritance disabled and receive only the
+  safe base env required to locate the interpreter and writable runtime basics
+- explicit direct-env exceptions remain opt-in and name-based, such as the
+  documented sandbox `codex_cli` provider-env allowlist
+- env policy metadata may include safe facts such as mode, key names, or counts,
+  but never env values
+
+### Output Contract
+
+- subprocess stdout/stderr status surfaces use
+  `hive.runtime.command_output.summarize_command_output()` for bounded previews
+- summaries include state, exit code, run id, stream sizes, omitted character
+  counts, truncation flags, redaction flags, and retrieval hints
+- skill error paths include bounded output summaries for timeout, non-zero exit,
+  empty output, and invalid JSON while preserving successful parsed JSON results
+- full sandbox command logs remain available only through explicit log retrieval
+  routes; prompt-facing and status-facing surfaces must not inline unbounded logs
+
+### Process-Session Contract
+
+- governed process-session operations are list, poll, log, and cancel over
+  existing sandbox command ids; this contract does not create arbitrary commands
+- session metadata includes command id, project id, backend, state, pid, exit
+  code, duration, timeout/cancel flags, bounded output previews, and log
+  retrieval hints
+- project scoping is enforced before command status, logs, or cancellation are
+  returned
+- expanding this contract to dev-task ids or dashboard-specific controls should
+  reuse the same safe metadata shape rather than introducing a shell-like API
+
+### Progress Event Contract
+
+- tool progress and skill runtime events may include a nested `subprocess`
+  metadata object
+- allowed metadata includes tool use id, subprocess run id, state, pid, duration,
+  output sizes, timeout/cancel flags, artifact ids, and env policy mode
+- progress/runtime events must not include env values, raw unbounded output, or
+  unsanitized argv values

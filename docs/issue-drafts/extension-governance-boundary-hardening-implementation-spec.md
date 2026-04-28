@@ -1,5 +1,12 @@
 # Structural Spec: Extension Governance Boundary Hardening For Admin, PM Visibility, And Legacy Skill Compatibility
 
+> April 28, 2026 correction: the implemented product model has been revised
+> from project-scoped admin authorization to PM user-level extension
+> entitlement. Admins grant and revoke extension rights for PM users; PMs then
+> assign entitled extensions to projects and agents they manage. Retired
+> project-authorization route references in this draft are historical context,
+> not current product truth.
+
 Use this implementation-facing spec with:
 
 - `docs/issue-drafts/extension-first-project-authorization-and-local-customization.md`
@@ -9,20 +16,21 @@ Use this implementation-facing spec with:
 - the April 28, 2026 review findings captured in the current task thread
 
 This spec is intentionally narrower than the broader extension-first draft. It
-focuses on the remaining repo-truth gaps between the intended three-layer model
+focuses on the remaining repo-truth gaps between the intended layered extension governance model
 and the current implementation.
 
 ## 1. Summary
 
 - Problem:
-  - OpenHive already models project-scoped extension authorization, but the
+  - OpenHive already models PM user-level extension entitlement, but the
     governance layers are still blurred.
   - Instance-scoped Extension Hub lifecycle routes are still available to any
     authenticated user, so a PM can currently install, enable, disable, remove,
     inspect installed extensions, and sync marketplace sources.
   - The global extension catalog is still effectively one shared logged-in view,
-    while PM filtering only happens on the project-scoped authorized endpoint.
-    That means "admin listed it" and "PM should see it" are not distinct truths.
+    while PM usability filtering only happens on the project usable-extension
+    endpoint. That means "admin listed it", "PM can see it", and "PM can use
+    it" are not distinct truths.
   - Legacy raw skill governance still leaks into PM semantics through
     `skill_policy.install_grants`, project skill-policy responses, and the
     public `skills/catalog` route.
@@ -33,10 +41,9 @@ and the current implementation.
   - Admin owns all instance-scoped extension hub lifecycle operations and
     platform governance metadata.
   - PM-facing extension discovery is split into a platform visibility layer and
-    a separate project authorization layer.
-  - Project authorization remains the main usage boundary, with optional
-    PM-specific visibility/entitlement layered on top instead of replacing the
-    project boundary.
+    a separate PM entitlement plus project/agent access layer.
+  - PM entitlement is the user-level grant boundary, and project/agent access
+    plus runtime assignment remains required for actual use.
   - PM-facing extension flows no longer depend on raw skill catalogs,
     client-supplied actor roles, or `skill_policy.install_grants` semantics.
   - Legacy skill-policy surfaces remain only as explicit admin/system
@@ -60,8 +67,8 @@ and the current implementation.
   - Platform visibility can be introduced with conservative defaults and admin
     tooling before every future marketplace workflow is polished.
 - Non-goals:
-  - replacing the existing project-scoped authorization table with pure
-    PM-global entitlement
+  - treating PM-global entitlement as sufficient without project/agent access
+    and runtime assignment checks
   - introducing organization-wide RBAC beyond current admin/PM/system roles
   - redesigning the full marketplace publishing model
   - removing installed-skill internals from runtime execution in this slice
@@ -70,8 +77,8 @@ and the current implementation.
 ## 2. Classification
 
 - Goal:
-  - Make OpenHive's extension governance follow the intended three-layer model:
-    platform governance, PM visibility, and project authorization.
+  - Make OpenHive's extension governance follow the intended layered model:
+    platform governance, PM visibility, PM entitlement, project/agent access, and runtime assignment.
 - Initiative:
   - Extension-first project operations hardening.
 - Epic(s):
@@ -126,7 +133,7 @@ Major item classification:
 - Dashboard:
   - `web/src/app/extensions/extensions-client-page.tsx`
   - `web/src/app/extensions/[extensionId]/extension-detail-client-page.tsx`
-  - `web/src/components/project-extension-authorization-section.tsx`
+  - `web/src/components/project-extension-entitlement-section.tsx`
   - `web/src/lib/i18n/dashboard-module-catalogs.ts`
   - PM project settings extension surfaces and admin extension-governance
     surfaces that consume shared API contracts
@@ -143,7 +150,7 @@ Major item classification:
   - `server/tests/test_gateway/test_api_extensions.py`
   - `server/tests/test_gateway/test_api_projects.py`
   - `server/tests/test_e2e/test_api_smoke.py`
-  - `web/src/components/project-extension-authorization-section.test.tsx`
+  - `web/src/components/project-extension-entitlement-section.test.tsx`
   - `web/src/lib/extensions-hub.test.ts`
   - `web/src/lib/e2e-mocks.ts`
   - `web/e2e/extensions.spec.ts`
@@ -170,12 +177,11 @@ Major item classification:
     lifecycle writes
   - make the Extension Hub page role-aware so PM does not keep a broken or
     misleading instance-management UI
-  - preserve project-scoped PM extension usage through authorized-extension
-    endpoints instead of broad hub rights
+  - preserve PM project extension usage through the usable-extension endpoint
+    instead of broad hub rights
 - Out of scope:
   - removing the admin extension hub
-  - changing runtime assignment behavior for already-authorized project
-    extensions
+  - changing runtime assignment behavior for already-assigned project extensions
 - Dependencies:
   - current auth session role resolution
   - extension audit logging already in place
@@ -187,9 +193,9 @@ Major item classification:
 - Proof level required: `tested`
 - Current truth / evidence already available:
   - `extensions.py` already has `_require_admin_user()` helpers and already uses
-    them for project authorization routes
-  - project-scoped `/authorized` already returns enough installed-state context
-    for PM extension operations
+    them for PM entitlement plus project/agent access routes
+  - project `/authorized` already returns enough installed-state context for PM
+    extension operations
 - Missing proof still required:
   - instance-level routes are consistently admin-only
   - PM dashboard no longer depends on admin-only hub endpoints
@@ -214,7 +220,7 @@ Major item classification:
     - `POST /api/extensions/{extension_id}/enable`
     - `DELETE /api/extensions/{extension_id}`
   - admin audit events remain intact for successful lifecycle actions
-  - PM users still retain project-scoped read/use flows through authorized
+  - PM users still retain project/agent-scoped read/use flows through usable
     extension APIs
 - Proof level required:
   - `tested`
@@ -306,7 +312,7 @@ Major item classification:
   - story + enabler
 - Current status: `open`
 - Why it exists:
-  - OpenHive currently distinguishes project authorization from assignment, but
+  - OpenHive currently distinguishes PM entitlement plus project/agent access from assignment, but
     not platform listing/visibility from PM discovery.
 - In scope:
   - introduce platform extension visibility states such as
@@ -314,12 +320,12 @@ Major item classification:
   - optionally introduce PM-specific entitlement records for internal entries
   - add one PM-visible catalog endpoint that evaluates platform visibility and,
     when applicable, PM entitlement
-  - keep project-scoped `/authorized` as the usage catalog and ensure it only
-    returns rows that are both project-authorized and platform-visible to the
-    current operator
-  - let admin manage visibility separately from project authorization
+  - keep project `/authorized` as the usable-extension catalog and ensure it
+    returns only extensions that are platform-visible, PM-entitled, and
+    reachable through the PM's project/agent access
+  - let admin manage visibility separately from PM user entitlements
 - Out of scope:
-  - replacing project authorization with global PM entitlements
+  - treating PM entitlements as sufficient without project/agent access
   - building full marketplace application workflows for "request access"
 - Dependencies:
   - shared contract changes
@@ -332,21 +338,21 @@ Major item classification:
     authorized catalog would recreate confusion under a new name
 - Proof level required: `tested`
 - Current truth / evidence already available:
-  - project authorization rows already exist and already carry PM rights
+  - PM entitlement rows already exist and carry PM rights
   - `/projects/{project_id}/authorized` already combines catalog metadata,
-    installed-state metadata, and authorization rows
+    installed-state metadata, and entitlement state
 - Missing proof still required:
   - one durable platform visibility contract exists
-  - PM-visible and project-authorized catalog layers are distinct and enforced
+  - PM-visible and project-usable catalog layers are distinct and enforced
 
 #### Stories
 
-##### Story: Admin controls extension listing visibility independently from project use
+##### Story: Admin controls extension listing visibility independently from PM use
 
 - As a admin:
   - I want:
     - to decide whether an extension is hidden, internal, or broadly published
-      before any project-level authorization decision
+      before any PM-level entitlement decision
   - So that:
     - platform discovery and project usage are not conflated
 - Acceptance criteria:
@@ -354,8 +360,8 @@ Major item classification:
     - `hidden`: admin-only visibility
     - `internal`: visible only to explicitly entitled PMs or equivalent future
       operator scope
-    - `published`: visible to all logged-in PMs, subject to project
-      authorization for actual use
+    - `published`: visible to all logged-in PMs, subject to PM entitlement and
+      project/agent access for actual use
   - admin can read and update that governance state through typed API
   - current catalog entries get a conservative migration/backfill strategy that
     does not silently grant broader PM visibility than intended
@@ -372,37 +378,37 @@ Major item classification:
       layer
   - So that:
     - I can discover what exists without confusing that with what my current
-      project is authorized to use
+      PM is entitled to use in that project or agent context
 - Acceptance criteria:
   - PM-visible discovery uses a dedicated role-aware endpoint or explicit scope
     on the catalog contract instead of the admin management list
   - the PM-visible catalog never returns hidden entries
   - internal entries appear only when the current PM is entitled to them
-  - PM-visible catalog items clearly distinguish "visible" from "authorized for
-    this project"
+  - PM-visible catalog items clearly distinguish "visible" from "entitled for
+    this PM"
 - Proof level required:
   - `tested`
 - Status:
   - `open`
 
-##### Story: PM sees only project-authorized extensions in project operations
+##### Story: PM sees only PM-entitled extensions in project operations
 
 - As a PM:
   - I want:
-    - project settings to show only extensions that are both visible to me and
-      authorized for the current project
+    - project settings to show only extensions that are visible to me, entitled
+      to me, and applicable to the project or target agent I manage
   - So that:
     - assignment, version pinning, and local-copy edits operate on one truthful
       project-usable list
 - Acceptance criteria:
-  - `/api/extensions/projects/{project_id}/authorized` filters by both project
-    authorization and platform visibility/entitlement for non-admin users
+  - `/api/extensions/projects/{project_id}/authorized` filters by platform
+    visibility, PM entitlement, and project/agent access for non-admin users
   - the PM empty state distinguishes:
     - no platform-visible extensions
-    - visible but not project-authorized
-    - project-authorized but not installed/enabled
-  - admin retains a separate project authorization management view that can see
-    hidden/internal entries when authorizing a project
+    - visible but not entitled for this PM
+    - entitled but not installed/enabled
+  - admin retains a separate PM entitlement management view that can grant or
+    revoke a PM's rights without granting directly to a project or agent
 - Proof level required:
   - `tested`
 - Status:
@@ -420,8 +426,8 @@ Major item classification:
     per-PM entitlement
 - Done when:
   - DB or equivalent durable storage exists for platform visibility state
-  - optional PM entitlement records can be stored without changing the project
-    authorization model
+  - PM entitlement records can be stored without granting directly to a project
+    or agent
   - shared contracts expose the governance fields cleanly
 - Likely files/surfaces:
   - `server/hive/db/models.py`
@@ -435,22 +441,22 @@ Major item classification:
 
 #### Bugs
 
-##### Bug: Global catalog visibility and project authorization are still mixed together
+##### Bug: Global catalog visibility and PM entitlement plus project/agent access are still mixed together
 
 - Expected:
   - PM should be able to distinguish what is globally visible from what is
     usable inside the current project
 - Actual:
-  - current global catalog is a broad authenticated view, while PM filtering
-    only happens inside the project-scoped authorized endpoint
+  - current global catalog is a broad authenticated view, while PM usability
+    filtering only happens inside the project usable-extension endpoint
 - Repro / trigger:
-  - log in as PM, open the extension hub, and compare it with the project
-    authorized list
+  - log in as PM, open the extension hub, and compare it with the project usable
+    extension list
 - Likely root cause:
   - no platform visibility layer or PM-visible catalog contract exists yet
 - Fix direction:
   - add explicit visibility/entitlement governance plus distinct PM-visible and
-    project-authorized endpoints
+    project usable-extension endpoints
 - Regression test needed:
   - yes
 - Proof level required:
@@ -490,18 +496,18 @@ Major item classification:
 - Validation owner / lane:
   - backend
 
-##### Task: Make project authorization management explicitly admin-scoped and visibility-aware
+##### Task: Make PM entitlement management explicitly admin-scoped and visibility-aware
 
 - Owner type needed: fullstack
 - Files/surfaces likely affected:
-  - `web/src/components/project-extension-authorization-section.tsx`
-  - `web/src/components/project-extension-authorization-section.test.tsx`
+  - `web/src/components/project-extension-entitlement-section.tsx`
+  - `web/src/components/project-extension-entitlement-section.test.tsx`
   - `server/hive/gateway/api/extensions.py`
 - Depends on:
   - admin governance endpoint availability
 - Done when:
-  - admin project authorization UI can authorize hidden/internal entries while
-    PM project operations only see the filtered authorized list
+  - admin PM entitlement UI can grant or revoke PM rights while PM project
+    operations only see the filtered usable list
 - Validation owner / lane:
   - backend + frontend
 
@@ -536,8 +542,8 @@ Major item classification:
 - Current truth / evidence already available:
   - PM direct skill install/upgrade/remove compatibility flows are already
     blocked
-  - PM extension assignment/version/local-copy operations already check project
-    authorization rights
+  - PM extension assignment/version/local-copy operations already check PM
+    entitlement rights
 - Missing proof still required:
   - PM can no longer widen raw-skill visibility via client parameters
   - PM-facing project settings no longer expose raw skill policy or skill
@@ -710,7 +716,7 @@ Major item classification:
   - backend regression tests for admin-only enforcement, visibility filtering,
     entitlement filtering, and actor-role hardening
   - dashboard regression tests for PM/admin surface separation
-  - docs updates that make the three-layer model canonical and clearly label any
+  - docs updates that make the layered extension governance model canonical and clearly label any
     remaining compatibility lanes
 - Out of scope:
   - live multi-user deployment proof without real environment access
@@ -726,12 +732,12 @@ Major item classification:
     PM assignment rights
   - there is already PM-focused project-extension e2e coverage
 - Missing proof still required:
-  - end-to-end regression for admin visibility -> project authorization -> PM
+  - end-to-end regression for admin visibility -> PM entitlement plus project/agent access -> PM
     project operation under the new layering model
 
 #### Enablers
 
-##### Enabler: Make the three-layer model explicit in repo docs
+##### Enabler: Make the layered extension governance model explicit in repo docs
 
 - Purpose:
   - stop future contributors from collapsing platform listing, PM visibility,
@@ -743,7 +749,7 @@ Major item classification:
   - `docs/EXTENSIONS.md` and related issue drafts describe:
     - platform governance
     - PM visibility/entitlement
-    - project authorization
+    - PM entitlement plus project/agent access
     - runtime assignment/materialization
   - compatibility-only skill policy is clearly labeled as such
 - Likely files/surfaces:
@@ -769,7 +775,7 @@ Major item classification:
   - backend enforcement work from earlier epics
 - Done when:
   - tests cover admin-only hub routes, PM-visible catalog filtering,
-    project-authorized filtering, and actor-role spoof denial
+    PM entitlement and project/agent access filtering, and actor-role spoof denial
 - Validation owner / lane:
   - backend
 
@@ -778,7 +784,7 @@ Major item classification:
 - Owner type needed: frontend
 - Files/surfaces likely affected:
   - `web/src/lib/extensions-hub.test.ts`
-  - `web/src/components/project-extension-authorization-section.test.tsx`
+  - `web/src/components/project-extension-entitlement-section.test.tsx`
   - `web/e2e/extensions.spec.ts`
   - `web/e2e/project-extension-operations.spec.ts`
   - `web/e2e/project-skill-governance.spec.ts`
@@ -799,7 +805,8 @@ Major item classification:
 - Story B:
   - PM sees one truthful platform-visible directory separate from project use
 - Story C:
-  - PM project operations consume only the project-authorized extension list
+  - PM project operations consume only the PM-entitled project usable extension
+    list
 - Story D:
   - PM can no longer influence raw-skill policy via request inputs or legacy UI
 
@@ -812,14 +819,14 @@ Major item classification:
 - Enabler C:
   - compatibility-only skill policy isolation
 - Enabler D:
-  - docs and regression coverage that preserve the three-layer model
+  - docs and regression coverage that preserve the layered extension governance model
 
 ### Bugs
 
 - Bug A:
   - PM can call instance-level extension management routes
 - Bug B:
-  - PM global visibility and project authorization are not split cleanly
+  - PM global visibility and PM entitlement plus project/agent access are not split cleanly
 - Bug C:
   - project skill catalog trusts client-supplied `actor_role`
 
@@ -846,7 +853,8 @@ Major item classification:
 - Verify:
   - admin-only platform-route enforcement
   - PM-visible catalog filtering by visibility and entitlement
-  - project-authorized filtering by project authorization plus visibility
+  - PM project usable filtering by PM entitlement, project/agent access, and
+    platform visibility
   - legacy PM skill-policy access is denied or hidden
 - Minimum pass condition:
   - targeted gateway API tests cover happy paths and deny paths for admin and PM
@@ -855,9 +863,9 @@ Major item classification:
 ### E2E / Operator Workflow
 
 - Verify:
-  - admin manages platform visibility and project authorization
+  - admin manages platform visibility and PM entitlements
   - PM hub shows only visible entries
-  - PM project settings show only authorized usable entries and no raw
+  - PM project settings show only PM-entitled usable entries and no raw
     skill-policy install lane
 - Minimum pass condition:
   - Playwright coverage exists for one admin path, one PM discovery path, and
@@ -889,8 +897,9 @@ Suggested validation commands:
 ## 7. Definition Of Done
 
 - Source done means:
-  - platform, visibility, project-authorization, and compatibility boundaries
-    are represented in source, shared contracts, and docs
+  - platform governance, PM visibility, PM entitlement, project/agent access,
+    runtime assignment, and compatibility boundaries are represented in source,
+    shared contracts, and docs
 - Tested done means:
   - backend and frontend regression coverage proves role boundaries, visibility
     filtering, and PM removal from raw skill-policy flows
@@ -899,8 +908,8 @@ Suggested validation commands:
     environment evidence
 - Still blocked if:
   - PM UI still calls admin-only hub endpoints
-  - project-authorized responses are not filtered by visibility for non-admin
-    users
+  - project usable-extension responses are not filtered by visibility and PM
+    entitlement for non-admin users
   - public project skill routes still trust client `actor_role`
 
 ## 8. Recommended Delivery Order
@@ -949,7 +958,7 @@ Protocol / backlog updates required after each completed phase:
       project use
       - Task: Define platform visibility and entitlement API types
       - Task: Add admin governance endpoints and PM-visible discovery endpoint
-      - Task: Make project authorization management explicitly admin-scoped and
+      - Task: Make PM entitlement plus project/agent access management explicitly admin-scoped and
         visibility-aware
   - Epic: Legacy raw skill compatibility retirement from PM flows
     - Bug: Project skill catalog trusts request `actor_role`
@@ -963,8 +972,9 @@ Protocol / backlog updates required after each completed phase:
 ## 10. OpenHive-Specific Risks And Proof Caveats
 
 - Trust boundaries:
-  - admin platform governance, PM visibility, and project authorization are
-    separate boundaries and must stay separate in both API shape and tests
+  - admin platform governance, PM visibility, PM entitlement, project/agent
+    access, and runtime assignment are separate boundaries and must stay
+    separate in both API shape and tests
 - Secret handling:
   - none of these changes should expose provider or marketplace secrets; gateway
     remains the only long-running secret holder
@@ -977,7 +987,8 @@ Protocol / backlog updates required after each completed phase:
   - saying "PM is extension-first now" before the raw skill-policy routes are
     hidden from PM
   - saying "admin-only hub" while leaving `/installed` or `/sources` open to PM
-  - saying "visibility layer exists" while `/authorized` still ignores it
+  - saying "visibility layer exists" while `/authorized` still ignores
+    visibility or PM entitlement
 - Docs that must change if behavior changes:
   - `docs/EXTENSIONS.md`
   - `docs/MARKETPLACE.md`

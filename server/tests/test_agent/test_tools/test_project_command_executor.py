@@ -67,6 +67,40 @@ def test_allows_date_command_and_truncates_output(tmp_path: Path) -> None:
     mock_run.assert_called_once()
 
 
+def test_project_command_executor_scrubs_env_and_sanitizes_output(tmp_path: Path) -> None:
+    sentinel = "sk-openhive-sentinel-secret-1234567890"
+    executor = _executor(tmp_path)
+    completed = subprocess.CompletedProcess(
+        args=["date"],
+        returncode=1,
+        stdout=f"token={sentinel}\n",
+        stderr=f"secret={sentinel}\n",
+    )
+    with (
+        patch.dict(
+            os.environ,
+            {
+                "PATH": os.environ.get("PATH", ""),
+                "OPENAI_API_KEY": sentinel,
+                "HIVE_INTERNAL_SECRET": sentinel,
+                "DATABASE_URL": f"postgresql://user:{sentinel}@db/service",
+            },
+        ),
+        patch("hive.security.command_executor.subprocess.run", return_value=completed) as mock_run,
+    ):
+        result = executor.execute(command="date", args=[])
+
+    rendered = ControlledCommandExecutor.format_summary(result)
+    assert sentinel not in result.stdout
+    assert sentinel not in result.stderr
+    assert sentinel not in rendered
+    env = mock_run.call_args.kwargs["env"]
+    assert env["HOME"] == str(tmp_path / "proj_a")
+    assert "OPENAI_API_KEY" not in env
+    assert "HIVE_INTERNAL_SECRET" not in env
+    assert "DATABASE_URL" not in env
+
+
 def test_allows_npm_install_when_network_allowlisted(tmp_path: Path) -> None:
     executor = _executor(tmp_path, network_mode="allowlisted")
 

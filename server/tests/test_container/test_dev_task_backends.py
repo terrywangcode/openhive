@@ -247,6 +247,34 @@ async def test_codex_adapter_scrubs_sensitive_env_before_launch(tmp_path: Path):
     assert "DATABASE_URL" not in env
 
 
+async def test_codex_adapter_preserves_explicit_direct_env_allowlist(tmp_path: Path):
+    spec = _task_spec(workspace_path=str(tmp_path / "task_1" / "repo"))
+    captured_kwargs: dict[str, object] = {}
+
+    def _popen(*args, **kwargs):
+        del args
+        captured_kwargs.update(kwargs)
+        return _FakeProcess(returncode=None)
+
+    adapter = CodexAdapter(
+        workspace_manager=DevTaskWorkspaceManager(tasks_root=tmp_path),
+        popen_factory=_popen,
+        base_env={
+            "PATH": os.environ.get("PATH", ""),
+            "OPENAI_API_KEY": "sk-direct-env-secret",
+            "HIVE_INTERNAL_SECRET": "relay-secret",
+        },
+        direct_env_allowlist=("OPENAI_API_KEY",),
+    )
+
+    await adapter.start(spec)
+
+    env = captured_kwargs["env"]
+    assert isinstance(env, dict)
+    assert env["OPENAI_API_KEY"] == "sk-direct-env-secret"
+    assert "HIVE_INTERNAL_SECRET" not in env
+
+
 async def test_codex_adapter_artifacts_do_not_capture_scrubbed_secret_env(tmp_path: Path):
     spec = _task_spec(workspace_path=str(tmp_path / "task_1" / "repo"))
     git_outputs = [

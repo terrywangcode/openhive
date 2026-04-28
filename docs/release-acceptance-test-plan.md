@@ -84,6 +84,7 @@ Phase 2 — Functional E2E
 Phase 3 — Non-functional
   □ Load test: 100 consecutive messages, no crash
   □ Large output: 2 MB tool result correctly artifacts
+  □ Subprocess output: skill and sandbox command failures expose bounded summaries/previews, while full logs require explicit retrieval
   □ Long context: 50-message session triggers compaction, key info retained
   □ Concurrency: 10 agents simultaneously, no data cross-talk
   □ Crash recovery: kill -9 mid-run → checkpoint restore succeeds
@@ -92,6 +93,7 @@ Phase 3 — Non-functional
   □ LLM error: 429/500 → retry + fallback model
   □ Security scan: no HIGH/CRITICAL findings
   □ Credential scan: no sk-*/token/password in logs or prompts
+  □ Subprocess env scan: inherited provider keys, DB creds, relay/internal secrets, and app credentials are scrubbed from governed subprocesses unless explicitly allowlisted for direct-env `codex_cli`
   □ Trust-boundary validation: the documented runtime path either proves gateway-only vendor-secret residency or explicitly documents the remaining preview limitation
   □ Relay enforcement: isolated agent/sandbox runtimes cannot bypass the gateway relay to reach vendor APIs directly
 

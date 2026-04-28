@@ -12,7 +12,7 @@ import { Chip } from "@/components/ui/chip";
 import { SelectField } from "@/components/ui/select-field";
 import { Surface } from "@/components/ui/surface";
 import { TextField } from "@/components/ui/text-field";
-import { ProjectExtensionAuthorizationSection } from "@/components/project-extension-authorization-section";
+import { ProjectExtensionEntitlementSection } from "@/components/project-extension-entitlement-section";
 import { buildOverrideOptionsWithTranslator, buildProfileOptionsWithTranslator } from "@/lib/ai-settings";
 import { ApiError, channelsApi, projectsApi, scoutsApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
@@ -155,7 +155,7 @@ export default function ProjectSettingsPage() {
 
           {isAdmin ? (
             <>
-              <ProjectExtensionAuthorizationSection projectId={projectId} project={project} />
+              <ProjectExtensionEntitlementSection projectId={projectId} project={project} />
               <ProjectSkillGovernanceSection projectId={projectId} project={project} />
             </>
           ) : (

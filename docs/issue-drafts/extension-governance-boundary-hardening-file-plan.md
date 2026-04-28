@@ -1,5 +1,10 @@
 # Extension Governance Boundary Hardening File-By-File Plan
 
+> April 28, 2026 correction: the active target model is PM user-level extension
+> entitlement plus PM project/agent access, not admin project-scoped extension
+> authorization. Any remaining project-authorization wording is historical
+> context for the earlier draft, not current product truth.
+
 Use this plan with:
 
 - `docs/issue-drafts/extension-governance-boundary-hardening-implementation-spec.md`
@@ -16,8 +21,8 @@ April 28, 2026 review.
   - lock down backend admin boundaries before changing dashboard behavior
   - introduce explicit visibility/entitlement contracts before polishing PM hub
     UX
-  - keep project authorization as the usage boundary and layer PM visibility on
-    top of it
+  - keep PM entitlement plus project/agent access as the usage boundary and
+    layer PM visibility on top of it
   - treat raw skill-policy remnants as compatibility-only until they can be
     fully retired safely
 - Explicit defer for this slice:
@@ -75,8 +80,7 @@ April 28, 2026 review.
   - add one or more new ORM models for platform extension governance and, if
     chosen, PM-specific entitlements
 - Why this file is likely required:
-  - project authorization already has a DB-backed model, and platform
-    visibility/entitlement needs equivalent durability
+  - platform visibility and PM entitlement need durable, DB-backed state
 
 ### 5. Scope registration / DB access: `server/hive/db/scoped.py`
 
@@ -163,16 +167,16 @@ Why these files are required:
 
 - they currently consume global catalog/installed/source endpoints directly
 
-### 10. Admin project authorization surface: `web/src/components/project-extension-authorization-section.tsx`
+### 10. Admin PM entitlement surface: `web/src/components/project-extension-entitlement-section.tsx`
 
 - Purpose:
-  - keep project authorization explicitly admin-managed while making it aware of
-    hidden/internal catalog items
+  - keep PM extension entitlement explicitly admin-managed while making it aware
+    of hidden/internal catalog items
 - Expected changes:
   - consume admin-scoped governance data where needed
-  - preserve authorization editing without leaking PM-only discovery semantics
+  - preserve entitlement editing without leaking PM-only discovery semantics
 - Why this file is required:
-  - it is the current dashboard surface for project extension authorization
+  - it is the current dashboard surface for PM extension entitlement
 
 ### 11. Backend regression tests
 
@@ -182,8 +186,8 @@ Why these files are required:
 
 Purpose:
 
-- prove admin boundary enforcement, PM visibility layering, project authorized
-  filtering, and actor-role spoof denial
+- prove admin boundary enforcement, PM visibility layering, PM-entitled project
+  usable filtering, and actor-role spoof denial
 
 Why these files are required:
 
@@ -192,7 +196,7 @@ Why these files are required:
 ### 12. Frontend regression tests and E2E
 
 - `web/src/lib/extensions-hub.test.ts`
-- `web/src/components/project-extension-authorization-section.test.tsx`
+- `web/src/components/project-extension-entitlement-section.test.tsx`
 - `web/e2e/extensions.spec.ts`
 - `web/e2e/project-extension-operations.spec.ts`
 - `web/e2e/project-skill-governance.spec.ts`
@@ -215,8 +219,8 @@ Why these files are required:
 
 Purpose:
 
-- make the three-layer permission model canonical and cross-link the new spec
-  set
+- make the layered extension governance model canonical and cross-link the new
+  spec set
 
 Why these files are required:
 
@@ -282,7 +286,7 @@ Suggested files:
 - `web/src/lib/api.ts`
 - `web/src/app/extensions/extensions-client-page.tsx`
 - `web/src/app/extensions/[extensionId]/extension-detail-client-page.tsx`
-- `web/src/components/project-extension-authorization-section.tsx`
+- `web/src/components/project-extension-entitlement-section.tsx`
 - related frontend tests and e2e files
 
 Suggested commit message:

@@ -494,6 +494,12 @@ class PlatformExtensionEntitlement(Base):
         nullable=False,
     )
     operator_user_id = Column(String(128), nullable=False)
+    can_assign = Column(Boolean, nullable=False, default=True)
+    can_edit_local_copy = Column(Boolean, nullable=False, default=True)
+    can_pin_version = Column(Boolean, nullable=False, default=True)
+    can_upgrade_version = Column(Boolean, nullable=False, default=True)
+    can_override_source = Column(Boolean, nullable=False, default=False)
+    can_promote_shared = Column(Boolean, nullable=False, default=False)
     created_at = Column(DateTime, server_default=func.now())
     updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
     updated_by = Column(String(128), nullable=False)

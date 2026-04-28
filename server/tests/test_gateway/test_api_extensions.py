@@ -17,7 +17,6 @@ from hive.db.models import (
     ExtensionAssignment,
     PlatformExtensionEntitlement,
     PlatformExtensionGovernance,
-    ProjectExtensionAuthorization,
 )
 from hive.extensions.catalog import MarketplaceSourceRecord, MarketplaceSourceType
 from hive.extensions.hub import LocalExtensionMarketplaceService
@@ -360,36 +359,6 @@ def _build_agent(*, project_id: str = "proj-001", agent_id: str = "keeper:proj-0
     return agent
 
 
-def _build_project_extension_authorization(
-    *,
-    project_id: str = "proj-001",
-    extension_id: str = "plugin.alpha",
-    operator_user_id: str = "",
-    updated_by: str = "ou_admin",
-    can_assign: bool = True,
-    can_edit_local_copy: bool = True,
-    can_pin_version: bool = True,
-    can_upgrade_version: bool = True,
-    can_override_source: bool = False,
-    can_promote_shared: bool = False,
-) -> ProjectExtensionAuthorization:
-    return ProjectExtensionAuthorization(
-        id=1,
-        project_id=project_id,
-        extension_id=extension_id,
-        operator_user_id=operator_user_id,
-        can_assign=can_assign,
-        can_edit_local_copy=can_edit_local_copy,
-        can_pin_version=can_pin_version,
-        can_upgrade_version=can_upgrade_version,
-        can_override_source=can_override_source,
-        can_promote_shared=can_promote_shared,
-        created_at=datetime(2026, 4, 26, 9, 0, 0),
-        updated_at=datetime(2026, 4, 26, 9, 5, 0),
-        updated_by=updated_by,
-    )
-
-
 def _build_platform_extension_governance(
     *,
     extension_id: str = "plugin.alpha",
@@ -410,11 +379,23 @@ def _build_platform_extension_entitlement(
     extension_id: str = "plugin.alpha",
     operator_user_id: str = "ou_pm1",
     updated_by: str = "ou_admin",
+    can_assign: bool = True,
+    can_edit_local_copy: bool = True,
+    can_pin_version: bool = True,
+    can_upgrade_version: bool = True,
+    can_override_source: bool = False,
+    can_promote_shared: bool = False,
 ) -> PlatformExtensionEntitlement:
     return PlatformExtensionEntitlement(
         id=1,
         extension_id=extension_id,
         operator_user_id=operator_user_id,
+        can_assign=can_assign,
+        can_edit_local_copy=can_edit_local_copy,
+        can_pin_version=can_pin_version,
+        can_upgrade_version=can_upgrade_version,
+        can_override_source=can_override_source,
+        can_promote_shared=can_promote_shared,
         created_at=datetime(2026, 4, 28, 9, 0, 0),
         updated_at=datetime(2026, 4, 28, 9, 5, 0),
         updated_by=updated_by,
@@ -502,17 +483,16 @@ def test_archived_project_extension_reads_remain_allowed(tmp_path: Path) -> None
     session.execute.return_value = _scalar_result_many([])
 
     client = TestClient(app)
-    response = client.get("/api/extensions/projects/proj-001/authorizations")
+    response = client.get("/api/extensions/projects/proj-001/authorized")
 
     assert response.status_code == 200
-    assert response.json() == {"items": [], "total": 0}
+    assert response.json()["project_id"] == "proj-001"
+    assert response.json()["total"] > 0
 
 
 @pytest.mark.parametrize(
     ("method", "path", "payload"),
     [
-        ("PUT", "/api/extensions/projects/proj-001/authorizations/plugin.alpha", {}),
-        ("DELETE", "/api/extensions/projects/proj-001/authorizations/plugin.alpha", None),
         (
             "POST",
             "/api/extensions/assign",
@@ -567,6 +547,29 @@ def test_archived_projects_reject_extension_mutations(
     assert response.json()["detail"]["message"].startswith(
         "Project 'proj-001' is archived and read-only."
     )
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "payload"),
+    [
+        ("GET", "/api/extensions/projects/proj-001/authorizations", None),
+        ("PUT", "/api/extensions/projects/proj-001/authorizations/plugin.alpha", {}),
+        ("DELETE", "/api/extensions/projects/proj-001/authorizations/plugin.alpha", None),
+    ],
+)
+def test_project_extension_authorization_routes_are_retired(
+    tmp_path: Path,
+    method: str,
+    path: str,
+    payload: dict[str, object] | None,
+) -> None:
+    app, _service, _session = _build_app(tmp_path)
+
+    client = TestClient(app)
+    response = client.request(method, path, json=payload)
+
+    assert response.status_code == 410
+    assert "retired" in response.json()["detail"]
 
 
 def test_extension_catalog_requires_authentication(tmp_path: Path) -> None:
@@ -978,23 +981,24 @@ def test_remove_extension_marks_record_removed_and_disables_assignments(tmp_path
     assert "plugin.alpha" in audit_row.description
 
 
-def test_update_project_extension_authorization_sets_default_pm_local_copy_rights(tmp_path: Path) -> None:
+def test_update_platform_extension_entitlement_sets_default_pm_local_copy_rights(tmp_path: Path) -> None:
     app, _service, session = _build_app(tmp_path)
-    session.get.side_effect = lambda model, row_id: _build_project() if row_id == "proj-001" else None
-    session.execute.return_value = _scalar_result(None)
+    session.execute.side_effect = [
+        _scalar_result(None),
+        _scalar_result(None),
+    ]
     session.flush = AsyncMock()
 
     client = TestClient(app)
     response = client.put(
-        "/api/extensions/projects/proj-001/authorizations/plugin.alpha",
+        "/api/extensions/entitlements/plugin.alpha/ou_pm1",
         json={"rights": {"can_assign": True}},
     )
 
     assert response.status_code == 200
     payload = response.json()
-    assert payload["project_id"] == "proj-001"
     assert payload["extension_id"] == "plugin.alpha"
-    assert payload["operator_user_id"] is None
+    assert payload["operator_user_id"] == "ou_pm1"
     assert payload["rights"] == {
         "can_assign": True,
         "can_edit_local_copy": True,
@@ -1003,25 +1007,22 @@ def test_update_project_extension_authorization_sets_default_pm_local_copy_right
         "can_override_source": False,
         "can_promote_shared": False,
     }
-    auth_rows = [
-        call.args[0] for call in session.add.call_args_list if isinstance(call.args[0], ProjectExtensionAuthorization)
+    entitlement_rows = [
+        call.args[0] for call in session.add.call_args_list if isinstance(call.args[0], PlatformExtensionEntitlement)
     ]
-    assert len(auth_rows) == 1
-    assert auth_rows[0].can_edit_local_copy is True
+    assert len(entitlement_rows) == 1
+    assert entitlement_rows[0].can_edit_local_copy is True
     audit_rows = [call.args[0] for call in session.add.call_args_list if isinstance(call.args[0], AgentChange)]
-    assert any(row.change_type == "extension_authorization_update" for row in audit_rows)
+    assert any(row.change_type == "extension_entitlement_update" for row in audit_rows)
     session.commit.assert_awaited_once()
 
 
-def test_update_project_extension_authorization_requires_admin(tmp_path: Path) -> None:
+def test_update_platform_extension_entitlement_requires_admin(tmp_path: Path) -> None:
     app, _service, session = _build_app(tmp_path, user_role="pm", user_id="ou_pm1")
-    session.get.side_effect = lambda model, row_id: (
-        _build_project(pm_user_id="ou_pm1") if row_id == "proj-001" else None
-    )
 
     client = TestClient(app)
     response = client.put(
-        "/api/extensions/projects/proj-001/authorizations/plugin.alpha",
+        "/api/extensions/entitlements/plugin.alpha/ou_pm1",
         json={"rights": {"can_assign": True}},
     )
 
@@ -1029,14 +1030,11 @@ def test_update_project_extension_authorization_requires_admin(tmp_path: Path) -
     assert "Only admins" in response.json()["detail"]
 
 
-def test_list_project_extension_authorizations_requires_admin(tmp_path: Path) -> None:
+def test_list_platform_extension_entitlements_requires_admin(tmp_path: Path) -> None:
     app, _service, session = _build_app(tmp_path, user_role="pm", user_id="ou_pm1")
-    session.get.side_effect = lambda model, row_id: (
-        _build_project(pm_user_id="ou_pm1") if row_id == "proj-001" else None
-    )
 
     client = TestClient(app)
-    response = client.get("/api/extensions/projects/proj-001/authorizations")
+    response = client.get("/api/extensions/entitlements")
 
     assert response.status_code == 403
 
@@ -1061,13 +1059,10 @@ def test_list_project_authorized_extensions_filters_to_current_pm(tmp_path: Path
         _build_project(pm_user_id="ou_pm1") if row_id == "proj-001" else None
     )
 
-    visible_auth = _build_project_extension_authorization(
+    entitlement = _build_platform_extension_entitlement(
         extension_id="plugin.alpha",
+        operator_user_id="ou_pm1",
         can_assign=True,
-    )
-    hidden_auth = _build_project_extension_authorization(
-        extension_id="plugin.review",
-        operator_user_id="ou_other_pm",
     )
     assignment = ExtensionAssignment(
         project_id="proj-001",
@@ -1080,11 +1075,13 @@ def test_list_project_authorized_extensions_filters_to_current_pm(tmp_path: Path
         assigned_by="ou_admin",
     )
     session.execute.side_effect = [
-        _scalar_result_many([visible_auth, hidden_auth]),
         _scalar_result_many(
-            [_build_platform_extension_governance(extension_id="plugin.alpha", visibility="published")]
+            [
+                _build_platform_extension_governance(extension_id="plugin.alpha", visibility="published"),
+                _build_platform_extension_governance(extension_id="plugin.review", visibility="published"),
+            ]
         ),
-        _scalar_result_many([]),
+        _scalar_result_many([entitlement]),
         _scalar_result_many([assignment]),
     ]
 
@@ -1097,7 +1094,7 @@ def test_list_project_authorized_extensions_filters_to_current_pm(tmp_path: Path
     assert payload["total"] == 1
     assert payload["items"][0]["catalog"]["extension_id"] == "plugin.alpha"
     assert payload["items"][0]["installed"]["enabled"] is True
-    assert payload["items"][0]["authorization"]["rights"]["can_edit_local_copy"] is True
+    assert payload["items"][0]["entitlement"]["rights"]["can_edit_local_copy"] is True
     assert payload["items"][0]["assignments"][0]["extension_id"] == "plugin.alpha"
 
 
@@ -1106,14 +1103,14 @@ def test_project_authorized_extensions_filters_hidden_platform_visibility_for_pm
     session.get.side_effect = lambda model, row_id: (
         _build_project(pm_user_id="ou_pm1") if row_id == "proj-001" else None
     )
-    authorization = _build_project_extension_authorization(
+    entitlement = _build_platform_extension_entitlement(
         extension_id="plugin.alpha",
+        operator_user_id="ou_pm1",
         can_assign=True,
     )
     session.execute.side_effect = [
-        _scalar_result_many([authorization]),
         _scalar_result_many([_build_platform_extension_governance(extension_id="plugin.alpha", visibility="hidden")]),
-        _scalar_result_many([]),
+        _scalar_result_many([entitlement]),
         _scalar_result_many([]),
     ]
 
@@ -1128,12 +1125,7 @@ def test_project_authorized_extensions_filters_hidden_platform_visibility_for_pm
 def test_project_authorized_extensions_keeps_hidden_platform_visibility_for_admin(tmp_path: Path) -> None:
     app, _service, session = _build_app(tmp_path)
     session.get.side_effect = lambda model, row_id: _build_project() if row_id == "proj-001" else None
-    authorization = _build_project_extension_authorization(
-        extension_id="plugin.alpha",
-        can_assign=True,
-    )
     session.execute.side_effect = [
-        _scalar_result_many([authorization]),
         _scalar_result_many([_build_platform_extension_governance(extension_id="plugin.alpha", visibility="hidden")]),
         _scalar_result_many([]),
         _scalar_result_many([]),
@@ -1143,28 +1135,27 @@ def test_project_authorized_extensions_keeps_hidden_platform_visibility_for_admi
     response = client.get("/api/extensions/projects/proj-001/authorized")
 
     assert response.status_code == 200
-    assert response.json()["total"] == 1
-    assert response.json()["items"][0]["catalog"]["extension_id"] == "plugin.alpha"
+    extension_ids = {item["catalog"]["extension_id"] for item in response.json()["items"]}
+    assert "plugin.alpha" in extension_ids
 
 
-def test_delete_project_extension_authorization_returns_removed_record(tmp_path: Path) -> None:
+def test_delete_platform_extension_entitlement_returns_removed_record(tmp_path: Path) -> None:
     app, _service, session = _build_app(tmp_path)
-    session.get.side_effect = lambda model, row_id: _build_project() if row_id == "proj-001" else None
-    authorization = _build_project_extension_authorization(extension_id="plugin.alpha")
-    session.execute.return_value = _scalar_result(authorization)
+    entitlement = _build_platform_extension_entitlement(extension_id="plugin.alpha", operator_user_id="ou_pm1")
+    session.execute.return_value = _scalar_result(entitlement)
     session.delete = AsyncMock()
     session.flush = AsyncMock()
 
     client = TestClient(app)
-    response = client.delete("/api/extensions/projects/proj-001/authorizations/plugin.alpha")
+    response = client.delete("/api/extensions/entitlements/plugin.alpha/ou_pm1")
 
     assert response.status_code == 200
     payload = response.json()
     assert payload["extension_id"] == "plugin.alpha"
     assert payload["rights"]["can_upgrade_version"] is True
-    session.delete.assert_awaited_once_with(authorization)
+    session.delete.assert_awaited_once_with(entitlement)
     audit_rows = [call.args[0] for call in session.add.call_args_list if isinstance(call.args[0], AgentChange)]
-    assert any(row.change_type == "extension_authorization_revoke" for row in audit_rows)
+    assert any(row.change_type == "extension_entitlement_revoke" for row in audit_rows)
 
 
 def test_assign_extension_to_project(tmp_path: Path) -> None:
@@ -1327,7 +1318,7 @@ def test_assign_extension_rejects_pm_without_project_access(tmp_path: Path) -> N
     assert response.status_code == 403
 
 
-def test_assign_extension_rejects_pm_without_project_authorization(tmp_path: Path) -> None:
+def test_assign_extension_rejects_pm_without_platform_entitlement(tmp_path: Path) -> None:
     app, service, session = _build_app(tmp_path, user_role="pm", user_id="ou_pm1")
     service.install_extension(
         source_id="builtin",
@@ -1358,12 +1349,12 @@ def test_assign_extension_rejects_pm_without_project_authorization(tmp_path: Pat
 
     assert response.status_code == 403
     detail = response.json()["detail"]
-    assert detail["rule_id"] == "extension.authorization.missing"
+    assert detail["rule_id"] == "extension.entitlement.missing"
     audit_rows = [call.args[0] for call in session.add.call_args_list if isinstance(call.args[0], AgentChange)]
     assert any(row.change_type == "extension_policy_gate" for row in audit_rows)
 
 
-def test_assign_extension_allows_pm_with_project_authorization(tmp_path: Path) -> None:
+def test_assign_extension_allows_pm_with_platform_entitlement(tmp_path: Path) -> None:
     app, service, session = _build_app(tmp_path, user_role="pm", user_id="ou_pm1")
     service.install_extension(
         source_id="builtin",
@@ -1379,19 +1370,22 @@ def test_assign_extension_allows_pm_with_project_authorization(tmp_path: Path) -
         return None
 
     session.get.side_effect = _get
-    authorization = _build_project_extension_authorization(
+    entitlement = _build_platform_extension_entitlement(
         extension_id="plugin.alpha",
-        operator_user_id="",
+        operator_user_id="ou_pm1",
         can_assign=True,
     )
+    governance = _build_platform_extension_governance(extension_id="plugin.alpha", visibility="published")
     execute_count = {"value": 0}
 
     async def _execute(*args, **kwargs):
         del args, kwargs
         execute_count["value"] += 1
         if execute_count["value"] == 1:
-            return _scalar_result(authorization)
+            return _scalar_result(entitlement)
         if execute_count["value"] == 2:
+            return _scalar_result(governance)
+        if execute_count["value"] == 3:
             return _scalar_result(None)
         return _scalar_result_many([])
 
@@ -1410,6 +1404,52 @@ def test_assign_extension_allows_pm_with_project_authorization(tmp_path: Path) -
 
     assert response.status_code == 200
     assert response.json()["extension_id"] == "plugin.alpha"
+
+
+def test_assign_extension_rejects_pm_when_platform_visibility_hidden(tmp_path: Path) -> None:
+    app, service, session = _build_app(tmp_path, user_role="pm", user_id="ou_pm1")
+    service.install_extension(
+        source_id="builtin",
+        extension_id="plugin.alpha",
+        version="1.0.0",
+        installed_by="ou_admin",
+    )
+    service.set_enabled(extension_id="plugin.alpha", enabled=True)
+    session.get.side_effect = lambda model, row_id: (
+        _build_project(pm_user_id="ou_pm1") if row_id == "proj-001" else None
+    )
+    entitlement = _build_platform_extension_entitlement(
+        extension_id="plugin.alpha",
+        operator_user_id="ou_pm1",
+        can_assign=True,
+    )
+    governance = _build_platform_extension_governance(extension_id="plugin.alpha", visibility="hidden")
+    execute_count = {"value": 0}
+
+    async def _execute(*args, **kwargs):
+        del args, kwargs
+        execute_count["value"] += 1
+        if execute_count["value"] == 1:
+            return _scalar_result(entitlement)
+        if execute_count["value"] == 2:
+            return _scalar_result(governance)
+        return _scalar_result_many([])
+
+    session.execute.side_effect = _execute
+
+    client = TestClient(app)
+    response = client.post(
+        "/api/extensions/assign",
+        json={
+            "project_id": "proj-001",
+            "extension_id": "plugin.alpha",
+            "version": "1.0.0",
+            "assignment_type": "project",
+        },
+    )
+
+    assert response.status_code == 403
+    assert response.json()["detail"]["rule_id"] == "extension.visibility.hidden"
 
 
 def test_assign_extension_requires_enabled_extension(tmp_path: Path) -> None:
@@ -1503,10 +1543,15 @@ def test_update_extension_assignment_version_allows_pm_upgrade_when_authorized(t
         assigned_at=datetime(2026, 4, 26, 11, 0, 0),
         assigned_by="ou_pm1",
     )
-    authorization = _build_project_extension_authorization(
+    entitlement = _build_platform_extension_entitlement(
         extension_id="skill_pack.document.reader",
+        operator_user_id="ou_pm1",
         can_upgrade_version=True,
         updated_by="ou_admin",
+    )
+    governance = _build_platform_extension_governance(
+        extension_id="skill_pack.document.reader",
+        visibility="published",
     )
     execute_count = {"value": 0}
 
@@ -1516,9 +1561,9 @@ def test_update_extension_assignment_version_allows_pm_upgrade_when_authorized(t
         if execute_count["value"] == 1:
             return _scalar_result(assignment)
         if execute_count["value"] == 2:
-            return _scalar_result(None)
+            return _scalar_result(entitlement)
         if execute_count["value"] == 3:
-            return _scalar_result(authorization)
+            return _scalar_result(governance)
         if execute_count["value"] == 4:
             return _scalar_result_many([assignment])
         return _scalar_result_many([])
@@ -1592,10 +1637,15 @@ def test_update_extension_assignment_version_denies_pm_when_upgrade_right_revoke
         assigned_at=datetime(2026, 4, 26, 11, 0, 0),
         assigned_by="ou_pm1",
     )
-    authorization = _build_project_extension_authorization(
+    entitlement = _build_platform_extension_entitlement(
         extension_id="skill_pack.document.reader",
+        operator_user_id="ou_pm1",
         can_upgrade_version=False,
         updated_by="ou_admin",
+    )
+    governance = _build_platform_extension_governance(
+        extension_id="skill_pack.document.reader",
+        visibility="published",
     )
     execute_count = {"value": 0}
 
@@ -1605,8 +1655,10 @@ def test_update_extension_assignment_version_denies_pm_when_upgrade_right_revoke
         if execute_count["value"] == 1:
             return _scalar_result(assignment)
         if execute_count["value"] == 2:
-            return _scalar_result(None)
-        return _scalar_result(authorization)
+            return _scalar_result(entitlement)
+        if execute_count["value"] == 3:
+            return _scalar_result(governance)
+        return _scalar_result_many([])
 
     session.execute.side_effect = _execute
 
@@ -1622,7 +1674,7 @@ def test_update_extension_assignment_version_denies_pm_when_upgrade_right_revoke
     )
 
     assert response.status_code == 403
-    assert response.json()["detail"]["rule_id"] == "extension.authorization.upgrade_denied"
+    assert response.json()["detail"]["rule_id"] == "extension.entitlement.upgrade_denied"
     assert assignment.version == "0.9.0"
 
 
@@ -1661,10 +1713,15 @@ def test_update_extension_assignment_version_denies_pm_when_pin_right_revoked(tm
         assigned_at=datetime(2026, 4, 26, 11, 0, 0),
         assigned_by="ou_pm1",
     )
-    authorization = _build_project_extension_authorization(
+    entitlement = _build_platform_extension_entitlement(
         extension_id="skill_pack.document.reader",
+        operator_user_id="ou_pm1",
         can_pin_version=False,
         updated_by="ou_admin",
+    )
+    governance = _build_platform_extension_governance(
+        extension_id="skill_pack.document.reader",
+        visibility="published",
     )
     execute_count = {"value": 0}
 
@@ -1674,8 +1731,10 @@ def test_update_extension_assignment_version_denies_pm_when_pin_right_revoked(tm
         if execute_count["value"] == 1:
             return _scalar_result(assignment)
         if execute_count["value"] == 2:
-            return _scalar_result(None)
-        return _scalar_result(authorization)
+            return _scalar_result(entitlement)
+        if execute_count["value"] == 3:
+            return _scalar_result(governance)
+        return _scalar_result_many([])
 
     session.execute.side_effect = _execute
 
@@ -1691,7 +1750,7 @@ def test_update_extension_assignment_version_denies_pm_when_pin_right_revoked(tm
     )
 
     assert response.status_code == 403
-    assert response.json()["detail"]["rule_id"] == "extension.authorization.pin_denied"
+    assert response.json()["detail"]["rule_id"] == "extension.entitlement.pin_denied"
 
 
 def test_update_extension_assignment_version_returns_conflict_for_dirty_local_copy(tmp_path: Path) -> None:
@@ -1735,9 +1794,14 @@ def test_update_extension_assignment_version_returns_conflict_for_dirty_local_co
         assigned_at=datetime(2026, 4, 26, 11, 0, 0),
         assigned_by="ou_pm1",
     )
-    authorization = _build_project_extension_authorization(
+    entitlement = _build_platform_extension_entitlement(
         extension_id="skill_pack.document.reader",
+        operator_user_id="ou_pm1",
         updated_by="ou_admin",
+    )
+    governance = _build_platform_extension_governance(
+        extension_id="skill_pack.document.reader",
+        visibility="published",
     )
     local_dir = tmp_path / "projects" / "proj-001" / "agents" / "keeper__proj-001" / "skills" / "document-reader-pdf"
     (local_dir / "scripts").mkdir(parents=True, exist_ok=True)
@@ -1779,8 +1843,10 @@ def test_update_extension_assignment_version_returns_conflict_for_dirty_local_co
         if execute_count["value"] == 1:
             return _scalar_result(assignment)
         if execute_count["value"] == 2:
-            return _scalar_result(None)
-        return _scalar_result(authorization)
+            return _scalar_result(entitlement)
+        if execute_count["value"] == 3:
+            return _scalar_result(governance)
+        return _scalar_result_many([])
 
     session.execute.side_effect = _execute
 

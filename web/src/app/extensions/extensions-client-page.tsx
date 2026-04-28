@@ -121,6 +121,10 @@ export default function ExtensionsClientPage() {
     typeFilter,
     visibleCatalogQuery.data?.items,
   ]);
+  const visibleCatalogStatusByExtension = useMemo(
+    () => new Map((visibleCatalogQuery.data?.items ?? []).map((item) => [item.catalog.extension_id, item])),
+    [visibleCatalogQuery.data?.items],
+  );
   const governance = useMemo(() => summarizeExtensionGovernance(entries), [entries]);
   const sourceSummary = useMemo(
     () => summarizeMarketplaceSources(sourcesQuery.data?.items ?? []),
@@ -400,6 +404,11 @@ export default function ExtensionsClientPage() {
                   });
                 }}
                 canManagePlatform={isAdmin}
+                policyNote={!isAdmin
+                  ? (visibleCatalogStatusByExtension.get(entry.catalog.extension_id)?.request_access_required
+                      ? t("extensions.page.requestAccessHint")
+                      : t("extensions.page.entitledHint"))
+                  : undefined}
               />
             ))}
           </div>

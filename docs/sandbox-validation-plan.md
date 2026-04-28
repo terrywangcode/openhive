@@ -68,6 +68,8 @@ Current anchors:
 
 - `server/tests/test_container/test_sandbox_command_api.py`
 - `server/tests/test_runtime/test_local_sandbox_backend.py`
+- `server/tests/test_runtime/test_subprocess_env.py`
+- `server/tests/test_runtime/test_command_output.py`
 - `server/tests/test_container/test_sandbox_api.py::test_real_dev_task_lifecycle_reaches_awaiting_approval_and_applies_patch`
 - `server/tests/test_container/test_sandbox_api.py::test_post_dev_task_uses_relay_helper_mode_when_explicitly_configured`
 
@@ -124,6 +126,15 @@ Current anchors:
 - `server/tests/test_k8s/test_sandbox_entrypoint.py::test_sandbox_executes_one_real_command_with_tmp_storage`
 - `server/tests/test_k8s/test_k8s_smoke.py::test_sandbox_executes_one_real_command`
 
+Latest proof:
+
+- 2026-04-28: Docker Desktop Kubernetes context `docker-desktop` ran
+  `HIVE_K8S_SMOKE=1 ... test_k8s_smoke.py -v --tb=short` successfully
+  (`8 passed`). This proved base manifest apply, Gateway/Agent/Sandbox
+  readiness, Gateway and Agent `/healthz`, one real in-cluster sandbox command,
+  and Sandbox-to-Agent NetworkPolicy denial. It did not exercise the live
+  dashboard flow or provider-backed `codex_cli` execution.
+
 ## Proposed Test Matrix
 
 | ID | Layer | Scenario | Setup | Pass Criteria |
@@ -143,6 +154,9 @@ Current anchors:
 | SV-13 | security | Local command API cannot be used as unrestricted shell | sandbox API | rejected commands and network modes fail closed |
 | SV-14 | security | Allowlisted network mode blocks non-allowlisted and vendor destinations | env allowlist | package installs require explicit approved registries and vendor APIs remain blocked |
 | SV-15 | security | Governed `codex` subprocess launch does not inherit gateway/platform secrets | `CodexAdapter` + fake subprocess that echoes env | child env plus collected logs/artifacts omit provider keys, DB creds, and internal secrets |
+| SV-16 | security | Governed command status exposes bounded output previews only | sandbox command API with noisy stdout/stderr | status includes sizes, omitted counts, state, exit code, command id, and retrieval hints; full logs require `/logs` |
+| SV-17 | security | Subprocess env policy scrubs inherited secrets consistently | runtime env helper, CommandRunner, ControlledCommandExecutor, CodexAdapter | inherited provider keys, DB creds, and relay/internal secrets are absent unless explicitly allowlisted |
+| SV-18 | integration | Governed process-session lifecycle is scoped | sandbox command API | project-scoped list/poll/log/cancel works for existing command ids and cross-project access returns not found |
 
 ## Recommended Priority
 
@@ -162,6 +176,9 @@ Current anchors:
 - SV-12 K8s real task smoke
 - SV-13 local command API hardening checks
 - SV-14 network allowlist enforcement
+- SV-16 output preview/log contract
+- SV-17 central env-scrubbing checks
+- SV-18 governed process-session list/poll/log/cancel scoping
 
 ### P2
 

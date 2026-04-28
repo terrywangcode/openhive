@@ -19,7 +19,7 @@ const { apiMocks, MockApiError } = vi.hoisted(() => {
 
   return {
     apiMocks: {
-      listProjectAuthorized: vi.fn(),
+      listProjectUsable: vi.fn(),
       assign: vi.fn(),
       updateAssignmentVersion: vi.fn(),
       unassign: vi.fn(),
@@ -33,7 +33,7 @@ const { apiMocks, MockApiError } = vi.hoisted(() => {
 vi.mock("@/lib/api", () => ({
   ApiError: MockApiError,
   extensionsApi: {
-    listProjectAuthorized: apiMocks.listProjectAuthorized,
+    listProjectUsable: apiMocks.listProjectUsable,
     assign: apiMocks.assign,
     updateAssignmentVersion: apiMocks.updateAssignmentVersion,
     unassign: apiMocks.unassign,
@@ -104,7 +104,7 @@ const baseProject: ProjectDetail = {
 
 describe("ProjectExtensionOperationsSection", () => {
   beforeEach(() => {
-    apiMocks.listProjectAuthorized.mockReset();
+    apiMocks.listProjectUsable.mockReset();
     apiMocks.assign.mockReset();
     apiMocks.updateAssignmentVersion.mockReset();
     apiMocks.unassign.mockReset();
@@ -112,8 +112,8 @@ describe("ProjectExtensionOperationsSection", () => {
     apiMocks.updateInstalledSkillContent.mockReset();
   });
 
-  it("renders an authorization-aware empty state when no extensions are authorized", async () => {
-    apiMocks.listProjectAuthorized.mockResolvedValue({
+  it("renders an entitlement-aware empty state when no extensions are entitled", async () => {
+    apiMocks.listProjectUsable.mockResolvedValue({
       project_id: "proj-001",
       items: [],
       total: 0,
@@ -123,12 +123,12 @@ describe("ProjectExtensionOperationsSection", () => {
       <ProjectExtensionOperationsSection projectId="proj-001" project={baseProject} />,
     );
 
-    expect(await screen.findByText("No extensions are authorized for this project yet.")).toBeInTheDocument();
-    expect(screen.getByText("Ask an admin to authorize and install an extension before assigning it here.")).toBeInTheDocument();
+    expect(await screen.findByText("No extensions are entitled for this PM yet.")).toBeInTheDocument();
+    expect(screen.getByText("Ask an admin to grant this PM extension access and install the extension before assigning it here.")).toBeInTheDocument();
   });
 
   it("shows extension-managed local copies and disables edit when the right is revoked", async () => {
-    apiMocks.listProjectAuthorized.mockResolvedValue({
+    apiMocks.listProjectUsable.mockResolvedValue({
       project_id: "proj-001",
       total: 1,
       items: [
@@ -163,10 +163,9 @@ describe("ProjectExtensionOperationsSection", () => {
             local_runtime_ref: null,
             error: null,
           },
-          authorization: {
-            project_id: "proj-001",
+          entitlement: {
             extension_id: "skill_pack.document.reader",
-            operator_user_id: null,
+            operator_user_id: "pm-user",
             rights: {
               can_assign: true,
               can_edit_local_copy: false,
@@ -200,7 +199,7 @@ describe("ProjectExtensionOperationsSection", () => {
   });
 
   it("updates an assigned extension to the installed version from extension context", async () => {
-    apiMocks.listProjectAuthorized.mockResolvedValue({
+    apiMocks.listProjectUsable.mockResolvedValue({
       project_id: "proj-001",
       total: 1,
       items: [
@@ -235,10 +234,9 @@ describe("ProjectExtensionOperationsSection", () => {
             local_runtime_ref: null,
             error: null,
           },
-          authorization: {
-            project_id: "proj-001",
+          entitlement: {
             extension_id: "skill_pack.document.reader",
-            operator_user_id: null,
+            operator_user_id: "pm-user",
             rights: {
               can_assign: true,
               can_edit_local_copy: true,

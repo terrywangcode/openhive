@@ -23,8 +23,8 @@ The marketplace model must support all of the following:
 - public community extensions
 - private organization-specific extensions
 - experimental or draft extensions
-- controlled installation by admins or project owners
-- policy-aware assignment of extensions to agents and projects
+- controlled installation by admins
+- policy-aware PM entitlement and assignment of extensions to agents and projects
 
 It must also avoid two failure modes:
 
@@ -66,13 +66,13 @@ Responsibilities:
 
 - list built-in extensions through admin platform-management APIs
 - expose a separate PM-visible directory filtered by platform visibility and
-  PM entitlement
+  annotated with PM entitlement state
 - list installed extensions
 - import or sync extension indexes
 - install extensions into the instance
 - enable or disable extensions
 - assign extensions, bundles, or blueprints to projects and agents
-- manage project-scoped extension authorization for PM-facing project operations
+- manage PM user extension entitlements for PM-facing project operations
 - apply trust-tier and policy checks before activation
 
 ### 2. Community Marketplace
@@ -148,9 +148,10 @@ OpenHive now separates four concerns:
 
 - platform governance — whether admins have installed/enabled the extension and
   whether the listing is `hidden`, `internal`, or `published`
-- PM visibility / entitlement — whether a PM can discover the extension before
-  a project authorization decision
-- project authorization — whether a PM may assign or customize the extension in one project
+- PM visibility — whether a PM can discover the extension
+- PM entitlement — whether a PM may assign or customize the extension across
+  projects they manage
+- project/agent access — whether the PM controls the target project or agent
 - concrete assignment — which Keeper or Scout target currently carries the extension-derived runtime copy
 
 This keeps PM-facing project operations extension-first without collapsing the
@@ -161,10 +162,13 @@ an admin/system compatibility layer, not the PM product catalog.
 
 ### What Users See In The Dashboard
 
-Admins and project owners should interact with one in-product `Extension Hub`.
+Admins and PMs interact with role-scoped views of one in-product `Extension Hub`.
+Admins manage instance lifecycle, sources, visibility, and PM entitlements;
+PMs browse visible entries and assign entitled extensions to projects or agents
+they manage.
 
-That UI should show extensions from multiple sources in one place, similar to
-VS Code:
+The admin UI should show extensions from multiple sources in one place, similar
+to VS Code:
 
 - Built-in
 - Community

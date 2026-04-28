@@ -275,14 +275,17 @@ Admin reads platform visibility state for catalog entries.
 
 `PUT /api/extensions/governance/{extension_id}`
 
-Admin sets the platform visibility state and PM entitlements.
+Admin sets the platform visibility state. The optional
+`entitled_operator_user_ids` compatibility field grants default PM usage rights
+for listed users; new clients should use `/api/extensions/entitlements`.
 
 Visibility values:
 
 - `hidden` — admin-only listing
-- `internal` — visible only to explicitly entitled PMs
-- `published` — visible to all logged-in PMs, still subject to project
-  authorization before use
+- `internal` — PM-visible inside the platform, still requiring PM entitlement
+  before use
+- `published` — PM-visible in the general platform catalog, still requiring PM
+  entitlement before use
 
 Suggested request:
 
@@ -296,9 +299,34 @@ class UpdatePlatformExtensionGovernanceRequest(BaseModel):
 
 `GET /api/extensions/visible-catalog`
 
-Returns only extensions visible to the current PM at the platform layer.
-This is discovery only; assignment and local-copy operations still require
-project authorization through `/api/extensions/projects/{project_id}/authorized`.
+Returns extensions visible to the current PM at the platform layer. Items also
+include the current PM's entitlement record when access has been granted, or
+`request_access_required=true` when the listing is visible but the PM must ask
+an admin for permission.
+
+### 3.5c Platform Extension Entitlements
+
+`GET /api/extensions/entitlements`
+
+Admin lists PM user extension entitlements. Optional query filters:
+`extension_id` and `operator_user_id`.
+
+`PUT /api/extensions/entitlements/{extension_id}/{operator_user_id}`
+
+Admin grants or updates one PM user's usage rights for an extension.
+
+`DELETE /api/extensions/entitlements/{extension_id}/{operator_user_id}`
+
+Admin revokes one PM user's extension usage rights.
+
+Entitlement rights:
+
+- `can_assign`
+- `can_edit_local_copy`
+- `can_pin_version`
+- `can_upgrade_version`
+- `can_override_source`
+- `can_promote_shared`
 
 ### 3.6 Assign Extension To Project Or Agent
 
@@ -320,46 +348,31 @@ class AssignExtensionRequest(BaseModel):
     agent_id: str | None = None
 ```
 
-### 3.6a Project Extension Authorization
+### 3.6a Retired Project Extension Authorization
 
 `GET /api/extensions/projects/{project_id}/authorizations`
 
-Admin reads the project-scoped authorization records.
+Retired compatibility lane. The route returns `410 Gone`; admin grants
+extension permissions to PM users through `/api/extensions/entitlements`.
 
 `PUT /api/extensions/projects/{project_id}/authorizations/{extension_id}`
 
-Admin creates or updates one authorization record that is distinct from the
-installed-extension record and from concrete assignment rows.
-
-Suggested response payload fields:
-
-- `project_id`
-- `extension_id`
-- `operator_user_id`
-- `rights.can_assign`
-- `rights.can_edit_local_copy`
-- `rights.can_pin_version`
-- `rights.can_upgrade_version`
-- `rights.can_override_source`
-- `rights.can_promote_shared`
-- `created_at`
-- `updated_at`
-- `updated_by`
+Retired compatibility lane. The route returns `410 Gone`.
 
 `DELETE /api/extensions/projects/{project_id}/authorizations/{extension_id}`
 
-Admin revokes one authorization record.
+Retired compatibility lane. The route returns `410 Gone`.
 
-### 3.6b List PM-Visible Authorized Extensions
+### 3.6b List PM-Usable Extensions
 
 `GET /api/extensions/projects/{project_id}/authorized`
 
-Returns only the extensions visible to the current operator in the current
-project, plus the matching authorization record and any concrete assignment
+Returns only the extensions usable by the current operator in the current
+project, plus the matching PM entitlement record and any concrete assignment
 rows.
 
-For non-admin callers this endpoint applies both project authorization and
-platform visibility/entitlement. This is the PM-facing project install source.
+For non-admin callers this endpoint applies platform visibility, PM user
+entitlement, and normal project access. This is the PM-facing project install source.
 It intentionally replaces the raw skill-catalog view as the normal PM dashboard
 abstraction.
 

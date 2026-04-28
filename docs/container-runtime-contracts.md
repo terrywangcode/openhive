@@ -51,6 +51,15 @@ For clarity:
 - the default `codex_cli` adapter now scrubs inherited secret env before
   launch, but it can now also opt in to a narrow provider-env allowlist from
   the sandbox runtime env when operators need real `codex_cli` execution
+- subprocess env construction is centralized for governed runtime paths:
+  inherited provider keys, database credentials, gateway/internal secrets, and
+  app credentials are scrubbed unless a documented direct-env allowlist names
+  the key
+- sandbox command status includes bounded stdout/stderr previews with sizes,
+  omitted counts, state, exit code, command id, and retrieval hints; full logs
+  remain available only through explicit log retrieval
+- the governed process-session lifecycle is list, poll, log, and cancel over
+  existing sandbox command ids, not an arbitrary terminal or shell creation API
 - when an operator also supplies sandbox runtime provider metadata such as a
   provider id and base URL, the sandbox entrypoint can materialize a minimal
   runtime `~/.codex/config.toml` under the writable sandbox home so the default

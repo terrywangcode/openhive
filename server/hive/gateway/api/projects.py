@@ -112,9 +112,10 @@ from hive.db.models import (
     ConversationSession,
     ExtensionAssignment,
     Group,
+    PlatformExtensionEntitlement,
+    PlatformExtensionGovernance,
     Project,
     ProjectChannel,
-    ProjectExtensionAuthorization,
     PromptTestResult,
     SignalQueue,
 )
@@ -145,7 +146,7 @@ from hive.db.queries import (
 )
 from hive.db.scoped import ScopedDB
 from hive.errors import ConfigError, NotFoundError
-from hive.extensions.policy import normalize_project_extension_authorization_rights
+from hive.extensions.policy import normalize_platform_extension_entitlement_rights
 from hive.governance.change_control import GovernedChangeService
 from hive.governance.post_run_review import (
     DurableFactCandidateGovernanceService,
@@ -329,8 +330,7 @@ class _ExtensionAssignmentRow(Protocol):
     assigned_by: str
 
 
-class _ProjectExtensionAuthorizationRow(Protocol):
-    project_id: str
+class _PlatformExtensionEntitlementRow(Protocol):
     extension_id: str
     operator_user_id: str
     can_assign: bool
@@ -339,6 +339,11 @@ class _ProjectExtensionAuthorizationRow(Protocol):
     can_upgrade_version: bool
     can_override_source: bool
     can_promote_shared: bool
+
+
+class _PlatformExtensionGovernanceRow(Protocol):
+    extension_id: str
+    visibility: str
 
 
 @dataclass(frozen=True)
@@ -979,12 +984,6 @@ def _serialize_optional_json_map(value: object) -> JsonMap | None:
 
 def _as_extension_assignment_row(row: ExtensionAssignment) -> _ExtensionAssignmentRow:
     return cast(_ExtensionAssignmentRow, row)
-
-
-def _as_project_extension_authorization_row(
-    row: ProjectExtensionAuthorization,
-) -> _ProjectExtensionAuthorizationRow:
-    return cast(_ProjectExtensionAuthorizationRow, row)
 
 
 def _serialize_extension_assignment_type(value: object) -> _ExtensionAssignmentType:
@@ -2613,29 +2612,29 @@ def _require_override_mode_for_direct_admin_mutation(
         )
 
 
-async def _resolve_project_extension_authorization_for_user(
+async def _resolve_platform_extension_entitlement_for_user(
     *,
     session: AsyncSession,
-    project_id: str,
     extension_id: str,
     operator_user_id: str,
-) -> ProjectExtensionAuthorization | None:
+) -> PlatformExtensionEntitlement | None:
     result = await session.execute(
-        select(ProjectExtensionAuthorization).where(
-            ProjectExtensionAuthorization.project_id == project_id,
-            ProjectExtensionAuthorization.extension_id == extension_id,
-            ProjectExtensionAuthorization.operator_user_id == operator_user_id,
+        select(PlatformExtensionEntitlement).where(
+            PlatformExtensionEntitlement.extension_id == extension_id,
+            PlatformExtensionEntitlement.operator_user_id == operator_user_id,
         )
     )
-    specific = result.scalars().first()
-    if specific is not None:
-        return specific
+    return result.scalars().first()
 
+
+async def _resolve_platform_extension_governance(
+    *,
+    session: AsyncSession,
+    extension_id: str,
+) -> PlatformExtensionGovernance | None:
     result = await session.execute(
-        select(ProjectExtensionAuthorization).where(
-            ProjectExtensionAuthorization.project_id == project_id,
-            ProjectExtensionAuthorization.extension_id == extension_id,
-            ProjectExtensionAuthorization.operator_user_id == "",
+        select(PlatformExtensionGovernance).where(
+            PlatformExtensionGovernance.extension_id == extension_id,
         )
     )
     return result.scalars().first()
@@ -2650,6 +2649,7 @@ async def _require_pm_extension_edit_right(
     target_agent_id: str,
     context: _InstalledSkillMutationContext,
 ) -> None:
+    del project_id
     actor_role = cast(Literal["pm", "admin", "system"], current_user.get("role") or "pm")
     if actor_role != "pm":
         return
@@ -2658,30 +2658,37 @@ async def _require_pm_extension_edit_right(
             status_code=403,
             detail=(
                 f"PMs may edit installed local copies only for extension-managed assignments. "
-                f"Skill '{skill_name}' on target agent {target_agent_id} is not linked to an authorized extension."
+                f"Skill '{skill_name}' on target agent {target_agent_id} is not linked to a PM-entitled extension."
             ),
         )
 
     blocked_extensions: list[str] = []
     operator_user_id = str(current_user.get("user_id") or "")
     for extension_id in context.managed_extension_ids:
-        authorization = await _resolve_project_extension_authorization_for_user(
+        entitlement = await _resolve_platform_extension_entitlement_for_user(
             session=session,
-            project_id=project_id,
             extension_id=extension_id,
             operator_user_id=operator_user_id,
         )
-        if authorization is None:
+        if entitlement is None:
             blocked_extensions.append(extension_id)
             continue
-        rights = normalize_project_extension_authorization_rights(
+        governance = await _resolve_platform_extension_governance(
+            session=session,
+            extension_id=extension_id,
+        )
+        if governance is None or cast(_PlatformExtensionGovernanceRow, governance).visibility == "hidden":
+            blocked_extensions.append(extension_id)
+            continue
+        entitlement_row = cast(_PlatformExtensionEntitlementRow, entitlement)
+        rights = normalize_platform_extension_entitlement_rights(
             {
-                "can_assign": _as_project_extension_authorization_row(authorization).can_assign,
-                "can_edit_local_copy": _as_project_extension_authorization_row(authorization).can_edit_local_copy,
-                "can_pin_version": _as_project_extension_authorization_row(authorization).can_pin_version,
-                "can_upgrade_version": _as_project_extension_authorization_row(authorization).can_upgrade_version,
-                "can_override_source": _as_project_extension_authorization_row(authorization).can_override_source,
-                "can_promote_shared": _as_project_extension_authorization_row(authorization).can_promote_shared,
+                "can_assign": entitlement_row.can_assign,
+                "can_edit_local_copy": entitlement_row.can_edit_local_copy,
+                "can_pin_version": entitlement_row.can_pin_version,
+                "can_upgrade_version": entitlement_row.can_upgrade_version,
+                "can_override_source": entitlement_row.can_override_source,
+                "can_promote_shared": entitlement_row.can_promote_shared,
             }
         )
         if not rights.can_edit_local_copy:
@@ -2693,7 +2700,7 @@ async def _require_pm_extension_edit_right(
             status_code=403,
             detail=(
                 f"PM edit access is denied for installed skill '{skill_name}' on target agent {target_agent_id}. "
-                f"Missing project extension edit rights: {blocked_list}."
+                f"Missing PM extension edit entitlement: {blocked_list}."
             ),
         )
 

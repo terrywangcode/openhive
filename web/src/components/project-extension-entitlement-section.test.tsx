@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DashboardLanguageProvider } from "@/lib/dashboard-language-provider";
 import type { ExtensionCatalogRecord, ProjectDetail } from "@/types/api";
-import { ProjectExtensionAuthorizationSection } from "./project-extension-authorization-section";
+import { ProjectExtensionEntitlementSection } from "./project-extension-entitlement-section";
 
 const { apiMocks, MockApiError } = vi.hoisted(() => {
   class MockApiError extends Error {
@@ -21,9 +21,9 @@ const { apiMocks, MockApiError } = vi.hoisted(() => {
     apiMocks: {
       listCatalog: vi.fn(),
       listInstalled: vi.fn(),
-      listProjectAuthorizations: vi.fn(),
-      updateProjectAuthorization: vi.fn(),
-      deleteProjectAuthorization: vi.fn(),
+      listEntitlements: vi.fn(),
+      updateEntitlement: vi.fn(),
+      deleteEntitlement: vi.fn(),
       listUsers: vi.fn(),
     },
     MockApiError,
@@ -35,9 +35,9 @@ vi.mock("@/lib/api", () => ({
   extensionsApi: {
     listCatalog: apiMocks.listCatalog,
     listInstalled: apiMocks.listInstalled,
-    listProjectAuthorizations: apiMocks.listProjectAuthorizations,
-    updateProjectAuthorization: apiMocks.updateProjectAuthorization,
-    deleteProjectAuthorization: apiMocks.deleteProjectAuthorization,
+    listEntitlements: apiMocks.listEntitlements,
+    updateEntitlement: apiMocks.updateEntitlement,
+    deleteEntitlement: apiMocks.deleteEntitlement,
   },
   adminApi: {
     listUsers: apiMocks.listUsers,
@@ -85,7 +85,7 @@ const baseProject: ProjectDetail = {
   recent_changes: [],
 };
 
-describe("ProjectExtensionAuthorizationSection", () => {
+describe("ProjectExtensionEntitlementSection", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     apiMocks.listCatalog.mockResolvedValue({
@@ -108,7 +108,7 @@ describe("ProjectExtensionAuthorizationSection", () => {
         },
       ],
     });
-    apiMocks.listProjectAuthorizations.mockResolvedValue({
+    apiMocks.listEntitlements.mockResolvedValue({
       items: [],
       total: 0,
     });
@@ -124,8 +124,7 @@ describe("ProjectExtensionAuthorizationSection", () => {
         created_at: "2025-01-01T00:00:00Z",
       },
     ]);
-    apiMocks.updateProjectAuthorization.mockResolvedValue({
-      project_id: "proj-001",
+    apiMocks.updateEntitlement.mockResolvedValue({
       extension_id: "skill_pack.document.reader",
       operator_user_id: "pm-user",
       rights: {
@@ -144,18 +143,17 @@ describe("ProjectExtensionAuthorizationSection", () => {
 
   it("grants a catalog extension to the project PM with default PM rights", async () => {
     renderWithProviders(
-      <ProjectExtensionAuthorizationSection projectId="proj-001" project={baseProject} />,
+      <ProjectExtensionEntitlementSection projectId="proj-001" project={baseProject} />,
     );
 
     await screen.findByText("Document Reader Skills");
     await userEvent.click(screen.getByRole("button", { name: "Grant extension" }));
 
     await waitFor(() => {
-      expect(apiMocks.updateProjectAuthorization).toHaveBeenCalledWith(
-        "proj-001",
+      expect(apiMocks.updateEntitlement).toHaveBeenCalledWith(
         "skill_pack.document.reader",
+        "pm-user",
         {
-          operator_user_id: "pm-user",
           rights: {
             can_assign: true,
             can_edit_local_copy: true,
@@ -170,11 +168,10 @@ describe("ProjectExtensionAuthorizationSection", () => {
   });
 
   it("loads an existing grant and revokes it from the current grants list", async () => {
-    apiMocks.listProjectAuthorizations.mockResolvedValue({
+    apiMocks.listEntitlements.mockResolvedValue({
       total: 1,
       items: [
         {
-          project_id: "proj-001",
           extension_id: "skill_pack.document.reader",
           operator_user_id: "pm-user",
           rights: {
@@ -191,8 +188,7 @@ describe("ProjectExtensionAuthorizationSection", () => {
         },
       ],
     });
-    apiMocks.deleteProjectAuthorization.mockResolvedValue({
-      project_id: "proj-001",
+    apiMocks.deleteEntitlement.mockResolvedValue({
       extension_id: "skill_pack.document.reader",
       operator_user_id: "pm-user",
       rights: {},
@@ -202,7 +198,7 @@ describe("ProjectExtensionAuthorizationSection", () => {
     });
 
     renderWithProviders(
-      <ProjectExtensionAuthorizationSection projectId="proj-001" project={baseProject} />,
+      <ProjectExtensionEntitlementSection projectId="proj-001" project={baseProject} />,
     );
 
     expect(await screen.findByText("PM pm-user")).toBeInTheDocument();
@@ -213,8 +209,7 @@ describe("ProjectExtensionAuthorizationSection", () => {
     await userEvent.click(screen.getByRole("button", { name: "Revoke" }));
 
     await waitFor(() => {
-      expect(apiMocks.deleteProjectAuthorization).toHaveBeenCalledWith(
-        "proj-001",
+      expect(apiMocks.deleteEntitlement).toHaveBeenCalledWith(
         "skill_pack.document.reader",
         "pm-user",
       );
