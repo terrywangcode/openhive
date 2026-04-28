@@ -219,6 +219,29 @@ Proof caveat: this slice proves reusable guardrail result types only. Wiring
 guardrail events into the runtime loop and replacing existing validators with
 staged guardrail calls are follow-up implementation slices.
 
+### Observability taxonomy
+
+Runtime event categories and span operation names are stable enough for backend
+tests, audit logs, and future dashboard timelines to share a vocabulary.
+
+Source-tested event categories:
+
+- `run`, `prompt`, `turn`, `llm`, `tool`, `approval`, `memory`, `context`,
+  `guardrail`, `delegation`, `sandbox`, and `review`
+- implementation-support categories such as `hook`, `skill`, and `checkpoint`
+  may also appear when those phases run
+
+Source-tested span operations:
+
+- `agent.run`, `agent.turn`, `llm.chat`, `tool.plan`, `tool.execute`,
+  `tool.approval`, `memory.recall`, `memory.compaction`, `guardrail.input`,
+  `guardrail.tool_input`, `guardrail.tool_output`,
+  `guardrail.response_output`, `sandbox.exec`, and `post_run_review`
+
+Payloads must stay bounded and must not include raw prompts, raw provider
+requests, reusable secrets, or unbounded tool output. Dashboard timeline
+rendering remains a future API/UI proof item.
+
 ### Post-run review candidates
 
 Post-run review candidates are a runtime-managed continuity lane, not an
