@@ -27,7 +27,9 @@ from hive.agent.tools.orchestration import (
     PreparedToolCall,
     ToolArtifactClass,
     ToolExecutionEnvelope,
+    ToolExecutionPlan,
     ToolProgressEvent,
+    build_tool_execution_plan,
     classify_tool_artifact,
     partition_tool_calls,
     tool_interrupt_behavior,
@@ -293,6 +295,7 @@ class ToolRegistry:
         self._last_notify_pm_issue_key: str | None = None
         self._starter_extension_entries_cache: dict[str, dict[str, object]] | None = None
         self._target_enabled_extension_ids: set[str] = set()
+        self._last_execution_plan: ToolExecutionPlan | None = None
 
         for name in tool_names:
             tool_cls = TOOL_REGISTRY.get(name)
@@ -395,10 +398,18 @@ class ToolRegistry:
         envelopes = await self.execute_envelopes(tool_calls)
         return [envelope.to_message() for envelope in envelopes]
 
-    async def execute_envelopes(self, tool_calls: list[ToolCall]) -> list[ToolExecutionEnvelope]:
+    async def execute_envelopes(
+        self,
+        tool_calls: list[ToolCall],
+        *,
+        plan: ToolExecutionPlan | None = None,
+        run_id: str = "",
+        turn: int = 0,
+    ) -> list[ToolExecutionEnvelope]:
         """Execute tool calls with conservative orchestration and typed envelopes."""
         self._refresh_target_enabled_extensions_from_runtime_state()
         self._configure_discoverability()
+        self._last_execution_plan = plan or self.plan_execution(tool_calls, run_id=run_id, turn=turn)
         results: list[ToolExecutionEnvelope] = []
         prepared_calls: list[PreparedToolCall] = []
 
@@ -469,6 +480,37 @@ class ToolRegistry:
             results.extend(batch_results)
 
         return results
+
+    def plan_execution(
+        self,
+        tool_calls: list[ToolCall],
+        *,
+        run_id: str,
+        turn: int,
+        completed_tool_call_ids: set[str] | frozenset[str] | None = None,
+        approval_required_tool_names: set[str] | frozenset[str] | None = None,
+    ) -> ToolExecutionPlan:
+        """Return a bounded pre-execution plan without running tool side effects."""
+        self._refresh_target_enabled_extensions_from_runtime_state()
+        self._configure_discoverability()
+        blocked_reasons = {
+            call.name: reason
+            for call in tool_calls
+            if (reason := self._blocked_runtime_gated_tool_reason(call.name)) is not None
+        }
+        plan = build_tool_execution_plan(
+            run_id=run_id,
+            turn=turn,
+            tool_calls=tool_calls,
+            available_tools=self._tools,
+            scope=self.scope,
+            validator=self._validator,
+            blocked_tool_reasons=blocked_reasons,
+            completed_tool_call_ids=completed_tool_call_ids,
+            approval_required_tool_names=approval_required_tool_names,
+        )
+        self._last_execution_plan = plan
+        return plan
 
     async def _execute_batch(
         self,

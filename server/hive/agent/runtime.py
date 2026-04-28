@@ -12,6 +12,7 @@ Design references:
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import os
 import re
@@ -489,7 +490,26 @@ class HiveAgent:
                     turn=turn,
                     tools=[tc.name for tc in resp.tool_calls],
                 )
-                raw_tool_envelopes = await self.tools.execute_envelopes(resp.tool_calls)
+                tool_plan = None
+                plan_execution = getattr(self.tools, "plan_execution", None)
+                if callable(plan_execution) and not inspect.iscoroutinefunction(plan_execution):
+                    async with span("tool.plan", project_id=self.scope.project_id, agent_id=self.config.agent_id):
+                        tool_plan = plan_execution(
+                            resp.tool_calls,
+                            run_id=self._active_run_id,
+                            turn=turn,
+                        )
+                    await self._record_run_event(
+                        "tool",
+                        "tool_plan_created",
+                        tool_plan.to_summary(),
+                    )
+                raw_tool_envelopes = await self.tools.execute_envelopes(
+                    resp.tool_calls,
+                    plan=tool_plan,
+                    run_id=self._active_run_id,
+                    turn=turn,
+                )
                 tool_result_chars = sum(
                     envelope.raw_size_chars or len(envelope.content) for envelope in raw_tool_envelopes
                 )

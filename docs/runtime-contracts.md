@@ -149,6 +149,32 @@ serialization, reload, transitions, and completed-call ledger by backend tests.
 It does not yet claim live dashboard/operator approval resume, distributed
 locking, or duplicate-skip execution inside `HiveAgent`.
 
+### ToolExecutionPlan records
+
+`ToolExecutionPlan` is the source-tested pre-side-effect decision boundary for
+model-requested tool calls. The runtime now creates a bounded plan before
+calling the existing `ToolRegistry` execution path.
+
+Current source-tested behavior:
+
+- each planned call records run id, turn, tool-use id, tool name, capability
+  ids, argument preview/hash, idempotency key, decision status, and approval
+  policy metadata
+- statuses include `ready`, `requires_approval`, `blocked`, `completed`,
+  `skipped_duplicate`, `failed`, and `rejected`
+- unknown tools and validator-blocked calls are represented as planned
+  rejected/blocked decisions instead of only appearing after execution
+- duplicate-completed calls can be identified from a completed tool-call id
+  ledger, but runtime duplicate skipping is a later slice
+- argument previews and decision reasons are sanitized and bounded; raw
+  provider requests, secrets, and unbounded tool outputs are not stored in the
+  plan
+
+Proof caveat: this slice proves planning and runtime pre-execution plan
+creation with backend tests while preserving current execution behavior.
+Approval interruption and duplicate-skip execution are not live until the
+follow-up RunState integration slices land.
+
 ### Post-run review candidates
 
 Post-run review candidates are a runtime-managed continuity lane, not an
