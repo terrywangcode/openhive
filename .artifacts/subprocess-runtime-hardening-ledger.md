@@ -79,3 +79,14 @@
 - files changed: `docs/runtime-contracts.md`, `docs/sandbox-validation-plan.md`, `docs/container-runtime-contracts.md`, `docs/release-acceptance-test-plan.md`, `.artifacts/subprocess-runtime-hardening-ledger.md`, `docs/issue-drafts/subprocess-runtime-hardening-gap-closure-codex-checklist.md`
 - tests run: none; docs-only alignment over source-tested behavior from Phases B-G
 - remaining follow-up: live/K8s/provider proof remains `blocked_by_environment` until a real sandbox/backend/dashboard/K8s environment is provided and run.
+
+## Phase I - Final Validation And Stop Conditions
+
+- status: `done`
+- proof level: `tested`
+- files changed: `.artifacts/subprocess-runtime-hardening-ledger.md`, `docs/issue-drafts/subprocess-runtime-hardening-gap-closure-codex-checklist.md`
+- tests run:
+  - `cd server && /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m pytest tests/test_runtime/test_subprocess_env.py tests/test_runtime/test_command_output.py tests/test_runtime/test_command_runner.py tests/test_runtime/test_local_command_service.py tests/test_skills/test_pipeline.py tests/test_skills/test_pipeline_extra.py tests/test_acceptance/test_scenario_scout_skill.py tests/test_container/test_sandbox_command_api.py tests/test_container/test_dev_task_backends.py tests/test_agent/test_tools/test_project_command_executor.py tests/test_agent/test_tools/test_tool_orchestration.py -v` (86 passed)
+  - `cd server && /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m ruff check hive/runtime/subprocess_env.py hive/runtime/command_output.py hive/runtime/command_runner.py hive/skills/pipeline.py hive/sandbox/local_command_service.py hive/sandbox/api.py hive/security/command_executor.py hive/container/dev_task_backends.py hive/agent/tools/orchestration.py hive/agent/tools/registry.py tests/test_runtime/test_subprocess_env.py tests/test_runtime/test_command_output.py tests/test_skills/test_pipeline_extra.py tests/test_container/test_sandbox_command_api.py tests/test_container/test_dev_task_backends.py tests/test_agent/test_tools/test_project_command_executor.py tests/test_agent/test_tools/test_tool_orchestration.py`
+  - `cd /Users/terrywong/Downloads/vibe_coding/openhive && /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python scripts/verify/trust_boundary.py --python-executable /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python` (9 passed)
+- remaining follow-up: live dashboard, live provider-backed `codex_cli`, and K8s proof were not run in this local source-test pass and remain `blocked_by_environment`.
