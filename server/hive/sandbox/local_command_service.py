@@ -137,7 +137,6 @@ class SandboxLocalCommandService:
             timeout_seconds=timeout_seconds,
         )
         self._write_metadata(effective_layout, metadata)
-        launch_env = {**metadata.env, **launch_secret_env}
         raw_handle = await self._command_runner.start(
             CommandRunSpec(
                 command=metadata.command,
@@ -148,7 +147,9 @@ class SandboxLocalCommandService:
                 pid_path=str(effective_layout.pid_file),
                 cancel_path=str(effective_layout.cancel_file),
                 timeout_path=str(effective_layout.timeout_file),
-                env=launch_env,
+                env=metadata.env,
+                secret_env=launch_secret_env,
+                allowed_env_names=frozenset(launch_secret_env),
                 inherit_parent_env=metadata.inherit_parent_env,
                 timeout_seconds=metadata.timeout_seconds,
             )
@@ -165,6 +166,7 @@ class SandboxLocalCommandService:
             cancel_path=raw_handle.cancel_path,
             timeout_path=raw_handle.timeout_path,
             started_at=metadata.created_at,
+            env_policy=raw_handle.env_policy,
         )
         self._handles[effective_command_id] = stable_handle
         return SandboxCommandStatus(

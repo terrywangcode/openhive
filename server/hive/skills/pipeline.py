@@ -326,6 +326,7 @@ class SkillPipeline:
                         cancel_path=str(runtime_dir / "cancel"),
                         timeout_path=str(runtime_dir / "timeout"),
                         timeout_seconds=timeout_seconds,
+                        inherit_parent_env=False,
                     )
                 )
                 await self._emit_event(
@@ -337,6 +338,7 @@ class SkillPipeline:
                         "command": list(command),
                         "cwd": str(cwd),
                         "timeout_seconds": timeout_seconds,
+                        "env_policy": handle.env_policy.to_event_payload(),
                     },
                 )
 

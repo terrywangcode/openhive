@@ -39,3 +39,28 @@ Started: 2026-04-28
 ### First Implementation Slice Chosen
 
 Source inspection confirms the P0 gap from the spec: skill subprocesses reach `CommandRunner` without setting `inherit_parent_env=False`, while `CommandRunner._build_env()` currently merges the full parent environment when inheritance is enabled. The next slice is therefore Phase 1 + Phase 2 narrowly scoped to `server/hive/runtime/subprocess_env.py`, `server/hive/runtime/command_runner.py`, `server/hive/skills/pipeline.py`, and targeted runtime/skill tests.
+
+
+## Slice 1 - Secret-Safe Skill Subprocess Env
+
+- status: `done`
+- proof level: `tested`
+- files changed:
+  - `server/hive/runtime/subprocess_env.py`
+  - `server/hive/runtime/command_runner.py`
+  - `server/hive/sandbox/local_command_service.py`
+  - `server/hive/skills/pipeline.py`
+  - `server/tests/test_runtime/test_subprocess_env.py`
+  - `server/tests/test_skills/test_skill_subprocess_env.py`
+  - `docs/issue-drafts/subprocess-runtime-hardening-implementation-checklist.md`
+  - `.artifacts/subprocess-runtime-hardening-ledger.md`
+- tests run:
+  - `/Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m pytest tests/test_runtime/test_subprocess_env.py -v`
+  - `/Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m pytest tests/test_skills/test_skill_subprocess_env.py -v`
+  - `/Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m pytest tests/test_runtime/test_command_runner.py tests/test_runtime/test_local_command_service.py tests/test_runtime/test_local_sandbox_backend.py -v`
+  - `/Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m pytest tests/test_skills/test_pipeline.py tests/test_skills/test_pipeline_extra.py tests/test_skills/test_network_isolation.py tests/test_acceptance/test_scenario_scout_skill.py -v`
+  - `/Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m pytest tests/test_container/test_sandbox_command_api.py -v`
+  - `/Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/ruff check hive/ tests/test_runtime/test_subprocess_env.py tests/test_skills/test_skill_subprocess_env.py tests/test_runtime/test_command_runner.py tests/test_runtime/test_local_command_service.py`
+  - `/Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python scripts/verify/trust_boundary.py`
+- validation note: `python3 scripts/verify/trust_boundary.py` used the host Python 3.8 and failed during collection before rerunning with the Python 3.12 backend venv; the venv run passed.
+- remaining follow-up: output summary/artifact normalization remains open; live/K8s/provider proof remains `blocked_by_environment` until an appropriate live environment is intentionally run.
