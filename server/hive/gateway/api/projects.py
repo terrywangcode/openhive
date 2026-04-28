@@ -69,6 +69,8 @@ from packages.shared.api_types import (
     ProjectSummary,
     PromptReviewValue,
     PromptTestRecord,
+    RuntimeApprovalResumeRequest,
+    RuntimeApprovalResumeResponse,
     ScoutInfo,
     SignalRecord,
     SpanDetail,
@@ -101,6 +103,7 @@ from hive.agent.ai_settings import (
     validate_project_ai_settings,
 )
 from hive.agent.config import build_keeper_config, build_scout_config
+from hive.agent.run_state import RunResumeConflictError, RunResumeRequest, RunStateError
 from hive.agent.scope import AgentScope
 from hive.agent.tools.scout_tools import send_message_fired
 from hive.channels.models import ConversationKind, InboundMessage
@@ -147,6 +150,7 @@ from hive.db.queries import (
 from hive.db.scoped import ScopedDB
 from hive.errors import ConfigError, NotFoundError
 from hive.extensions.policy import normalize_platform_extension_entitlement_rights
+from hive.governance.approval_results import ToolApprovalResult, ToolApprovalStatus
 from hive.governance.change_control import GovernedChangeService
 from hive.governance.post_run_review import (
     DurableFactCandidateGovernanceService,
@@ -217,6 +221,20 @@ def _is_project_owned_runtime_agent_id(*, project_id: str, agent_id: str) -> boo
         f"gateway:post-run-review:{project_id}",
     )
     return agent_id.startswith(prefixes)
+
+
+def _default_runtime_approval_message(status: ToolApprovalStatus) -> str:
+    if status is ToolApprovalStatus.APPROVED:
+        return "The operator approved this tool call. Continue from the approved result."
+    if status is ToolApprovalStatus.REJECTED:
+        return "The operator rejected this tool call. Replan with a safer alternative."
+    if status is ToolApprovalStatus.EXPIRED:
+        return "The approval request expired. Replan without repeating the blocked side effect."
+    if status is ToolApprovalStatus.REQUIRES_MORE_CONTEXT:
+        return "The operator requested more context before approving this tool call."
+    if status is ToolApprovalStatus.SUPERSEDED:
+        return "The approval request is no longer active. Refresh state before continuing."
+    return "The approval workflow failed. Do not repeat the side effect unless a new approval is requested."
 
 
 type _ChangeRiskLevel = Literal["low", "medium", "high"]
@@ -3410,6 +3428,134 @@ async def list_project_runs(
         )
         for row in rows
     ]
+
+
+async def _build_project_run_agent_config(
+    *,
+    project_id: str,
+    agent_id: str,
+    role: str,
+    session: AsyncSession,
+    workspace: Path,
+):
+    project_config = load_project_config(project_id, workspace=workspace)
+    project_root = (workspace / project_id) if workspace is not None else None
+    if role == "keeper" and agent_id == f"keeper:{project_id}":
+        keeper_ai = await resolve_keeper_ai_settings(
+            session,
+            project_id=project_id,
+            project_config=project_config,
+        )
+        return build_keeper_config(
+            project_id,
+            project_config,
+            project_root=project_root,
+            llm=llm_config_from_effective_settings(keeper_ai),
+            profile_name=keeper_ai.effective_profile,
+            llm_source=keeper_ai.effective_source,
+        )
+    if role == "scout" and agent_id.startswith(f"scout:{project_id}:"):
+        group_uuid = agent_id.removeprefix(f"scout:{project_id}:")
+        result = await session.execute(select(Group).where(Group.project_id == project_id, Group.id == group_uuid))
+        group_row = result.scalar_one_or_none()
+        if group_row is None:
+            raise HTTPException(status_code=404, detail="Run agent group not found")
+        group_config = load_group_config(project_id, group_row.chat_id, workspace=workspace)
+        scout_ai = await resolve_scout_ai_settings(
+            session,
+            project_id=project_id,
+            group_id=group_row.chat_id,
+            group_config=group_config,
+            group_uuid=group_row.id,
+            project_config=project_config,
+        )
+        return build_scout_config(
+            project_id,
+            group_row.chat_id,
+            group_config,
+            group_uuid=group_row.id,
+            project_config=project_config,
+            project_root=project_root,
+            llm=llm_config_from_effective_settings(scout_ai),
+            profile_name=scout_ai.effective_profile,
+            llm_source=scout_ai.effective_source,
+        )
+    raise HTTPException(status_code=400, detail="Run agent is not resumable through the project API")
+
+
+@router.post("/{project_id}/runs/{run_id}/approval-resume", response_model=RuntimeApprovalResumeResponse)
+async def resume_project_run_approval(
+    project_id: str,
+    run_id: str,
+    request: RuntimeApprovalResumeRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    pool=Depends(get_pool),
+    workspace: Path = Depends(get_workspace),
+):
+    """Authorize and relay a runtime approval decision through AgentPool."""
+    await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Runtime approval resume",
+    )
+    run = await get_agent_run(session, project_id=project_id, run_id=run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    if not _is_project_owned_runtime_agent_id(project_id=project_id, agent_id=run.agent_id):
+        raise HTTPException(status_code=403, detail="Run agent is outside the project runtime scope")
+
+    status = ToolApprovalStatus(request.status)
+    approval_result = ToolApprovalResult(
+        tool_use_id=request.tool_use_id,
+        approval_request_id=request.approval_request_id,
+        status=status,
+        model_visible_message=request.model_visible_message or _default_runtime_approval_message(status),
+        reason=request.reason,
+        audit_metadata={
+            **request.audit_metadata,
+            "actor_id": str(current_user["user_id"]),
+            "surface": "project_run_approval_resume",
+        },
+    )
+    resume_request = RunResumeRequest(
+        run_id=run_id,
+        approval_request_id=request.approval_request_id,
+        tool_use_id=request.tool_use_id,
+        approval_result=approval_result,
+        actor_id=str(current_user["user_id"]),
+    )
+    config = await _build_project_run_agent_config(
+        project_id=project_id,
+        agent_id=run.agent_id,
+        role=run.role,
+        session=session,
+        workspace=workspace,
+    )
+    try:
+        reply = await pool.resume_run(
+            config=config,
+            request=resume_request,
+            session_id=request.session_id,
+        )
+    except RunResumeConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except RunStateError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    response_status: Literal["resumed", "already_recorded"] = (
+        "already_recorded" if reply == "approval decision was already recorded" else "resumed"
+    )
+    return RuntimeApprovalResumeResponse(
+        run_id=run_id,
+        project_id=project_id,
+        agent_id=run.agent_id,
+        status=response_status,
+        reply=reply,
+        message="Approval decision relayed through AgentPool.",
+    )
 
 
 @router.get("/{project_id}/runs/{run_id}", response_model=AgentRunDetail)

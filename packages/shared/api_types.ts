@@ -1235,6 +1235,25 @@ export interface ResolvedLLMConfig {
   temperature: number;
 }
 
+export interface RuntimeApprovalResumeRequest {
+  approval_request_id: string;
+  audit_metadata?: Record<string, string>;
+  model_visible_message?: string | null;
+  reason?: string;
+  session_id?: string | null;
+  status: "approved" | "expired" | "failed" | "rejected" | "requires_more_context" | "superseded";
+  tool_use_id: string;
+}
+
+export interface RuntimeApprovalResumeResponse {
+  agent_id: string;
+  message: string;
+  project_id: string;
+  reply: string;
+  run_id: string;
+  status: "already_recorded" | "resumed";
+}
+
 export interface ScoutInfo {
   agent_id: string;
   channel_id?: string | null;
@@ -1827,6 +1846,8 @@ export interface components {
     RelayChatResponse: RelayChatResponse;
     ResetPasswordRequest: ResetPasswordRequest;
     ResolvedLLMConfig: ResolvedLLMConfig;
+    RuntimeApprovalResumeRequest: RuntimeApprovalResumeRequest;
+    RuntimeApprovalResumeResponse: RuntimeApprovalResumeResponse;
     ScoutInfo: ScoutInfo;
     SetExtensionEnabledRequest: SetExtensionEnabledRequest;
     SetExtensionEnabledResponse: SetExtensionEnabledResponse;
@@ -2134,6 +2155,9 @@ export interface paths {
   };
   "/api/projects/{project_id}/runs/{run_id}": {
     get: { parameters: { path: { project_id: string; run_id: string } }; responses: { 200: { content: { "application/json": AgentRunDetail } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/runs/{run_id}/approval-resume": {
+    post: { parameters: { path: { project_id: string; run_id: string } }; requestBody: { content: { "application/json": RuntimeApprovalResumeRequest } }; responses: { 200: { content: { "application/json": RuntimeApprovalResumeResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/runs/{run_id}/artifacts": {
     get: { parameters: { path: { project_id: string; run_id: string }; query?: { execution_context?: "skill" | "tool" | null; tool_use_id?: string | null } }; responses: { 200: { content: { "application/json": ToolArtifactListItem[] } }; 422: { content: { "application/json": HTTPValidationError } } } };

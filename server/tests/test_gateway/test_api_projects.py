@@ -1389,6 +1389,101 @@ def test_get_project_run_detail_prefers_run_scoped_spans_for_empty_trace_id():
     get_trace_spans.assert_not_awaited()
 
 
+def test_resume_project_run_approval_relays_decision_through_pool(tmp_path: Path):
+    run = MagicMock()
+    run.id = "run-approval"
+    run.project_id = "proj1"
+    run.agent_id = "keeper:proj1"
+    run.role = "keeper"
+    pool = MagicMock()
+    pool.resume_run = AsyncMock(return_value="resumed reply")
+    config = MagicMock()
+    config.agent_id = "keeper:proj1"
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "pm_bob", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(AsyncMock())
+    app.dependency_overrides[get_pool] = lambda: pool
+    app.dependency_overrides[get_workspace] = lambda: tmp_path
+
+    with (
+        patch.object(
+            projects_api,
+            "_get_project_for_user",
+            AsyncMock(return_value=_make_project(id="proj1", pm_user_id="pm_bob")),
+        ),
+        patch.object(projects_api, "get_agent_run", AsyncMock(return_value=run)),
+        patch.object(projects_api, "_build_project_run_agent_config", AsyncMock(return_value=config)),
+    ):
+        client = TestClient(app)
+        resp = client.post(
+            "/api/projects/proj1/runs/run-approval/approval-resume",
+            json={
+                "approval_request_id": "approval_1",
+                "tool_use_id": "tool_1",
+                "status": "rejected",
+                "model_visible_message": "Rejected.",
+                "reason": "operator_rejected",
+                "session_id": "session_1",
+            },
+        )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "resumed"
+    assert body["reply"] == "resumed reply"
+    pool.resume_run.assert_awaited_once()
+    call = pool.resume_run.await_args
+    assert call.kwargs["config"] is config
+    assert call.kwargs["session_id"] == "session_1"
+    resume_request = call.kwargs["request"]
+    assert resume_request.run_id == "run-approval"
+    assert resume_request.approval_result.status.value == "rejected"
+    assert resume_request.approval_result.audit_metadata["actor_id"] == "pm_bob"
+
+
+def test_resume_project_run_approval_rejects_conflicting_duplicate(tmp_path: Path):
+    from hive.agent.run_state import RunResumeConflictError
+
+    run = MagicMock()
+    run.id = "run-approval"
+    run.project_id = "proj1"
+    run.agent_id = "keeper:proj1"
+    run.role = "keeper"
+    pool = MagicMock()
+    pool.resume_run = AsyncMock(side_effect=RunResumeConflictError("conflict"))
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "pm_bob", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(AsyncMock())
+    app.dependency_overrides[get_pool] = lambda: pool
+    app.dependency_overrides[get_workspace] = lambda: tmp_path
+
+    with (
+        patch.object(
+            projects_api,
+            "_get_project_for_user",
+            AsyncMock(return_value=_make_project(id="proj1", pm_user_id="pm_bob")),
+        ),
+        patch.object(projects_api, "get_agent_run", AsyncMock(return_value=run)),
+        patch.object(projects_api, "_build_project_run_agent_config", AsyncMock(return_value=MagicMock())),
+    ):
+        client = TestClient(app)
+        resp = client.post(
+            "/api/projects/proj1/runs/run-approval/approval-resume",
+            json={
+                "approval_request_id": "approval_1",
+                "tool_use_id": "tool_1",
+                "status": "approved",
+            },
+        )
+
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == "conflict"
+
+
 # ---------------------------------------------------------------------------
 # get_project_metrics
 # ---------------------------------------------------------------------------

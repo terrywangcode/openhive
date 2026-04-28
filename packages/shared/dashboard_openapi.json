@@ -7334,6 +7334,115 @@
         "title": "ResolvedLLMConfig",
         "type": "object"
       },
+      "RuntimeApprovalResumeRequest": {
+        "description": "Operator decision for resuming one approval-interrupted runtime run.",
+        "properties": {
+          "approval_request_id": {
+            "title": "Approval Request Id",
+            "type": "string"
+          },
+          "audit_metadata": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Audit Metadata",
+            "type": "object"
+          },
+          "model_visible_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Visible Message"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "status": {
+            "enum": [
+              "approved",
+              "expired",
+              "failed",
+              "rejected",
+              "requires_more_context",
+              "superseded"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "tool_use_id": {
+            "title": "Tool Use Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "approval_request_id",
+          "status",
+          "tool_use_id"
+        ],
+        "title": "RuntimeApprovalResumeRequest",
+        "type": "object"
+      },
+      "RuntimeApprovalResumeResponse": {
+        "description": "Bounded response after a runtime approval resume attempt.",
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "reply": {
+            "title": "Reply",
+            "type": "string"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "already_recorded",
+              "resumed"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_id",
+          "message",
+          "project_id",
+          "reply",
+          "run_id",
+          "status"
+        ],
+        "title": "RuntimeApprovalResumeResponse",
+        "type": "object"
+      },
       "ScoutInfo": {
         "description": "Scout information for project detail page.",
         "properties": {
@@ -14497,6 +14606,68 @@
           }
         },
         "summary": "Get Project Run Detail",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/projects/{project_id}/runs/{run_id}/approval-resume": {
+      "post": {
+        "description": "Authorize and relay a runtime approval decision through AgentPool.",
+        "operationId": "resume_project_run_approval_api_projects__project_id__runs__run_id__approval_resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RuntimeApprovalResumeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeApprovalResumeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resume Project Run Approval",
         "tags": [
           "projects"
         ]

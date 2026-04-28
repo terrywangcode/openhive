@@ -1130,6 +1130,29 @@ class AgentRunDetail(AgentRunListItem):
     spans: list[SpanDetail]
 
 
+class RuntimeApprovalResumeRequest(BaseModel):
+    """Operator decision for resuming one approval-interrupted runtime run."""
+
+    approval_request_id: str
+    tool_use_id: str
+    status: Literal["approved", "rejected", "expired", "requires_more_context", "superseded", "failed"]
+    model_visible_message: str | None = None
+    reason: str = ""
+    audit_metadata: dict[str, str] = Field(default_factory=dict)
+    session_id: str | None = None
+
+
+class RuntimeApprovalResumeResponse(BaseModel):
+    """Bounded response after a runtime approval resume attempt."""
+
+    run_id: str
+    project_id: str
+    agent_id: str
+    status: Literal["resumed", "already_recorded"]
+    reply: str
+    message: str
+
+
 class ToolArtifactListItem(BaseModel):
     """Stored oversized tool or skill output linked to one agent run."""
 

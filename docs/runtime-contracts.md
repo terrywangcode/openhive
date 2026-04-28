@@ -217,6 +217,10 @@ Current source-tested behavior:
   it once through the normal tool registry path, append the real tool result
   with the original `tool_use_id`, and record the completed-call ledger before
   continuing the shared loop
+- the project API exposes a bounded approval-resume route that authorizes the
+  project, validates the run's project-owned agent id, maps the operator
+  decision into `ToolApprovalResult`, and relays continuation through
+  `AgentPool.resume_run()`
 - governed change reviews, dev-task patch decisions, and post-run review
   outcomes can map into the shared result type without changing their current
   domain storage
@@ -227,7 +231,9 @@ resume-visible snapshots and clear matching pending approval refs, and runtime
 tests prove rejected approval resume continues through `HiveAgent` without
 adding a plain user confirmation. Runtime tests also prove approved resume
 executes the original pending tool call once and skips duplicate approved
-submissions after the decision is already recorded.
+submissions after the decision is already recorded. Gateway route tests prove
+the project-scoped relay path and conflict mapping; dashboard UI rendering
+remains a follow-up.
 
 ### Guardrail stage results
 
