@@ -200,6 +200,25 @@ Proof caveat: this slice proves approval result serialization and sanitization
 by backend tests. Appending these messages to a reloaded `HiveAgent` turn is a
 later approval-resume integration slice.
 
+### Guardrail stage results
+
+Guardrails use typed stage results so policy ordering and audit events can share
+one bounded shape.
+
+Current source-tested behavior:
+
+- stages are explicit: `input`, `tool_input`, `tool_output`, and
+  `response_output`
+- statuses are explicit: `passed`, `blocked`, `requires_approval`, `warned`,
+  and `failed`
+- each result carries an explicit failure mode, `fail_open` or `fail_closed`
+- reasons, model-visible messages, and metadata values are sanitized and
+  bounded before becoming event payloads
+
+Proof caveat: this slice proves reusable guardrail result types only. Wiring
+guardrail events into the runtime loop and replacing existing validators with
+staged guardrail calls are follow-up implementation slices.
+
 ### Post-run review candidates
 
 Post-run review candidates are a runtime-managed continuity lane, not an
