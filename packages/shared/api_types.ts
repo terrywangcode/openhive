@@ -217,8 +217,8 @@ export interface AssignExtensionRequest {
 
 export interface AuthorizedProjectExtensionItem {
   assignments?: ProjectExtensionAssignment[];
-  authorization: ProjectExtensionAuthorizationRecord;
   catalog: ExtensionCatalogRecord;
+  entitlement: PlatformExtensionEntitlementRecord;
   installed?: InstalledExtensionRecord | null;
 }
 
@@ -648,6 +648,11 @@ export interface ListMarketplaceSourcesResponse {
   items?: MarketplaceSourceRecord[];
 }
 
+export interface ListPlatformExtensionEntitlementsResponse {
+  items?: PlatformExtensionEntitlementRecord[];
+  total?: number;
+}
+
 export interface ListPlatformExtensionGovernanceResponse {
   items?: PlatformExtensionGovernanceRecord[];
   total?: number;
@@ -746,6 +751,24 @@ export interface PlatformAISettings_Output {
   role_defaults?: AIRoleProfileMap;
   updated_at?: string | null;
   updated_by?: string | null;
+}
+
+export interface PlatformExtensionEntitlementRecord {
+  created_at: string;
+  extension_id: string;
+  operator_user_id: string;
+  rights?: PlatformExtensionEntitlementRights;
+  updated_at: string;
+  updated_by: string;
+}
+
+export interface PlatformExtensionEntitlementRights {
+  can_assign?: boolean;
+  can_edit_local_copy?: boolean;
+  can_override_source?: boolean;
+  can_pin_version?: boolean;
+  can_promote_shared?: boolean;
+  can_upgrade_version?: boolean;
 }
 
 export interface PlatformExtensionGovernanceRecord {
@@ -1402,6 +1425,10 @@ export interface UpdateExtensionAssignmentVersionResponse {
   version: string;
 }
 
+export interface UpdatePlatformExtensionEntitlementRequest {
+  rights?: PlatformExtensionEntitlementRights;
+}
+
 export interface UpdatePlatformExtensionGovernanceRequest {
   entitled_operator_user_ids?: string[];
   visibility: PlatformExtensionVisibility;
@@ -1438,7 +1465,9 @@ export interface ValidationError {
 
 export interface VisibleExtensionCatalogItem {
   catalog: ExtensionCatalogRecord;
+  entitlement?: PlatformExtensionEntitlementRecord | null;
   governance: PlatformExtensionGovernanceRecord;
+  request_access_required?: boolean;
 }
 
 export interface WorkspaceFileEntryInfo {
@@ -1729,6 +1758,7 @@ export interface components {
     ListExtensionCatalogResponse: ListExtensionCatalogResponse;
     ListInstalledExtensionsResponse: ListInstalledExtensionsResponse;
     ListMarketplaceSourcesResponse: ListMarketplaceSourcesResponse;
+    ListPlatformExtensionEntitlementsResponse: ListPlatformExtensionEntitlementsResponse;
     ListPlatformExtensionGovernanceResponse: ListPlatformExtensionGovernanceResponse;
     ListProjectExtensionAuthorizationsResponse: ListProjectExtensionAuthorizationsResponse;
     ListVisibleExtensionCatalogResponse: ListVisibleExtensionCatalogResponse;
@@ -1743,6 +1773,8 @@ export interface components {
     OrphanedProjectInfo: OrphanedProjectInfo;
     "PlatformAISettings-Input": PlatformAISettings_Input;
     "PlatformAISettings-Output": PlatformAISettings_Output;
+    PlatformExtensionEntitlementRecord: PlatformExtensionEntitlementRecord;
+    PlatformExtensionEntitlementRights: PlatformExtensionEntitlementRights;
     PlatformExtensionGovernanceRecord: PlatformExtensionGovernanceRecord;
     PlatformExtensionVisibility: PlatformExtensionVisibility;
     PlatformHealth: PlatformHealth;
@@ -1816,6 +1848,7 @@ export interface components {
     UpdateChannelRequest: UpdateChannelRequest;
     UpdateExtensionAssignmentVersionRequest: UpdateExtensionAssignmentVersionRequest;
     UpdateExtensionAssignmentVersionResponse: UpdateExtensionAssignmentVersionResponse;
+    UpdatePlatformExtensionEntitlementRequest: UpdatePlatformExtensionEntitlementRequest;
     UpdatePlatformExtensionGovernanceRequest: UpdatePlatformExtensionGovernanceRequest;
     UpdateScoutRequest: UpdateScoutRequest;
     UpdateUserFeishuBindingRequest: UpdateUserFeishuBindingRequest;
@@ -1940,6 +1973,13 @@ export interface paths {
   };
   "/api/extensions/catalog": {
     get: { parameters: { query?: { type?: "blueprint" | "bundle" | "plugin" | "skill_pack" | null; source_type?: "built_in" | "community_registry" | "local_upload" | "private_registry" | null; trust_tier?: TrustTier | null; installed?: boolean | null; enabled?: boolean | null; q?: string | null; channel_provider?: string | null } }; responses: { 200: { content: { "application/json": ListExtensionCatalogResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/extensions/entitlements": {
+    get: { parameters: { query?: { extension_id?: string | null; operator_user_id?: string | null } }; responses: { 200: { content: { "application/json": ListPlatformExtensionEntitlementsResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/extensions/entitlements/{extension_id}/{operator_user_id}": {
+    delete: { parameters: { path: { extension_id: string; operator_user_id: string } }; responses: { 200: { content: { "application/json": PlatformExtensionEntitlementRecord } }; 422: { content: { "application/json": HTTPValidationError } } } };
+    put: { parameters: { path: { extension_id: string; operator_user_id: string } }; requestBody: { content: { "application/json": UpdatePlatformExtensionEntitlementRequest } }; responses: { 200: { content: { "application/json": PlatformExtensionEntitlementRecord } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/extensions/governance": {
     get: { responses: { 200: { content: { "application/json": ListPlatformExtensionGovernanceResponse } } } };

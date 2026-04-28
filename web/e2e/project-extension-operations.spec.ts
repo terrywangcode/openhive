@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { loginAs } from "./helpers";
 
 test.describe("Project extension operations", () => {
-  test("shows an authorization-aware empty state for PM users", async ({ page }) => {
+  test("shows an entitlement-aware empty state for PM users", async ({ page }) => {
     await loginAs(page, {
       overrides: {
         mockUser: {
@@ -45,7 +45,7 @@ test.describe("Project extension operations", () => {
           ],
           recent_changes: [],
         },
-        mockProjectExtensionAuthorizations: [],
+        mockPlatformExtensionEntitlements: [],
       },
     });
 
@@ -53,11 +53,11 @@ test.describe("Project extension operations", () => {
 
     const extensionSection = page.locator("#project-extension-operations");
     await expect(extensionSection.getByRole("heading", { name: "Project extensions" })).toBeVisible({ timeout: 10000 });
-    await expect(extensionSection.getByText("No extensions are authorized for this project yet.")).toBeVisible({ timeout: 10000 });
+    await expect(extensionSection.getByText("No extensions are entitled for this PM yet.")).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("heading", { name: "Skill governance" })).toHaveCount(0);
   });
 
-  test("lets a PM assign an authorized extension and edit the project-local copy from extension context", async ({ page }) => {
+  test("lets a PM assign an entitled extension and edit the project-local copy from extension context", async ({ page }) => {
     await loginAs(page, {
       overrides: {
         mockUser: {
@@ -114,11 +114,10 @@ test.describe("Project extension operations", () => {
             error: null,
           },
         ],
-        mockProjectExtensionAuthorizations: [
+        mockPlatformExtensionEntitlements: [
           {
-            project_id: "proj-001",
             extension_id: "skill_pack.document.reader",
-            operator_user_id: null,
+            operator_user_id: "pm-user",
             rights: {
               can_assign: true,
               can_edit_local_copy: true,
@@ -233,11 +232,10 @@ test.describe("Project extension operations", () => {
             error: null,
           },
         ],
-        mockProjectExtensionAuthorizations: [
+        mockPlatformExtensionEntitlements: [
           {
-            project_id: "proj-001",
             extension_id: "skill_pack.document.reader",
-            operator_user_id: null,
+            operator_user_id: "pm-user",
             rights: {
               can_assign: true,
               can_edit_local_copy: true,

@@ -13,8 +13,8 @@ import type {
   CurrentUser,
   EffectiveAgentAISettings,
   ExtensionCatalogRecord,
+  PlatformExtensionEntitlementRecord,
   PlatformExtensionGovernanceRecord,
-  ProjectExtensionAuthorizationRecord,
   SignalRecord,
   InstalledExtensionRecord,
   InviteCodeInfo,
@@ -68,7 +68,7 @@ export type E2eMocks = {
   mockProjectAiSettings: ProjectAISettingsResponse;
   mockProjectSkillPolicy: ProjectSkillPolicyInfo;
   mockEffectiveAgentAiSettings: EffectiveAgentAISettings[];
-  mockProjectExtensionAuthorizations: ProjectExtensionAuthorizationRecord[];
+  mockPlatformExtensionEntitlements: PlatformExtensionEntitlementRecord[];
   mockPlatformExtensionGovernance: PlatformExtensionGovernanceRecord[];
   mockExtensionCatalog: ExtensionCatalogRecord[];
   mockInstalledExtensions: InstalledExtensionRecord[];
@@ -1203,7 +1203,68 @@ json.dump({"result": {"reply": "intent classifier ready"}, "error": None}, sys.s
       ],
     },
   ],
-  mockProjectExtensionAuthorizations: [],
+  mockPlatformExtensionEntitlements: [
+    {
+      extension_id: "blueprint.document.assistant",
+      operator_user_id: "admin",
+      rights: {
+        can_assign: true,
+        can_edit_local_copy: true,
+        can_pin_version: true,
+        can_upgrade_version: true,
+        can_override_source: false,
+        can_promote_shared: false,
+      },
+      created_at: "2025-06-01T08:00:00Z",
+      updated_at: "2025-06-01T08:00:00Z",
+      updated_by: "admin",
+    },
+    {
+      extension_id: "bundle.document.assistant",
+      operator_user_id: "admin",
+      rights: {
+        can_assign: true,
+        can_edit_local_copy: true,
+        can_pin_version: true,
+        can_upgrade_version: true,
+        can_override_source: false,
+        can_promote_shared: false,
+      },
+      created_at: "2025-06-01T08:00:00Z",
+      updated_at: "2025-06-01T08:00:00Z",
+      updated_by: "admin",
+    },
+    {
+      extension_id: "skill_pack.document.reader",
+      operator_user_id: "admin",
+      rights: {
+        can_assign: true,
+        can_edit_local_copy: true,
+        can_pin_version: true,
+        can_upgrade_version: true,
+        can_override_source: false,
+        can_promote_shared: false,
+      },
+      created_at: "2025-06-01T08:00:00Z",
+      updated_at: "2025-06-01T08:00:00Z",
+      updated_by: "admin",
+    },
+    {
+      extension_id: "plugin.alpha",
+      operator_user_id: "admin",
+      rights: {
+        can_assign: true,
+        can_edit_local_copy: true,
+        can_pin_version: true,
+        can_upgrade_version: true,
+        can_override_source: false,
+        can_promote_shared: false,
+      },
+      created_at: "2025-06-01T08:00:00Z",
+      updated_at: "2025-06-01T08:00:00Z",
+      updated_by: "admin",
+    },
+  ],
   mockPlatformExtensionGovernance: [
     {
       extension_id: "blueprint.document.assistant",

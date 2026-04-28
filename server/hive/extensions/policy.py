@@ -18,8 +18,8 @@ from hive.policy import PolicyDecision
 
 
 @dataclass(frozen=True)
-class ProjectExtensionAuthorizationRights:
-    """Project-scoped PM-facing rights for one authorized extension."""
+class PlatformExtensionEntitlementRights:
+    """PM-facing rights for one platform-entitled extension."""
 
     can_assign: bool = True
     can_edit_local_copy: bool = True
@@ -29,14 +29,17 @@ class ProjectExtensionAuthorizationRights:
     can_promote_shared: bool = False
 
 
-DEFAULT_PROJECT_EXTENSION_AUTHORIZATION_RIGHTS = ProjectExtensionAuthorizationRights()
+ProjectExtensionAuthorizationRights = PlatformExtensionEntitlementRights
+
+DEFAULT_PLATFORM_EXTENSION_ENTITLEMENT_RIGHTS = PlatformExtensionEntitlementRights()
+DEFAULT_PROJECT_EXTENSION_AUTHORIZATION_RIGHTS = DEFAULT_PLATFORM_EXTENSION_ENTITLEMENT_RIGHTS
 
 
-def normalize_project_extension_authorization_rights(
+def normalize_platform_extension_entitlement_rights(
     raw: object | None = None,
-) -> ProjectExtensionAuthorizationRights:
-    """Return explicit authorization rights, falling back to conservative defaults."""
-    rights = DEFAULT_PROJECT_EXTENSION_AUTHORIZATION_RIGHTS
+) -> PlatformExtensionEntitlementRights:
+    """Return explicit PM entitlement rights, falling back to conservative defaults."""
+    rights = DEFAULT_PLATFORM_EXTENSION_ENTITLEMENT_RIGHTS
     if not isinstance(raw, dict):
         return rights
 
@@ -44,7 +47,7 @@ def normalize_project_extension_authorization_rights(
         value = raw.get(field_name)
         return value if isinstance(value, bool) else default
 
-    return ProjectExtensionAuthorizationRights(
+    return PlatformExtensionEntitlementRights(
         can_assign=_resolve_flag("can_assign", rights.can_assign),
         can_edit_local_copy=_resolve_flag("can_edit_local_copy", rights.can_edit_local_copy),
         can_pin_version=_resolve_flag("can_pin_version", rights.can_pin_version),
@@ -54,10 +57,17 @@ def normalize_project_extension_authorization_rights(
     )
 
 
-def project_extension_authorization_rights_payload(
-    rights: ProjectExtensionAuthorizationRights,
+def normalize_project_extension_authorization_rights(
+    raw: object | None = None,
+) -> PlatformExtensionEntitlementRights:
+    """Compatibility alias for legacy project-authorization call sites."""
+    return normalize_platform_extension_entitlement_rights(raw)
+
+
+def platform_extension_entitlement_rights_payload(
+    rights: PlatformExtensionEntitlementRights,
 ) -> dict[str, bool]:
-    """Serialize authorization rights into a stable audit- and config-friendly dict."""
+    """Serialize entitlement rights into a stable audit-friendly dict."""
     return {
         "can_assign": rights.can_assign,
         "can_edit_local_copy": rights.can_edit_local_copy,
@@ -68,10 +78,17 @@ def project_extension_authorization_rights_payload(
     }
 
 
-def project_extension_authorization_is_visible(
-    rights: ProjectExtensionAuthorizationRights,
+def project_extension_authorization_rights_payload(
+    rights: PlatformExtensionEntitlementRights,
+) -> dict[str, bool]:
+    """Compatibility alias for legacy project-authorization audit payloads."""
+    return platform_extension_entitlement_rights_payload(rights)
+
+
+def platform_extension_entitlement_is_usable(
+    rights: PlatformExtensionEntitlementRights,
 ) -> bool:
-    """Return whether an authorization row should surface in PM-facing listings."""
+    """Return whether an entitlement row should surface in PM-facing usable listings."""
     return any(
         (
             rights.can_assign,
@@ -82,6 +99,13 @@ def project_extension_authorization_is_visible(
             rights.can_promote_shared,
         )
     )
+
+
+def project_extension_authorization_is_visible(
+    rights: PlatformExtensionEntitlementRights,
+) -> bool:
+    """Compatibility alias for legacy project-authorization visibility checks."""
+    return platform_extension_entitlement_is_usable(rights)
 
 
 def extension_installation_decision(

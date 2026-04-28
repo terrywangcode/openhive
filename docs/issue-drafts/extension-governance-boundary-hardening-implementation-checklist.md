@@ -1,5 +1,9 @@
 # Extension Governance Boundary Hardening Implementation Checklist
 
+> April 28, 2026 correction: remaining work follows PM user-level extension
+> entitlement. Project-scoped admin authorization checklist items are superseded
+> by PM entitlement, project/agent access checks, and runtime assignment.
+
 Use this checklist with:
 
 - `docs/issue-drafts/extension-governance-boundary-hardening-implementation-spec.md`
@@ -11,10 +15,9 @@ own.
 
 ## Current truth to preserve
 
-- Project-scoped extension authorization already exists and should remain the
-  main usage boundary.
-- PM assignment, version update, and local-copy flows already check project
-  authorization rights.
+- Project-scoped admin extension authorization is retired as the product boundary.
+- PM assignment, version update, and local-copy flows check PM user entitlement
+  rights plus project/agent access.
 - PM direct skill install/upgrade/remove compatibility paths are already
   blocked.
 - Installed skills remain the runtime materialization layer even though PM
@@ -23,7 +26,7 @@ own.
 ## Exit target for this checklist
 
 - Admin alone controls instance-scoped extension hub lifecycle and source state.
-- PM-visible extension discovery is separate from project-authorized usage.
+- PM-visible extension discovery is separate from PM-entitled usage.
 - PM project settings no longer depend on raw skill catalogs or trusted
   client-supplied `actor_role`.
 - Legacy skill-policy semantics, if still present, are clearly admin/system-only
@@ -31,7 +34,7 @@ own.
 
 ## Phase 1 - Lock down instance-level extension management
 
-- [ ] Require admin for:
+- [x] Require admin for:
   - `GET /api/extensions/catalog` in platform-management mode
   - `GET /api/extensions/installed`
   - `GET /api/extensions/sources`
@@ -39,129 +42,132 @@ own.
   - `POST /api/extensions/install`
   - `POST /api/extensions/{extension_id}/enable`
   - `DELETE /api/extensions/{extension_id}`
-- [ ] Add deny-path tests for PM callers in
+- [x] Add deny-path tests for PM callers in
   `server/tests/test_gateway/test_api_extensions.py`.
-- [ ] Update API smoke coverage so admin-only expectations are explicit.
-- [ ] Ensure PM project operations still work through
+- [x] Update API smoke coverage so admin-only expectations are explicit.
+- [x] Ensure PM project operations still work through
   `/api/extensions/projects/{project_id}/authorized`.
 
 Phase gate:
 
-- [ ] A PM cannot mutate or inspect instance-global extension state through the
+- [x] A PM cannot mutate or inspect instance-global extension state through the
   platform hub routes.
 
 ## Phase 2 - Introduce platform visibility and PM entitlement layering
 
-- [ ] Choose the durable storage shape for platform extension governance.
-- [ ] Add typed visibility states such as:
+- [x] Choose the durable storage shape for platform extension governance.
+- [x] Add typed visibility states such as:
   - `hidden`
   - `internal`
   - `published`
-- [ ] Define whether PM-specific visibility is modeled as explicit entitlement
-  rows or an equivalent narrow contract.
-- [ ] Add shared API types for:
+- [x] Model PM usage permission as explicit user-level entitlement rows with
+  per-extension rights.
+- [x] Add shared API types for:
   - platform extension governance records
   - optional PM entitlements
   - PM-visible discovery responses
-- [ ] Add admin endpoints to list and update platform visibility state.
-- [ ] Add one PM-visible discovery endpoint or explicit catalog scope.
-- [ ] Filter project `/authorized` responses by both project authorization and
-  platform visibility for non-admin callers.
+- [x] Add admin endpoints to list and update platform visibility state.
+- [x] Add one PM-visible discovery endpoint or explicit catalog scope.
+- [x] Filter project `/authorized` responses by PM entitlement, project/agent
+  access, and platform visibility for non-admin callers.
 
 Phase gate:
 
-- [ ] The backend can distinguish:
+- [x] The backend can distinguish:
   - platform-manageable catalog
   - PM-visible directory
-  - project-authorized usable list
+  - PM-entitled project/agent usable list
 
 ## Phase 3 - Move dashboard surfaces onto the scoped contracts
 
-- [ ] Update the admin extension hub to use admin-only management endpoints.
-- [ ] Remove PM install/source/enable/remove actions from PM-facing hub flows.
-- [ ] Show PM a visibility-aware extension directory instead of the admin hub
+- [x] Update the admin extension hub to use admin-only management endpoints.
+- [x] Remove PM install/source/enable/remove actions from PM-facing hub flows.
+- [x] Show PM a visibility-aware extension directory instead of the admin hub
   management surface.
-- [ ] Keep project authorization editing as an admin view that can authorize
-  hidden/internal entries.
-- [ ] Ensure PM project operations consume only the filtered authorized list.
-- [ ] Add or update UI copy for these states:
-  - visible but not authorized for this project
-  - authorized but not installed/enabled
+- [x] Keep PM entitlement editing as an admin view that grants or revokes a PM's
+  rights for an extension without granting directly to a project or agent.
+- [x] Ensure PM project operations consume only the filtered project usable list.
+- [x] Add or update UI copy for these states:
+  - visible but not entitled for this PM
+  - entitled but not installed/enabled
   - no platform-visible extensions available
 
 Phase gate:
 
-- [ ] PM cannot reach or infer admin-only platform controls from the dashboard.
+- [x] PM cannot reach or infer admin-only platform controls from the dashboard.
 
 ## Phase 4 - Retire PM dependence on raw skill-policy semantics
 
-- [ ] Remove or ignore public `actor_role` inputs on project skill APIs.
-- [ ] Add a regression test that a PM sending `actor_role=admin` gains nothing.
-- [ ] Stop using `/api/projects/{project_id}/skills/catalog` as a PM install
+- [x] Remove or ignore public `actor_role` inputs on project skill APIs.
+- [x] Add a regression test that a PM sending `actor_role=admin` gains nothing.
+- [x] Stop using `/api/projects/{project_id}/skills/catalog` as a PM install
   source.
-- [ ] Make any remaining raw skill-policy route explicitly admin-only or
+- [x] Make any remaining raw skill-policy route explicitly admin-only or
   internal-only.
-- [ ] Rework new-project config seeding so it no longer teaches PM empty raw
+- [x] Rework new-project config seeding so it no longer teaches PM empty raw
   skill grants as the canonical product model.
-- [ ] Update compatibility docs to explain any remaining internal use of
+- [x] Update compatibility docs to explain any remaining internal use of
   `skill_policy.install_grants`.
 
 Phase gate:
 
-- [ ] PM-visible product semantics are extension-first even if some compatibility
+- [x] PM-visible product semantics are extension-first even if some compatibility
   config still exists behind admin/system-only paths.
 
 ## Phase 5 - Regression coverage and docs
 
-- [ ] Extend backend tests for:
+- [x] Extend backend tests for:
   - admin-only platform route enforcement
   - PM-visible catalog filtering
-  - project-authorized filtering with visibility gates
+  - PM entitlement and project/agent access filtering with visibility gates
   - actor-role spoof denial
-- [ ] Extend frontend/unit tests for:
+- [x] Extend frontend/unit tests for:
   - PM/admin extension hub surface separation
-  - project authorization management behavior
+  - PM entitlement plus project/agent access management behavior
   - PM empty and deny states
-- [ ] Extend Playwright coverage for:
+- [x] Extend Playwright coverage for:
   - admin platform-governance path
   - PM discovery path
   - PM project extension operations path
   - removal of PM raw skill-governance dependence
-- [ ] Update docs to make the three-layer model canonical.
-- [ ] Cross-link the new implementation SPEC set from the broader extension-first
+- [x] Update docs to make the layered extension governance model canonical.
+- [x] Cross-link the new implementation SPEC set from the broader extension-first
   draft.
 
 Minimum validation commands for this phase:
 
-- [ ] `cd server && ./.venv/bin/python -m pytest tests/test_gateway/test_api_extensions.py -q`
-- [ ] `cd server && ./.venv/bin/python -m pytest tests/test_gateway/test_api_projects.py -q`
-- [ ] `cd server && ./.venv/bin/python -m pytest tests/test_e2e/test_api_smoke.py -q`
-- [ ] `cd server && uv run ruff check hive/ tests/`
-- [ ] `cd web && npm run test`
+- [x] `cd server && ./.venv/bin/python -m pytest tests/test_gateway/test_api_extensions.py -q`
+- [x] `cd server && ./.venv/bin/python -m pytest tests/test_gateway/test_api_projects.py -q`
+- [x] `cd server && ./.venv/bin/python -m pytest tests/test_e2e/test_api_smoke.py -q`
+- [x] `cd server && uv run ruff check hive/ tests/`
+- [x] `cd web && npm run test`
 - [ ] `cd web && npm run test:e2e`
+  - Playwright note: blocked in the current macOS sandbox because Chromium cannot register `org.chromium.Chromium.MachPortRendezvousServer` (`Permission denied (1100)`).
 
 Phase gate:
 
-- [ ] The three-layer permission model is enforced in backend, reflected in UI,
+- [x] The layered extension governance model is enforced in backend, reflected in UI,
   and explained in docs without raw-skill ambiguity.
 
 ## Do not do
 
-- [ ] Do not replace project authorization with PM-global entitlement only.
-- [ ] Do not keep PM on admin-only hub data sources and call that separation.
-- [ ] Do not trust request `actor_role` anywhere on a public PM path.
-- [ ] Do not claim PM extension-first completion while raw PM skill-policy paths
+- [x] Do not treat PM-global entitlement as sufficient without project/agent
+  access and runtime assignment checks.
+- [x] Do not keep PM on admin-only hub data sources and call that separation.
+- [x] Do not trust request `actor_role` anywhere on a public PM path.
+- [x] Do not claim PM extension-first completion while raw PM skill-policy paths
   remain visible.
-- [ ] Do not broaden platform visibility defaults without an explicit migration
+- [x] Do not broaden platform visibility defaults without an explicit migration
   decision.
 
 ## Done checklist
 
-- [ ] Source complete
-- [ ] Shared API contracts updated
-- [ ] DB migration/backfill strategy implemented if needed
-- [ ] Backend role-boundary tests green
-- [ ] Frontend/unit tests green
+- [x] Source complete
+- [x] Shared API contracts updated
+- [x] DB migration/backfill strategy implemented if needed
+- [x] Backend role-boundary tests green
+- [x] Frontend/unit tests green
 - [ ] Playwright coverage green
-- [ ] Docs updated and cross-linked
+- [x] Docs updated and cross-linked
 - [ ] Proof level remains `tested` unless real multi-user evidence is saved
+  - Done proof note: source, backend, shared-contract, frontend unit/build, and repo quick validation are tested; browser E2E remains `blocked_by_environment`.

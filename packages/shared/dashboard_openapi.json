@@ -1244,7 +1244,7 @@
         "type": "object"
       },
       "AuthorizedProjectExtensionItem": {
-        "description": "One PM-visible project extension with authorization, install, and assignment context.",
+        "description": "One PM-usable project extension with user entitlement, install, and assignment context.",
         "properties": {
           "assignments": {
             "items": {
@@ -1253,11 +1253,11 @@
             "title": "Assignments",
             "type": "array"
           },
-          "authorization": {
-            "$ref": "#/components/schemas/ProjectExtensionAuthorizationRecord"
-          },
           "catalog": {
             "$ref": "#/components/schemas/ExtensionCatalogRecord"
+          },
+          "entitlement": {
+            "$ref": "#/components/schemas/PlatformExtensionEntitlementRecord"
           },
           "installed": {
             "anyOf": [
@@ -1271,8 +1271,8 @@
           }
         },
         "required": [
-          "authorization",
-          "catalog"
+          "catalog",
+          "entitlement"
         ],
         "title": "AuthorizedProjectExtensionItem",
         "type": "object"
@@ -3811,6 +3811,25 @@
         "title": "ListMarketplaceSourcesResponse",
         "type": "object"
       },
+      "ListPlatformExtensionEntitlementsResponse": {
+        "description": "Admin platform extension entitlement listing.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PlatformExtensionEntitlementRecord"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "default": 0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "title": "ListPlatformExtensionEntitlementsResponse",
+        "type": "object"
+      },
       "ListPlatformExtensionGovernanceResponse": {
         "description": "Admin platform extension governance listing.",
         "properties": {
@@ -4334,6 +4353,82 @@
           "default_profile"
         ],
         "title": "PlatformAISettings",
+        "type": "object"
+      },
+      "PlatformExtensionEntitlementRecord": {
+        "description": "One PM-specific platform usage entitlement for an extension.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "extension_id": {
+            "title": "Extension Id",
+            "type": "string"
+          },
+          "operator_user_id": {
+            "title": "Operator User Id",
+            "type": "string"
+          },
+          "rights": {
+            "$ref": "#/components/schemas/PlatformExtensionEntitlementRights"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "updated_by": {
+            "title": "Updated By",
+            "type": "string"
+          }
+        },
+        "required": [
+          "created_at",
+          "extension_id",
+          "operator_user_id",
+          "updated_at",
+          "updated_by"
+        ],
+        "title": "PlatformExtensionEntitlementRecord",
+        "type": "object"
+      },
+      "PlatformExtensionEntitlementRights": {
+        "description": "PM-facing rights for one platform-entitled extension.",
+        "properties": {
+          "can_assign": {
+            "default": true,
+            "title": "Can Assign",
+            "type": "boolean"
+          },
+          "can_edit_local_copy": {
+            "default": true,
+            "title": "Can Edit Local Copy",
+            "type": "boolean"
+          },
+          "can_override_source": {
+            "default": false,
+            "title": "Can Override Source",
+            "type": "boolean"
+          },
+          "can_pin_version": {
+            "default": true,
+            "title": "Can Pin Version",
+            "type": "boolean"
+          },
+          "can_promote_shared": {
+            "default": false,
+            "title": "Can Promote Shared",
+            "type": "boolean"
+          },
+          "can_upgrade_version": {
+            "default": true,
+            "title": "Can Upgrade Version",
+            "type": "boolean"
+          }
+        },
+        "title": "PlatformExtensionEntitlementRights",
         "type": "object"
       },
       "PlatformExtensionGovernanceRecord": {
@@ -5295,7 +5390,7 @@
         "type": "object"
       },
       "ProjectExtensionAuthorizationRights": {
-        "description": "PM-facing rights for one authorized extension inside a project.",
+        "description": "Deprecated compatibility alias for legacy project-scoped authorization rights.",
         "properties": {
           "can_assign": {
             "default": true,
@@ -8409,8 +8504,18 @@
         "title": "UpdateExtensionAssignmentVersionResponse",
         "type": "object"
       },
+      "UpdatePlatformExtensionEntitlementRequest": {
+        "description": "Admin payload to create or replace one PM usage entitlement.",
+        "properties": {
+          "rights": {
+            "$ref": "#/components/schemas/PlatformExtensionEntitlementRights"
+          }
+        },
+        "title": "UpdatePlatformExtensionEntitlementRequest",
+        "type": "object"
+      },
       "UpdatePlatformExtensionGovernanceRequest": {
-        "description": "Admin payload to replace platform visibility and internal PM entitlements.",
+        "description": "Admin payload to replace platform visibility and optionally PM entitlements.",
         "properties": {
           "entitled_operator_user_ids": {
             "items": {
@@ -8607,8 +8712,23 @@
           "catalog": {
             "$ref": "#/components/schemas/ExtensionCatalogRecord"
           },
+          "entitlement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlatformExtensionEntitlementRecord"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "governance": {
             "$ref": "#/components/schemas/PlatformExtensionGovernanceRecord"
+          },
+          "request_access_required": {
+            "default": false,
+            "title": "Request Access Required",
+            "type": "boolean"
           }
         },
         "required": [
@@ -11198,6 +11318,181 @@
           }
         },
         "summary": "List Extension Catalog",
+        "tags": [
+          "extensions"
+        ]
+      }
+    },
+    "/api/extensions/entitlements": {
+      "get": {
+        "operationId": "list_platform_extension_entitlements_api_extensions_entitlements_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "extension_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Extension Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "operator_user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Operator User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListPlatformExtensionEntitlementsResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Platform Extension Entitlements",
+        "tags": [
+          "extensions"
+        ]
+      }
+    },
+    "/api/extensions/entitlements/{extension_id}/{operator_user_id}": {
+      "delete": {
+        "operationId": "delete_platform_extension_entitlement_api_extensions_entitlements__extension_id___operator_user_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "extension_id",
+            "required": true,
+            "schema": {
+              "title": "Extension Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "operator_user_id",
+            "required": true,
+            "schema": {
+              "title": "Operator User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformExtensionEntitlementRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Delete Platform Extension Entitlement",
+        "tags": [
+          "extensions"
+        ]
+      },
+      "put": {
+        "operationId": "update_platform_extension_entitlement_api_extensions_entitlements__extension_id___operator_user_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "extension_id",
+            "required": true,
+            "schema": {
+              "title": "Extension Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "operator_user_id",
+            "required": true,
+            "schema": {
+              "title": "Operator User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePlatformExtensionEntitlementRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformExtensionEntitlementRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Platform Extension Entitlement",
         "tags": [
           "extensions"
         ]

@@ -17,6 +17,7 @@ import {
 } from "@/lib/extensions-hub";
 import type {
   AuthorizedProjectExtensionItem,
+  PlatformExtensionEntitlementRights,
   ProjectDetail,
   ProjectExtensionAssignment,
   ProjectInstalledSkillContentInfo,
@@ -76,9 +77,9 @@ export function ProjectExtensionOperationsSection({
   const [notice, setNotice] = useState<string | null>(null);
   const [pendingVersionConflict, setPendingVersionConflict] = useState<PendingVersionConflict | null>(null);
 
-  const authorizedQuery = useQuery({
-    queryKey: ["project-authorized-extensions", projectId],
-    queryFn: () => extensionsApi.listProjectAuthorized(projectId),
+  const usableQuery = useQuery({
+    queryKey: ["project-usable-extensions", projectId],
+    queryFn: () => extensionsApi.listProjectUsable(projectId),
   });
 
   const targetOptions = useMemo<SkillTargetOption[]>(
@@ -118,8 +119,8 @@ export function ProjectExtensionOperationsSection({
     return project.scouts.find((scout) => scout.agent_id === selectedTarget.agentId)?.installed_skill_assignments ?? [];
   }, [project, selectedTarget]);
 
-  const authorizedItems = useMemo(
-    () => (authorizedQuery.data?.items ?? []).map((item) => {
+  const usableItems = useMemo(
+    () => (usableQuery.data?.items ?? []).map((item) => {
       const derivedAssignments = selectedTargetAssignments.filter((assignment) => (
         (assignment.managed_by_extensions ?? []).includes(item.catalog.extension_id)
       ));
@@ -132,11 +133,11 @@ export function ProjectExtensionOperationsSection({
         targetAssignment,
       };
     }),
-    [authorizedQuery.data?.items, selectedTarget, selectedTargetAssignments],
+    [usableQuery.data?.items, selectedTarget, selectedTargetAssignments],
   );
 
   const contentQuery = useQuery({
-    queryKey: ["project-authorized-extension-editor", projectId, editorSelection?.targetAgentId ?? "", editorSelection?.skillName ?? ""],
+    queryKey: ["project-usable-extension-editor", projectId, editorSelection?.targetAgentId ?? "", editorSelection?.skillName ?? ""],
     queryFn: () => projectsApi.getInstalledSkillContent(
       projectId,
       editorSelection?.skillName ?? "",
@@ -158,7 +159,7 @@ export function ProjectExtensionOperationsSection({
       setPendingVersionConflict(null);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["project", projectId] }),
-        queryClient.invalidateQueries({ queryKey: ["project-authorized-extensions", projectId] }),
+        queryClient.invalidateQueries({ queryKey: ["project-usable-extensions", projectId] }),
       ]);
     },
   });
@@ -176,7 +177,7 @@ export function ProjectExtensionOperationsSection({
       setPendingVersionConflict(null);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["project", projectId] }),
-        queryClient.invalidateQueries({ queryKey: ["project-authorized-extensions", projectId] }),
+        queryClient.invalidateQueries({ queryKey: ["project-usable-extensions", projectId] }),
       ]);
     },
   });
@@ -211,7 +212,7 @@ export function ProjectExtensionOperationsSection({
       );
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["project", projectId] }),
-        queryClient.invalidateQueries({ queryKey: ["project-authorized-extensions", projectId] }),
+        queryClient.invalidateQueries({ queryKey: ["project-usable-extensions", projectId] }),
       ]);
     },
   });
@@ -237,9 +238,9 @@ export function ProjectExtensionOperationsSection({
       });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["project", projectId] }),
-        queryClient.invalidateQueries({ queryKey: ["project-authorized-extensions", projectId] }),
+        queryClient.invalidateQueries({ queryKey: ["project-usable-extensions", projectId] }),
         queryClient.invalidateQueries({
-          queryKey: ["project-authorized-extension-editor", projectId, data.target_agent_id, data.skill_name],
+          queryKey: ["project-usable-extension-editor", projectId, data.target_agent_id, data.skill_name],
         }),
       ]);
     },
@@ -310,21 +311,22 @@ export function ProjectExtensionOperationsSection({
         ) : null}
       </div>
 
-      {authorizedQuery.isPending ? (
+      {usableQuery.isPending ? (
         <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-4 py-3 text-sm text-[var(--text-secondary)]">
           {t("projectSettings.extensions.loading")}
         </div>
-      ) : authorizedQuery.error ? (
-        <ErrorBanner error={authorizedQuery.error} fallback={t("projectSettings.extensions.failed")} />
-      ) : authorizedItems.length === 0 ? (
+      ) : usableQuery.error ? (
+        <ErrorBanner error={usableQuery.error} fallback={t("projectSettings.extensions.failed")} />
+      ) : usableItems.length === 0 ? (
         <EmptyState
           title={t("projectSettings.extensions.emptyTitle")}
           description={t("projectSettings.extensions.emptyDescription")}
         />
       ) : (
         <div className="grid gap-4">
-          {authorizedItems.map((item) => {
-            const canAssign = item.authorization.rights.can_assign;
+          {usableItems.map((item) => {
+            const rights = normalizeEntitlementRights(item.entitlement.rights);
+            const canAssign = rights.can_assign;
             const targetReady = Boolean(selectedTarget);
             const installReady = Boolean(item.installed?.enabled);
             const derivedAssignments = item.derivedAssignments;
@@ -332,7 +334,7 @@ export function ProjectExtensionOperationsSection({
             const assignedVersion = targetAssignment?.version ?? null;
             const installedVersion = item.installed?.version ?? item.catalog.version;
             const versionDrift = Boolean(assignedVersion && assignedVersion !== installedVersion);
-            const versionActionBlocked = versionDrift && !item.authorization.rights.can_upgrade_version;
+            const versionActionBlocked = versionDrift && !rights.can_upgrade_version;
             const showVersionConflict = pendingVersionConflict?.extensionId === item.catalog.extension_id;
             return (
               <div
@@ -372,18 +374,18 @@ export function ProjectExtensionOperationsSection({
                 </p>
 
                 <div className="mt-4 flex flex-wrap gap-2">
-                  <Chip tone={item.authorization.rights.can_edit_local_copy ? "success" : "neutral"}>
-                    {item.authorization.rights.can_edit_local_copy
+                  <Chip tone={rights.can_edit_local_copy ? "success" : "neutral"}>
+                    {rights.can_edit_local_copy
                       ? t("projectSettings.extensions.right.editEnabled")
                       : t("projectSettings.extensions.right.editDisabled")}
                   </Chip>
-                  <Chip tone={item.authorization.rights.can_pin_version ? "neutral" : "warning"}>
-                    {item.authorization.rights.can_pin_version
+                  <Chip tone={rights.can_pin_version ? "neutral" : "warning"}>
+                    {rights.can_pin_version
                       ? t("projectSettings.extensions.right.pinEnabled")
                       : t("projectSettings.extensions.right.pinDisabled")}
                   </Chip>
-                  <Chip tone={item.authorization.rights.can_upgrade_version ? "neutral" : "warning"}>
-                    {item.authorization.rights.can_upgrade_version
+                  <Chip tone={rights.can_upgrade_version ? "neutral" : "warning"}>
+                    {rights.can_upgrade_version
                       ? t("projectSettings.extensions.right.upgradeEnabled")
                       : t("projectSettings.extensions.right.upgradeDisabled")}
                   </Chip>
@@ -526,7 +528,7 @@ export function ProjectExtensionOperationsSection({
                     </div>
                     <div className="mt-4 grid gap-3">
                       {derivedAssignments.map((assignment) => {
-                        const canEditLocalCopy = item.authorization.rights.can_edit_local_copy
+                        const canEditLocalCopy = rights.can_edit_local_copy
                           && Boolean(assignment.local_path)
                           && assignment.local_state !== "missing";
                         const editorSelected = editorSelection?.targetAgentId === selectedTarget?.agentId
@@ -720,6 +722,19 @@ function localStateTone(value: "clean" | "dirty" | "missing") {
     return "warning";
   }
   return "danger";
+}
+
+function normalizeEntitlementRights(
+  rights: PlatformExtensionEntitlementRights | undefined,
+): Required<PlatformExtensionEntitlementRights> {
+  return {
+    can_assign: rights?.can_assign ?? true,
+    can_edit_local_copy: rights?.can_edit_local_copy ?? true,
+    can_pin_version: rights?.can_pin_version ?? true,
+    can_upgrade_version: rights?.can_upgrade_version ?? true,
+    can_override_source: rights?.can_override_source ?? false,
+    can_promote_shared: rights?.can_promote_shared ?? false,
+  };
 }
 
 function getErrorMessage(error: unknown, fallback: string) {

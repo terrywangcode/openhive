@@ -29,6 +29,7 @@ type ExtensionActionButtonsProps = {
   onInstall: () => void;
   onToggleEnabled: () => void;
   canManagePlatform?: boolean;
+  policyNote?: ReactNode;
 };
 
 export function ExtensionCatalogCard({
@@ -39,6 +40,7 @@ export function ExtensionCatalogCard({
   onInstall,
   onToggleEnabled,
   canManagePlatform = true,
+  policyNote,
 }: ExtensionActionButtonsProps) {
   const { language, t } = useDashboardLanguage();
   const requiredCapabilityCount = (entry.catalog.capabilities_required ?? []).length;
@@ -68,6 +70,12 @@ export function ExtensionCatalogCard({
       </div>
 
       <p className="text-sm leading-6 text-[var(--text-secondary)]">{entry.catalog.description}</p>
+
+      {policyNote ? (
+        <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-4 py-3 text-sm leading-6 text-[var(--text-secondary)]">
+          {policyNote}
+        </div>
+      ) : null}
 
       <dl className="grid gap-3 sm:grid-cols-2">
         <CompactFact label={t("extensions.card.version")} value={entry.catalog.version} mono />

@@ -62,10 +62,10 @@ import type {
   InstallExtensionRequest,
   InstallExtensionResponse,
   ListExtensionCatalogResponse,
-  ListProjectExtensionAuthorizationsResponse,
   ListInstalledExtensionsResponse,
   ListMarketplaceSourcesResponse,
   ListAuthorizedProjectExtensionsResponse,
+  ListPlatformExtensionEntitlementsResponse,
   ListPlatformExtensionGovernanceResponse,
   ListVisibleExtensionCatalogResponse,
   UpdateScoutRequest,
@@ -85,8 +85,8 @@ import type {
   PostRunReviewDecisionResult,
   PostRunReviewQueueSummary,
   PostSessionMessageRequest,
-  ProjectExtensionAuthorizationRecord,
-  ProjectExtensionAuthorizationUpdateRequest,
+  PlatformExtensionEntitlementRecord,
+  PlatformExtensionEntitlementRights,
   ProjectExtensionAssignment,
   PlatformExtensionGovernanceRecord,
   ProjectDetail,
@@ -108,6 +108,7 @@ import type {
   TraceDetail,
   TraceListItem,
   UnassignExtensionRequest,
+  UpdatePlatformExtensionEntitlementRequest,
   UpdateExtensionAssignmentVersionRequest,
   UpdateExtensionAssignmentVersionResponse,
   UpdatePlatformExtensionGovernanceRequest,
@@ -140,6 +141,47 @@ const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
 
 function cloneMock<T>(value: T): T {
   return structuredClone(value);
+}
+
+function defaultPlatformExtensionEntitlementRights(): PlatformExtensionEntitlementRights {
+  return {
+    can_assign: true,
+    can_edit_local_copy: true,
+    can_pin_version: true,
+    can_upgrade_version: true,
+    can_override_source: false,
+    can_promote_shared: false,
+  };
+}
+
+function normalizePlatformExtensionEntitlementRights(
+  rights: PlatformExtensionEntitlementRights | undefined,
+): PlatformExtensionEntitlementRights {
+  const defaults = defaultPlatformExtensionEntitlementRights();
+  return {
+    can_assign: rights?.can_assign ?? defaults.can_assign,
+    can_edit_local_copy: rights?.can_edit_local_copy ?? defaults.can_edit_local_copy,
+    can_pin_version: rights?.can_pin_version ?? defaults.can_pin_version,
+    can_upgrade_version: rights?.can_upgrade_version ?? defaults.can_upgrade_version,
+    can_override_source: rights?.can_override_source ?? defaults.can_override_source,
+    can_promote_shared: rights?.can_promote_shared ?? defaults.can_promote_shared,
+  };
+}
+
+function buildImplicitAdminEntitlement(extensionId: string, operatorUserId: string): PlatformExtensionEntitlementRecord {
+  const now = new Date().toISOString();
+  return {
+    extension_id: extensionId,
+    operator_user_id: operatorUserId,
+    rights: {
+      ...defaultPlatformExtensionEntitlementRights(),
+      can_override_source: true,
+      can_promote_shared: true,
+    },
+    created_at: now,
+    updated_at: now,
+    updated_by: "system",
+  };
 }
 
 function buildSessionListItem(session: ConversationSessionDetail): ConversationSessionListItem {
@@ -2192,15 +2234,23 @@ async function resolveE2eMock<T>(
 
   if (path === "/api/extensions/visible-catalog") {
     const visibleGovernance = mocks.mockPlatformExtensionGovernance.filter((governance) => (
-      governance.visibility === "published" ||
-      (governance.visibility === "internal" &&
-        (governance.entitled_operator_user_ids ?? []).includes(mocks.mockUser.username))
+      mocks.mockUser.role === "admin" || governance.visibility === "published" || governance.visibility === "internal"
     ));
     const governanceByExtension = new Map(visibleGovernance.map((governance) => [governance.extension_id, governance]));
     const items = mocks.mockExtensionCatalog
       .flatMap((catalog) => {
         const governance = governanceByExtension.get(catalog.extension_id);
-        return governance ? [{ catalog, governance }] : [];
+        const entitlement = mocks.mockPlatformExtensionEntitlements.find(
+          (item) => item.extension_id === catalog.extension_id && item.operator_user_id === mocks.mockUser.username,
+        ) ?? null;
+        return governance
+          ? [{
+              catalog,
+              governance,
+              entitlement,
+              request_access_required: mocks.mockUser.role !== "admin" && entitlement === null,
+            }]
+          : [];
       });
     return {
       items,
@@ -2233,10 +2283,11 @@ async function resolveE2eMock<T>(
     }
     const now = new Date().toISOString();
     const existing = mocks.mockPlatformExtensionGovernance.find((item) => item.extension_id === extensionId);
+    const entitledOperatorUserIds = Array.from(new Set(body.entitled_operator_user_ids ?? [])).sort();
     const next: PlatformExtensionGovernanceRecord = {
       extension_id: extensionId,
       visibility: body.visibility,
-      entitled_operator_user_ids: Array.from(new Set(body.entitled_operator_user_ids ?? [])).sort(),
+      entitled_operator_user_ids: entitledOperatorUserIds,
       created_at: existing?.created_at ?? now,
       updated_at: now,
       updated_by: mocks.mockUser.username,
@@ -2245,8 +2296,99 @@ async function resolveE2eMock<T>(
       ...mocks.mockPlatformExtensionGovernance.filter((item) => item.extension_id !== extensionId),
       next,
     ];
+    const rights = defaultPlatformExtensionEntitlementRights();
+    mocks.mockPlatformExtensionEntitlements = [
+      ...mocks.mockPlatformExtensionEntitlements.filter((item) => item.extension_id !== extensionId),
+      ...entitledOperatorUserIds.map((operatorUserId) => ({
+        extension_id: extensionId,
+        operator_user_id: operatorUserId,
+        rights,
+        created_at: now,
+        updated_at: now,
+        updated_by: mocks.mockUser.username,
+      })),
+    ];
     notifyE2eMocksChanged();
     return next as T;
+  }
+
+  if (path === "/api/extensions/entitlements" && method === "GET") {
+    const extensionId = url.searchParams.get("extension_id");
+    const operatorUserId = url.searchParams.get("operator_user_id");
+    const items = mocks.mockPlatformExtensionEntitlements.filter((item) => (
+      (!extensionId || item.extension_id === extensionId) &&
+      (!operatorUserId || item.operator_user_id === operatorUserId)
+    ));
+    return { items, total: items.length } as T;
+  }
+
+  if (path.match(/^\/api\/extensions\/entitlements\/[^/]+\/[^/]+$/) && method === "PUT") {
+    const [, , , , encodedExtensionId, encodedOperatorUserId] = path.split("/");
+    const extensionId = decodeURIComponent(encodedExtensionId ?? "");
+    const operatorUserId = decodeURIComponent(encodedOperatorUserId ?? "");
+    const body = options?.body && typeof options.body === "string"
+      ? JSON.parse(options.body) as UpdatePlatformExtensionEntitlementRequest
+      : null;
+    if (!body) {
+      return reject(400, "Missing platform extension entitlement payload");
+    }
+    const now = new Date().toISOString();
+    const existing = mocks.mockPlatformExtensionEntitlements.find(
+      (item) => item.extension_id === extensionId && item.operator_user_id === operatorUserId,
+    );
+    const next: PlatformExtensionEntitlementRecord = {
+      extension_id: extensionId,
+      operator_user_id: operatorUserId,
+      rights: normalizePlatformExtensionEntitlementRights(body.rights),
+      created_at: existing?.created_at ?? now,
+      updated_at: now,
+      updated_by: mocks.mockUser.username,
+    };
+    mocks.mockPlatformExtensionEntitlements = [
+      ...mocks.mockPlatformExtensionEntitlements.filter(
+        (item) => !(item.extension_id === extensionId && item.operator_user_id === operatorUserId),
+      ),
+      next,
+    ];
+    mocks.mockPlatformExtensionGovernance = mocks.mockPlatformExtensionGovernance.map((governance) => (
+      governance.extension_id === extensionId
+        ? {
+            ...governance,
+            entitled_operator_user_ids: Array.from(new Set([
+              ...(governance.entitled_operator_user_ids ?? []),
+              operatorUserId,
+            ])).sort(),
+          }
+        : governance
+    ));
+    notifyE2eMocksChanged();
+    return next as T;
+  }
+
+  if (path.match(/^\/api\/extensions\/entitlements\/[^/]+\/[^/]+$/) && method === "DELETE") {
+    const [, , , , encodedExtensionId, encodedOperatorUserId] = path.split("/");
+    const extensionId = decodeURIComponent(encodedExtensionId ?? "");
+    const operatorUserId = decodeURIComponent(encodedOperatorUserId ?? "");
+    const existing = mocks.mockPlatformExtensionEntitlements.find(
+      (item) => item.extension_id === extensionId && item.operator_user_id === operatorUserId,
+    );
+    if (!existing) {
+      return reject(404, "Platform extension entitlement not found");
+    }
+    mocks.mockPlatformExtensionEntitlements = mocks.mockPlatformExtensionEntitlements.filter(
+      (item) => !(item.extension_id === extensionId && item.operator_user_id === operatorUserId),
+    );
+    mocks.mockPlatformExtensionGovernance = mocks.mockPlatformExtensionGovernance.map((governance) => (
+      governance.extension_id === extensionId
+        ? {
+            ...governance,
+            entitled_operator_user_ids: (governance.entitled_operator_user_ids ?? [])
+              .filter((item) => item !== operatorUserId),
+          }
+        : governance
+    ));
+    notifyE2eMocksChanged();
+    return existing as T;
   }
 
   if (path.match(/^\/api\/extensions\/projects\/[^/]+\/authorized$/)) {
@@ -2259,29 +2401,23 @@ async function resolveE2eMock<T>(
       ...(projectDetail.keeper_extension_assignments ?? []),
       ...projectDetail.scouts.flatMap((scout) => scout.extension_assignments ?? []),
     ];
-    const items = (mocks.mockProjectExtensionAuthorizations ?? [])
-      .filter((authorization) => authorization.project_id === projectId)
-      .filter((authorization) => {
-        if (mocks.mockUser.role === "admin") {
-          return true;
+    const items = mocks.mockExtensionCatalog
+      .map((catalog) => {
+        const governance = mocks.mockPlatformExtensionGovernance.find((item) => item.extension_id === catalog.extension_id);
+        const entitlement = mocks.mockPlatformExtensionEntitlements.find(
+          (item) => item.extension_id === catalog.extension_id && item.operator_user_id === mocks.mockUser.username,
+        ) ?? (mocks.mockUser.role === "admin" ? buildImplicitAdminEntitlement(catalog.extension_id, mocks.mockUser.username) : null);
+        if (mocks.mockUser.role !== "admin" && (!governance || governance.visibility === "hidden" || !entitlement)) {
+          return null;
         }
-        const governance = mocks.mockPlatformExtensionGovernance.find(
-          (item) => item.extension_id === authorization.extension_id,
-        );
-        return governance?.visibility === "published" ||
-          (governance?.visibility === "internal" &&
-            (governance.entitled_operator_user_ids ?? []).includes(mocks.mockUser.username));
-      })
-      .map((authorization) => {
-        const catalog = mocks.mockExtensionCatalog.find((entry) => entry.extension_id === authorization.extension_id);
         if (!catalog) {
           return null;
         }
         return {
           catalog,
-          installed: mocks.mockInstalledExtensions.find((entry) => entry.extension_id === authorization.extension_id) ?? null,
-          authorization,
-          assignments: extensionAssignments.filter((assignment) => assignment.extension_id === authorization.extension_id),
+          installed: mocks.mockInstalledExtensions.find((entry) => entry.extension_id === catalog.extension_id) ?? null,
+          entitlement,
+          assignments: extensionAssignments.filter((assignment) => assignment.extension_id === catalog.extension_id),
         };
       })
       .filter((item): item is NonNullable<typeof item> => item !== null);
@@ -2292,85 +2428,11 @@ async function resolveE2eMock<T>(
     } as T;
   }
 
-  if (path.match(/^\/api\/extensions\/projects\/[^/]+\/authorizations$/) && method === "GET") {
-    const projectId = path.split("/")[4] ?? mocks.mockProjectDetail.project_id;
-    const items = (mocks.mockProjectExtensionAuthorizations ?? []).filter(
-      (authorization) => authorization.project_id === projectId,
+  if (path.match(/^\/api\/extensions\/projects\/[^/]+\/authorizations(?:\/[^/]+)?$/)) {
+    return reject(
+      410,
+      "Project extension authorizations are retired. Grant extension permissions to PM users instead.",
     );
-    return {
-      items,
-      total: items.length,
-    } as T;
-  }
-
-  if (path.match(/^\/api\/extensions\/projects\/[^/]+\/authorizations\/[^/]+$/) && method === "PUT") {
-    const [, , , , projectId, , encodedExtensionId] = path.split("/");
-    const extensionId = decodeURIComponent(encodedExtensionId ?? "");
-    const body = options?.body && typeof options.body === "string"
-      ? JSON.parse(options.body) as ProjectExtensionAuthorizationUpdateRequest
-      : null;
-    if (!body) {
-      return reject(400, "Missing project extension authorization payload");
-    }
-    const catalog = mocks.mockExtensionCatalog.find((entry) => entry.extension_id === extensionId);
-    if (!catalog) {
-      return reject(404, `Extension ${extensionId} was not found in the local catalog.`);
-    }
-    const operatorUserId = body.operator_user_id ?? null;
-    const now = new Date().toISOString();
-    const existing = mocks.mockProjectExtensionAuthorizations.find(
-      (authorization) => authorization.project_id === projectId
-        && authorization.extension_id === extensionId
-        && (authorization.operator_user_id ?? null) === operatorUserId,
-    );
-    const next: ProjectExtensionAuthorizationRecord = {
-      project_id: projectId,
-      extension_id: extensionId,
-      operator_user_id: operatorUserId,
-      rights: {
-        can_assign: body.rights?.can_assign ?? true,
-        can_edit_local_copy: body.rights?.can_edit_local_copy ?? true,
-        can_pin_version: body.rights?.can_pin_version ?? true,
-        can_upgrade_version: body.rights?.can_upgrade_version ?? true,
-        can_override_source: body.rights?.can_override_source ?? false,
-        can_promote_shared: body.rights?.can_promote_shared ?? false,
-      },
-      created_at: existing?.created_at ?? now,
-      updated_at: now,
-      updated_by: mocks.mockUser.username,
-    };
-    mocks.mockProjectExtensionAuthorizations = [
-      ...mocks.mockProjectExtensionAuthorizations.filter(
-        (authorization) => !(authorization.project_id === projectId
-          && authorization.extension_id === extensionId
-          && (authorization.operator_user_id ?? null) === operatorUserId),
-      ),
-      next,
-    ];
-    notifyE2eMocksChanged();
-    return next as T;
-  }
-
-  if (path.match(/^\/api\/extensions\/projects\/[^/]+\/authorizations\/[^/]+$/) && method === "DELETE") {
-    const [, , , , projectId, , encodedExtensionId] = path.split("/");
-    const extensionId = decodeURIComponent(encodedExtensionId ?? "");
-    const operatorUserId = url.searchParams.get("operator_user_id");
-    const normalizedOperatorUserId = operatorUserId && operatorUserId.length > 0 ? operatorUserId : null;
-    const existing = mocks.mockProjectExtensionAuthorizations.find(
-      (authorization) => authorization.project_id === projectId
-        && authorization.extension_id === extensionId
-        && (authorization.operator_user_id ?? null) === normalizedOperatorUserId,
-    );
-    if (!existing) {
-      return reject(404, "Project extension authorization not found");
-    }
-    mocks.mockProjectExtensionAuthorizations = mocks.mockProjectExtensionAuthorizations.filter(
-      (authorization) => !(authorization.project_id === projectId
-        && authorization.extension_id === extensionId
-        && (authorization.operator_user_id ?? null) === normalizedOperatorUserId),
-    );
-    notifyE2eMocksChanged();
-    return existing as T;
   }
 
   if (path === "/api/extensions/install" && method === "POST") {
@@ -2975,39 +3037,43 @@ export const extensionsApi = {
       body: data,
     }),
 
-  listVisibleCatalog: (): Promise<ListVisibleExtensionCatalogResponse> =>
-    apiClient.GET("/api/extensions/visible-catalog"),
-
-  listProjectAuthorized: (projectId: string): Promise<ListAuthorizedProjectExtensionsResponse> =>
-    apiClient.GET("/api/extensions/projects/{project_id}/authorized", {
-      params: { path: { project_id: projectId } },
+  listEntitlements: (params?: {
+    extensionId?: string;
+    operatorUserId?: string;
+  }): Promise<ListPlatformExtensionEntitlementsResponse> =>
+    apiClient.GET("/api/extensions/entitlements", {
+      params: {
+        query: {
+          extension_id: params?.extensionId,
+          operator_user_id: params?.operatorUserId,
+        },
+      },
     }),
 
-  listProjectAuthorizations: (projectId: string): Promise<ListProjectExtensionAuthorizationsResponse> =>
-    apiClient.GET("/api/extensions/projects/{project_id}/authorizations", {
-      params: { path: { project_id: projectId } },
-    }),
-
-  updateProjectAuthorization: (
-    projectId: string,
+  updateEntitlement: (
     extensionId: string,
-    data: ProjectExtensionAuthorizationUpdateRequest,
-  ): Promise<ProjectExtensionAuthorizationRecord> =>
-    apiClient.PUT("/api/extensions/projects/{project_id}/authorizations/{extension_id}", {
-      params: { path: { project_id: projectId, extension_id: extensionId } },
+    operatorUserId: string,
+    data: UpdatePlatformExtensionEntitlementRequest,
+  ): Promise<PlatformExtensionEntitlementRecord> =>
+    apiClient.PUT("/api/extensions/entitlements/{extension_id}/{operator_user_id}", {
+      params: { path: { extension_id: extensionId, operator_user_id: operatorUserId } },
       body: data,
     }),
 
-  deleteProjectAuthorization: (
-    projectId: string,
+  deleteEntitlement: (
     extensionId: string,
-    operatorUserId?: string | null,
-  ): Promise<ProjectExtensionAuthorizationRecord> =>
-    apiClient.DELETE("/api/extensions/projects/{project_id}/authorizations/{extension_id}", {
-      params: {
-        path: { project_id: projectId, extension_id: extensionId },
-        query: { operator_user_id: operatorUserId ?? undefined },
-      },
+    operatorUserId: string,
+  ): Promise<PlatformExtensionEntitlementRecord> =>
+    apiClient.DELETE("/api/extensions/entitlements/{extension_id}/{operator_user_id}", {
+      params: { path: { extension_id: extensionId, operator_user_id: operatorUserId } },
+    }),
+
+  listVisibleCatalog: (): Promise<ListVisibleExtensionCatalogResponse> =>
+    apiClient.GET("/api/extensions/visible-catalog"),
+
+  listProjectUsable: (projectId: string): Promise<ListAuthorizedProjectExtensionsResponse> =>
+    apiClient.GET("/api/extensions/projects/{project_id}/authorized", {
+      params: { path: { project_id: projectId } },
     }),
 
   install: (data: InstallExtensionRequest): Promise<InstallExtensionResponse> =>

@@ -313,7 +313,6 @@ def test_get_installed_skill_content_returns_materialized_files(tmp_path: Path) 
 
     session = AsyncMock()
     session.execute.side_effect = [
-        _scalar_result(None),
         _scalar_result(
             MagicMock(
                 project_id="proj1",
@@ -327,6 +326,7 @@ def test_get_installed_skill_content_returns_materialized_files(tmp_path: Path) 
                 can_promote_shared=False,
             )
         ),
+        _scalar_result(MagicMock(extension_id="plugin.alpha", visibility="published")),
     ]
     client = _build_app(workspace=workspace, session=session)
 
@@ -405,7 +405,6 @@ def test_update_installed_skill_content_marks_copy_dirty_and_audits(tmp_path: Pa
     session.add = MagicMock()
     session.commit = AsyncMock()
     session.execute.side_effect = [
-        _scalar_result(None),
         _scalar_result(
             MagicMock(
                 project_id="proj1",
@@ -419,6 +418,7 @@ def test_update_installed_skill_content_marks_copy_dirty_and_audits(tmp_path: Pa
                 can_promote_shared=False,
             )
         ),
+        _scalar_result(MagicMock(extension_id="plugin.alpha", visibility="published")),
     ]
     client = _build_app(workspace=workspace, session=session)
 
@@ -514,7 +514,6 @@ def test_update_installed_skill_content_rejects_pm_without_extension_edit_right(
     session.add = MagicMock()
     session.commit = AsyncMock()
     session.execute.side_effect = [
-        _scalar_result(None),
         _scalar_result(
             MagicMock(
                 project_id="proj1",
@@ -528,6 +527,7 @@ def test_update_installed_skill_content_rejects_pm_without_extension_edit_right(
                 can_promote_shared=False,
             )
         ),
+        _scalar_result(MagicMock(extension_id="plugin.alpha", visibility="published")),
     ]
     client = _build_app(workspace=workspace, session=session)
 
@@ -557,7 +557,7 @@ def test_update_installed_skill_content_rejects_pm_without_extension_edit_right(
         )
 
     assert response.status_code == 403
-    assert "Missing project extension edit rights" in response.json()["detail"]
+    assert "Missing PM extension edit entitlement" in response.json()["detail"]
 
 
 def test_get_installed_skill_content_rejects_assignment_without_local_copy(tmp_path: Path) -> None:
