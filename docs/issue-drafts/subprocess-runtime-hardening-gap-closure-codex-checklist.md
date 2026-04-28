@@ -49,13 +49,13 @@ Proof levels: `source_only`, `tested`, `live_proven`, `blocked_by_environment`.
 
 ## Phase E - ControlledCommandExecutor Consolidation
 
-- [ ] Record the migration decision in the ledger.
-- [ ] Preserve argv-only validation, `shell=False`, cwd/path bounds, timeout,
+- [x] Record the migration decision in the ledger.
+- [x] Preserve argv-only validation, `shell=False`, cwd/path bounds, timeout,
   and network/vendor-egress checks.
-- [ ] Apply central subprocess env policy or document why only shared helpers
+- [x] Apply central subprocess env policy or document why only shared helpers
   are reused in the first pass.
-- [ ] Add sentinel secret absence tests.
-- proof level: `open`
+- [x] Add sentinel secret absence tests.
+- proof level: `tested`
 
 ## Phase F - CodexAdapter Env Policy Consolidation
 

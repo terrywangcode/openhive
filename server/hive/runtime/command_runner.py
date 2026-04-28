@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TextIO
 
+from hive.runtime.subprocess_env import build_subprocess_env
 from hive.tracing import span
 
 
@@ -479,9 +480,10 @@ class CommandRunner:
 
     @staticmethod
     def _build_env(extra_env: dict[str, str], *, inherit_parent_env: bool) -> dict[str, str]:
-        merged = dict(os.environ) if inherit_parent_env else {}
-        merged.update({str(key): str(value) for key, value in extra_env.items()})
-        return merged
+        return build_subprocess_env(
+            explicit_env=extra_env,
+            inherit_parent_env=inherit_parent_env,
+        ).env
 
     def _close_stdio_handles(self, run_id: str) -> None:
         handles = self._stdio_handles.pop(run_id, None)

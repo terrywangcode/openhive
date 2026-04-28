@@ -38,3 +38,14 @@
   - `cd server && /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m pytest tests/test_container/test_sandbox_command_api.py -v`
   - `cd server && /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m ruff check hive/sandbox/local_command_service.py hive/sandbox/api.py tests/test_container/test_sandbox_command_api.py`
 - remaining follow-up: no arbitrary process creation API was added; this slice exposes list/poll/log/cancel over existing governed sandbox command ids only. Dev-task command ids and dashboard shared-contract exposure remain separate future design work if PM UI needs them.
+
+## Phase E - ControlledCommandExecutor Consolidation
+
+- status: `done`
+- proof level: `tested`
+- migration decision: shared env/output helper reuse for the first pass, not full `CommandRunner.run_foreground()` delegation, to preserve the executor's synchronous argv-only validation, cwd bounds, timeout, `shell=False`, and network/vendor-egress behavior while centralizing scrubbed env construction and output summarization.
+- files changed: `server/hive/runtime/subprocess_env.py`, `server/hive/runtime/command_runner.py`, `server/hive/security/command_executor.py`, `server/tests/test_runtime/test_subprocess_env.py`, `server/tests/test_agent/test_tools/test_project_command_executor.py`, `.artifacts/subprocess-runtime-hardening-ledger.md`, `docs/issue-drafts/subprocess-runtime-hardening-gap-closure-codex-checklist.md`
+- tests run:
+  - `cd server && /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m pytest tests/test_runtime/test_subprocess_env.py tests/test_runtime/test_command_runner.py tests/test_runtime/test_local_command_service.py tests/test_agent/test_tools/test_project_command_executor.py -v`
+  - `cd server && /Users/terrywong/Downloads/vibe_coding/openhive/server/.venv/bin/python -m ruff check hive/runtime/subprocess_env.py hive/runtime/command_runner.py hive/security/command_executor.py tests/test_runtime/test_subprocess_env.py tests/test_agent/test_tools/test_project_command_executor.py`
+- remaining follow-up: direct runtime wrappers with explicit provider env, especially `CodexAdapter`, still need to reuse the central policy without weakening documented direct-env allowlists.
