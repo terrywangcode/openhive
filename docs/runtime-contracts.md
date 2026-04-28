@@ -122,6 +122,33 @@ Before a new file surface is added, the design must answer:
 If those answers are unclear, the surface is not ready to become part of the
 supported OpenHive contract.
 
+### RunState records
+
+`RunState` is runtime-managed continuity state for one resumable agent run. It
+complements, but does not replace, `agent_runs`, `agent_run_events`,
+`execution_spans`, or agent-level checkpoints.
+
+Current source-tested behavior:
+
+- statuses are explicit: `running`, `interrupted`, `awaiting_approval`,
+  `completed`, `failed`, `expired`, and `cancelled`
+- state is persisted in the project-scoped `agent_run_states` table through
+  `ScopedDB`; old `agent_runs` do not require backfilled state rows
+- persisted payloads are typed and bounded: message snapshots, pending tool
+  calls, pending approval refs, completed tool-call ids, completed-call ledger
+  previews, session-summary version, workspace resume pointers, and transition
+  metadata
+- message, argument, error, and result text is sanitized and size-bounded before
+  it enters run-state JSON; raw provider requests, reusable secrets, full
+  prompts, and unbounded tool outputs are not part of this contract
+- status changes emit bounded run events and keep the matching `agent_runs`
+  status aligned when a run row exists
+
+Proof caveat: this first slice proves the typed store, migration model, bounded
+serialization, reload, transitions, and completed-call ledger by backend tests.
+It does not yet claim live dashboard/operator approval resume, distributed
+locking, or duplicate-skip execution inside `HiveAgent`.
+
 ### Post-run review candidates
 
 Post-run review candidates are a runtime-managed continuity lane, not an

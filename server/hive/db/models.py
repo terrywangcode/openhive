@@ -972,6 +972,28 @@ class AgentRunEvent(Base):
     )
 
 
+class AgentRunState(Base):
+    __tablename__ = "agent_run_states"
+
+    id = Column(String(64), primary_key=True)
+    run_id = Column(String(64), ForeignKey("agent_runs.id"), nullable=False, unique=True)
+    trace_id = Column(String(32), nullable=False, default="")
+    project_id = Column(String(64), nullable=False)
+    agent_id = Column(String(128), nullable=False)
+    status = Column(String(32), nullable=False, default="running")
+    state_jsonb = Column(JSONB, nullable=False, default=dict)
+    expires_at = Column(DateTime, nullable=True)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        Index("idx_agent_run_states_project_status", "project_id", "status", "updated_at"),
+        Index("idx_agent_run_states_agent_status", "agent_id", "status", "updated_at"),
+        Index("idx_agent_run_states_run", "run_id"),
+        Index("idx_agent_run_states_expires", "expires_at"),
+    )
+
+
 class ToolArtifact(Base):
     __tablename__ = "tool_artifacts"
 
