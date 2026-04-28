@@ -143,11 +143,16 @@ Current source-tested behavior:
   prompts, and unbounded tool outputs are not part of this contract
 - status changes and approval-result recording emit bounded run events and keep
   the matching `agent_runs` status aligned when a run row exists
+- live `HiveAgent` runs create RunState rows when scoped DB persistence is
+  available, keep bounded replay snapshots current, and record successful tool
+  calls in the completed-call ledger without changing the single runtime loop
 
 Proof caveat: these slices prove the typed store, migration model, bounded
 serialization, reload, transitions, completed-call ledger, and approval-result
-resume snapshots by backend tests. They do not yet claim live
-dashboard/operator approval resume or distributed locking.
+resume snapshots by backend tests. Runtime tests now prove live RunState
+creation, snapshot updates, completed tool-call ledger recording, and run-event
+sequence alignment. They do not yet claim live dashboard/operator approval
+resume or distributed locking.
 
 ### ToolExecutionPlan records
 
@@ -174,7 +179,8 @@ Current source-tested behavior:
 Proof caveat: this slice proves planning and runtime pre-execution plan
 creation with backend tests while preserving current execution behavior for
 non-duplicate calls. Approval interruption and automatic RunState loading are
-not live until the follow-up integration slices land.
+not live until the follow-up integration slices land; live runs do now pass the
+active completed-call ledger into planning when RunState is available.
 
 ### Approval result messages
 

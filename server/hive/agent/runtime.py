@@ -37,6 +37,13 @@ from hive.agent.llm import LLMClient
 from hive.agent.memory import MemorySystem
 from hive.agent.prompt_assembler import PromptAssembler
 from hive.agent.providers.base import TokenUsage, ToolCall
+from hive.agent.run_state import (
+    ModelResponseSummary,
+    RunState,
+    RunStateStore,
+    build_completed_tool_call_record,
+    build_pending_tool_call,
+)
 from hive.agent.runtime_policy import build_runtime_policy
 from hive.agent.tool_output import microcompact_tool_results
 from hive.agent.tools.orchestration import ToolExecutionEnvelope
@@ -189,6 +196,7 @@ class HiveAgent:
         self._active_run_id: str = ""
         self._active_run_event_sequence: int = 0
         self._active_run_finished: bool = False
+        self._active_run_state: RunState | None = None
         self._active_session_id: str | None = None
         self._active_delegation: DelegationContext | None = None
         self._post_run_review = PostRunReviewEmitter(PostRunReviewCandidateStore(self.db))
@@ -260,6 +268,7 @@ class HiveAgent:
             clear_run_id()
             self._active_run_id = ""
             self._active_run_finished = False
+            self._active_run_state = None
             self._active_session_id = None
             self._active_delegation = None
 
@@ -328,6 +337,7 @@ class HiveAgent:
                 input_msg=input_msg,
                 messages=messages,
             )
+            await self._record_run_state_snapshot(current_turn=0, messages=messages)
 
             # Phase 2: Agent Loop
             total_usage = TokenUsage()
@@ -395,6 +405,7 @@ class HiveAgent:
                             turn=turn,
                         )
                         messages = messages[-2:]
+                        await self._record_run_state_snapshot(current_turn=turn, messages=messages)
                         continue
                     raise
 
@@ -439,6 +450,11 @@ class HiveAgent:
                         {"turn": turn, "reply_preview": resp.text[:120]},
                     )
                     messages.append({"role": "assistant", "content": resp.text})
+                    await self._record_run_state_snapshot(
+                        current_turn=turn,
+                        messages=messages,
+                        response=resp,
+                    )
                     scratch_updated = await self.memory.refresh_session_scratch(messages)
                     await self._record_run_event(
                         "memory",
@@ -449,6 +465,11 @@ class HiveAgent:
 
                 if not resp.tool_calls:
                     messages.append({"role": "assistant", "content": resp.text})
+                    await self._record_run_state_snapshot(
+                        current_turn=turn,
+                        messages=messages,
+                        response=resp,
+                    )
                     scratch_updated = await self.memory.refresh_session_scratch(messages)
                     await self._record_run_event(
                         "memory",
@@ -498,6 +519,7 @@ class HiveAgent:
                             resp.tool_calls,
                             run_id=self._active_run_id,
                             turn=turn,
+                            completed_tool_call_ids=self._active_completed_tool_call_ids(),
                         )
                     await self._record_run_event(
                         "tool",
@@ -509,6 +531,12 @@ class HiveAgent:
                     plan=tool_plan,
                     run_id=self._active_run_id,
                     turn=turn,
+                    completed_tool_call_ids=self._active_completed_tool_call_ids(),
+                )
+                await self._record_completed_tool_calls(
+                    turn=turn,
+                    tool_calls=resp.tool_calls,
+                    tool_envelopes=raw_tool_envelopes,
                 )
                 duplicate_skip_ids = [
                     envelope.tool_use_id
@@ -564,6 +592,11 @@ class HiveAgent:
                     results_preview=[str(r.get("content") or "")[:60] for r in tool_results],
                 )
                 messages.extend(tool_results)
+                await self._record_run_state_snapshot(
+                    current_turn=turn,
+                    messages=messages,
+                    response=resp,
+                )
                 scratch_updated = await self.memory.refresh_session_scratch(messages)
                 await self._record_run_event(
                     "memory",
@@ -713,6 +746,83 @@ class HiveAgent:
             agent_id=self.config.agent_id,
             trace_id=get_trace_id(),
             run_id=get_run_id(),
+        )
+
+    def _run_state_store(self) -> RunStateStore:
+        return RunStateStore(self.db, event_sequence_factory=self._next_run_event_sequence)
+
+    def _next_run_event_sequence(self) -> int:
+        self._active_run_event_sequence += 1
+        return self._active_run_event_sequence
+
+    def _active_completed_tool_call_ids(self) -> frozenset[str]:
+        if self._active_run_state is None:
+            return frozenset()
+        return frozenset(self._active_run_state.completed_tool_call_ids)
+
+    async def _record_run_state_snapshot(
+        self,
+        *,
+        current_turn: int,
+        messages: list[dict],
+        response: object | None = None,
+    ) -> None:
+        if self._active_run_state is None:
+            return
+        summary = self._model_response_summary(response)
+        self._active_run_state = await self._run_state_store().record_runtime_snapshot(
+            self._active_run_state,
+            current_turn=current_turn,
+            messages=[dict(message) for message in messages],
+            last_model_response=summary,
+        )
+
+    async def _record_completed_tool_calls(
+        self,
+        *,
+        turn: int,
+        tool_calls: list[ToolCall],
+        tool_envelopes: list[ToolExecutionEnvelope],
+    ) -> None:
+        if self._active_run_state is None:
+            return
+        calls_by_id = {call.id: call for call in tool_calls}
+        state = self._active_run_state
+        store = self._run_state_store()
+        for envelope in tool_envelopes:
+            if envelope.is_error or envelope.metadata.get("resume_status") == "skipped_duplicate":
+                continue
+            call = calls_by_id.get(envelope.tool_use_id)
+            if call is None:
+                continue
+            pending = build_pending_tool_call(
+                run_id=self._active_run_id,
+                turn=turn,
+                tool_use_id=call.id,
+                tool_name=call.name,
+                arguments=call.arguments,
+            )
+            state = await store.add_completed_tool_call(
+                state,
+                build_completed_tool_call_record(
+                    pending_call=pending,
+                    result_content=envelope.content,
+                    is_error=envelope.is_error,
+                ),
+            )
+        self._active_run_state = state
+
+    @staticmethod
+    def _model_response_summary(response: object | None) -> ModelResponseSummary | None:
+        if response is None:
+            return None
+        text = getattr(response, "text", "") or ""
+        stop_reason = getattr(response, "stop_reason", "") or ""
+        tool_calls = getattr(response, "tool_calls", None) or []
+        return ModelResponseSummary(
+            text_preview=str(text),
+            stop_reason=str(stop_reason),
+            tool_call_count=len(tool_calls),
         )
 
     async def _emit_hook(self, hook_name: HookName, payload: object) -> None:
@@ -1152,6 +1262,12 @@ class HiveAgent:
         if self._active_delegation is not None:
             payload["delegation"] = self._active_delegation.to_payload()
         await self._record_run_event("run", "run_started", payload)
+        self._active_run_state = await self._run_state_store().create(
+            run_id=self._active_run_id,
+            agent_id=self.config.agent_id,
+            trace_id=get_trace_id(),
+            original_input=input_msg,
+        )
 
     async def _finish_run_record(
         self,
@@ -1173,6 +1289,14 @@ class HiveAgent:
             "run_finished",
             {"status": status, "duration_ms": duration_ms, "error_message": error_message},
         )
+        if self._active_run_state is not None:
+            if status == "completed":
+                self._active_run_state = await self._run_state_store().complete(self._active_run_state)
+            else:
+                self._active_run_state = await self._run_state_store().fail(
+                    self._active_run_state,
+                    error_message=error_message or status,
+                )
         await self.db.update_one(
             "agent_runs",
             self._active_run_id,
@@ -1224,13 +1348,13 @@ class HiveAgent:
     async def _record_run_event(self, category: str, event_type: str, payload: dict) -> None:
         if self.db._session_factory is None or not self._active_run_id:
             return
-        self._active_run_event_sequence += 1
+        sequence_no = self._next_run_event_sequence()
         await self.db.insert(
             "agent_run_events",
             run_id=self._active_run_id,
             trace_id=get_trace_id(),
             agent_id=self.config.agent_id,
-            sequence_no=self._active_run_event_sequence,
+            sequence_no=sequence_no,
             category=category,
             event_type=event_type,
             payload=payload,

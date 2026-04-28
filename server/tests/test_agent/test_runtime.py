@@ -333,6 +333,67 @@ async def test_run_writes_agent_run_and_events(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_runtime_persists_run_state_snapshots_and_completed_tool_ledger(tmp_path):
+    """HiveAgent should keep RunState aligned with live tool execution."""
+    from hive.agent.providers.base import ToolCall
+    from hive.agent.tools.orchestration import ToolExecutionEnvelope
+    from hive.agent.tools.registry import ToolRegistry
+
+    config = _make_config(tmp_path)
+    agent = HiveAgent(config)
+    agent.db._session_factory = _session_factory()
+
+    registry_mock = MagicMock(spec=ToolRegistry)
+    registry_mock.schemas.return_value = []
+    registry_mock.execute_envelopes = AsyncMock(
+        return_value=[ToolExecutionEnvelope(tool_use_id="call_1", tool_name="noop", content="tool done")]
+    )
+    agent.tools = registry_mock
+
+    inserts: list[tuple[str, dict]] = []
+    updates: list[tuple[str, object, dict]] = []
+    run_state_rows: dict[str, dict] = {}
+
+    async def fake_insert(table: str, **kwargs):
+        inserts.append((table, kwargs))
+        if table == "agent_run_states":
+            run_state_rows[str(kwargs["run_id"])] = {**kwargs, "project_id": agent.scope.project_id}
+        return kwargs
+
+    async def fake_update(table: str, row_id, **kwargs):
+        updates.append((table, row_id, kwargs))
+        if table == "agent_run_states":
+            run_state_rows[str(row_id)].update(kwargs)
+
+    agent.db.insert = fake_insert  # type: ignore[method-assign]
+    agent.db.update_one = fake_update  # type: ignore[method-assign]
+
+    responses = [
+        _llm_response("", tool_calls=[ToolCall(id="call_1", name="noop", arguments={"value": "safe"})]),
+        _llm_response("done"),
+    ]
+
+    with patch.object(agent.llm, "chat", new=AsyncMock(side_effect=responses)):
+        result = await agent.run("use a tool")
+
+    assert result == "done"
+    run_id = next(kwargs["id"] for table, kwargs in inserts if table == "agent_runs")
+    final_state = run_state_rows[run_id]["state_jsonb"]
+    assert final_state["status"] == "completed"
+    assert final_state["completed_tool_call_ids"] == ["call_1"]
+    assert final_state["completed_tool_calls"][0]["tool_name"] == "noop"
+    assert final_state["last_model_response"]["text_preview"] == "done"
+    assert [message["role"] for message in final_state["messages"][-3:]] == ["assistant", "tool", "assistant"]
+
+    event_rows = [kwargs for table, kwargs in inserts if table == "agent_run_events"]
+    assert [row["sequence_no"] for row in event_rows] == list(range(1, len(event_rows) + 1))
+    assert any(row["event_type"] == "run_state_created" for row in event_rows)
+    assert any(row["event_type"] == "run_state_completed_tool_call_recorded" for row in event_rows)
+    assert any(row["event_type"] == "run_state_completed" for row in event_rows)
+    assert updates[-1][0] == "agent_runs"
+
+
+@pytest.mark.asyncio
 async def test_run_marks_scheduler_invocation_source(tmp_path):
     """Scheduler-triggered runs must get a separate runtime-context channel marker."""
     config = _make_config(tmp_path)

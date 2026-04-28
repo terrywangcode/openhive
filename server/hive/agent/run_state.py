@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Literal, Protocol, cast
@@ -324,6 +325,23 @@ class RunState(BaseModel):
             }
         )
 
+    def with_runtime_snapshot(
+        self,
+        *,
+        current_turn: int,
+        messages: list[dict[str, object]],
+        last_model_response: ModelResponseSummary | None = None,
+    ) -> RunState:
+        """Return a copy with bounded runtime replay context for the current turn."""
+        return self.model_copy(
+            update={
+                "current_turn": current_turn,
+                "messages": normalize_message_snapshot(messages),
+                "last_model_response": last_model_response,
+                "updated_at": _utcnow(),
+            }
+        )
+
     def with_approval_result(self, result: ToolApprovalResult) -> RunState:
         """Return a copy that records an approval result as resume-visible tool output."""
         running = self.transition(RunStateStatus.RUNNING)
@@ -368,8 +386,9 @@ class _RunStateDB(Protocol):
 class RunStateStore:
     """ScopedDB-backed persistence helper for RunState."""
 
-    def __init__(self, db: ScopedDB) -> None:
+    def __init__(self, db: ScopedDB, *, event_sequence_factory: Callable[[], int] | None = None) -> None:
         self._db: _RunStateDB = db
+        self._event_sequence_factory = event_sequence_factory
 
     async def create(
         self,
@@ -470,6 +489,23 @@ class RunStateStore:
             event_type="run_state_completed_tool_call_recorded",
         )
 
+    async def record_runtime_snapshot(
+        self,
+        state: RunState,
+        *,
+        current_turn: int,
+        messages: list[dict[str, object]],
+        last_model_response: ModelResponseSummary | None = None,
+    ) -> RunState:
+        return await self.update(
+            state.with_runtime_snapshot(
+                current_turn=current_turn,
+                messages=messages,
+                last_model_response=last_model_response,
+            ),
+            event_type="run_state_snapshot_recorded",
+        )
+
     async def record_approval_result(self, state: RunState, result: ToolApprovalResult) -> RunState:
         return await self.update(
             state.with_approval_result(result),
@@ -489,7 +525,11 @@ class RunStateStore:
         await self._db.update_one("agent_runs", state.run_id, status=state.status.value)
 
     async def _record_transition_event(self, state: RunState, event_type: str) -> RunState:
-        event_sequence = state.event_sequence + 1
+        event_sequence = (
+            self._event_sequence_factory()
+            if self._event_sequence_factory is not None
+            else state.event_sequence + 1
+        )
         payload = {
             "status": state.status.value,
             "pending_tool_call_count": len(state.pending_tool_calls),
