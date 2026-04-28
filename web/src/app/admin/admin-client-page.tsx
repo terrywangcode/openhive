@@ -15,6 +15,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { SelectField } from "@/components/ui/select-field";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Surface } from "@/components/ui/surface";
+import { TablePagination } from "@/components/ui/table-pagination";
 import { TableToolbar } from "@/components/ui/table-toolbar";
 import { Tabs, type TabOption } from "@/components/ui/tabs";
 import { TextField } from "@/components/ui/text-field";
@@ -50,6 +51,7 @@ import type {
 } from "@/types/api";
 
 const EMPTY_RUNS: AgentRunListItem[] = [];
+const USERS_PAGE_SIZE = 10;
 type ActivationMode = NonNullable<AddUserRequest["activation_mode"]>;
 type ReactivationMode = Extract<UpdateUserStatusRequest["status"], "active" | "pending_activation">;
 
@@ -1727,16 +1729,26 @@ function UsersSection() {
   const [reactivationMode, setReactivationMode] = useState<ReactivationMode>("active");
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
+  const [usersPage, setUsersPage] = useState(1);
 
   const usersQuery = useQuery({
     queryKey: ["admin", "users"],
     queryFn: () => adminApi.listUsers(),
     enabled: !e2eMocks,
   });
-  const users = e2eMocks ? e2eMocks.mockAdminUsers : (usersQuery.data ?? []);
+  const users = useMemo(
+    () => (e2eMocks ? e2eMocks.mockAdminUsers : (usersQuery.data ?? [])),
+    [e2eMocks, usersQuery.data],
+  );
   const isPending = e2eMocks ? false : usersQuery.isPending;
   const error = e2eMocks ? null : usersQuery.error;
   const visibleActivationNotice = activationNotice;
+  const totalUserPages = Math.max(1, Math.ceil(users.length / USERS_PAGE_SIZE));
+  const currentUsersPage = Math.min(usersPage, totalUserPages);
+  const pagedUsers = useMemo(
+    () => paginateRows(users, currentUsersPage, USERS_PAGE_SIZE),
+    [currentUsersPage, users],
+  );
   const activationModeTabs: readonly TabOption<ActivationMode>[] = [
     { value: "pending_activation", label: t("admin.users.form.activationMode.requireActivation") },
     { value: "active", label: t("admin.users.form.activationMode.setPasswordNow") },
@@ -1893,7 +1905,7 @@ function UsersSection() {
           <Button variant="ghost" size="sm" onClick={() => setBindingTarget(user)}>
             {user.feishu_user_id ? t("admin.users.actions.editFeishuId") : t("admin.users.actions.bindFeishuId")}
           </Button>
-          {user.status === "pending_activation" ? <FeishuBindingTooltip /> : null}
+          {user.status === "pending_activation" ? <IdentityBindingTooltip /> : null}
           <Button variant="ghost" size="sm" onClick={() => setResetTarget(user)} disabled={user.status === "disabled"}>
             {t("admin.users.actions.resetPassword")}
           </Button>
@@ -2117,7 +2129,7 @@ function UsersSection() {
             <>
               <div className="md:hidden">
                 <UsersMobileList
-                  users={users}
+                  users={pagedUsers}
                   onBind={(user) => setBindingTarget(user)}
                   onReset={(user) => setResetTarget(user)}
                   onReissue={(username) => reissueActivation.mutate(username)}
@@ -2135,17 +2147,24 @@ function UsersSection() {
                 <DataTable
                   ariaLabel={t("admin.users.ariaLabel")}
                   columns={userColumns}
-                  rows={users}
+                  rows={pagedUsers}
                   getRowKey={(user) => user.username}
                   density="compact"
                 />
               </div>
+              <TablePagination
+                page={currentUsersPage}
+                pageSize={USERS_PAGE_SIZE}
+                total={users.length}
+                itemLabel={t("admin.users.paginationItemLabel")}
+                onPageChange={setUsersPage}
+              />
             </>
           )}
         </Surface>
       </Surface>
 
-      {bindingTarget ? <FeishuBindingModal user={bindingTarget} onClose={() => setBindingTarget(null)} /> : null}
+      {bindingTarget ? <IdentityBindingModal user={bindingTarget} onClose={() => setBindingTarget(null)} /> : null}
       {resetTarget ? <ResetPasswordModal user={resetTarget} onClose={() => setResetTarget(null)} /> : null}
       {statusTarget ? (
         <UserStatusChangeModal
@@ -2663,7 +2682,7 @@ function InviteStatusBadge({ status }: { status: "active" | "used" | "expired" }
   return <StatusBadge label={formatInviteStatusLabel(status, t)} tone={INVITE_STATUS_TONES[status]} />;
 }
 
-function FeishuBindingTooltip() {
+function IdentityBindingTooltip() {
   const { t } = useDashboardLanguage();
   return (
     <Tooltip content={t("admin.users.binding.tooltip")}>
@@ -2672,7 +2691,7 @@ function FeishuBindingTooltip() {
   );
 }
 
-function FeishuBindingModal({
+function IdentityBindingModal({
   user,
   onClose,
 }: {
@@ -3355,6 +3374,11 @@ function formatSecretBindingStatus(
 
 function humanizeEnumLabel(value: string): string {
   return value.replace(/_/g, " ");
+}
+
+function paginateRows<T>(rows: T[], page: number, pageSize: number) {
+  const start = (page - 1) * pageSize;
+  return rows.slice(start, start + pageSize);
 }
 
 async function copyInviteCommand(

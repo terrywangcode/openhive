@@ -175,10 +175,10 @@ describe("UsersMobileList", () => {
     );
 
     expect(screen.getByText("Authorized user")).toBeInTheDocument();
-    expect(screen.getByText("Feishu")).toBeInTheDocument();
+    expect(screen.getByText("Identity")).toBeInTheDocument();
     expect(screen.getByText("Invited by")).toBeInTheDocument();
 
-    const bindButton = screen.getByRole("button", { name: "Edit Feishu ID" });
+    const bindButton = screen.getByRole("button", { name: "Edit external ID" });
     expect(bindButton).toHaveClass("w-full");
     expect(bindButton).toHaveClass("justify-center");
 

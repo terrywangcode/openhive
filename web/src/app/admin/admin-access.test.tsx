@@ -1,10 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import AdminPage from "./admin-client-page";
+import AdminPage, { AdminAccessPage } from "./admin-client-page";
 import { DashboardLanguageProvider } from "@/lib/dashboard-language-provider";
 import { useAuth } from "@/lib/auth-context";
 import { adminApi } from "@/lib/api";
+import type { AuthorizedUser, InviteCodeInfo } from "@/types/api";
 
 vi.mock("next/navigation", () => ({
   useSearchParams: () => ({
@@ -53,6 +55,24 @@ function renderAdminPage() {
   );
 }
 
+function renderAdminAccessPage() {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: {
+        retry: false,
+      },
+    },
+  });
+
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <DashboardLanguageProvider>
+        <AdminAccessPage />
+      </DashboardLanguageProvider>
+    </QueryClientProvider>,
+  );
+}
+
 describe("AdminPage access state", () => {
   beforeEach(() => {
     mockedUseAuth.mockReset();
@@ -81,5 +101,45 @@ describe("AdminPage access state", () => {
     expect(screen.getByRole("link", { name: "Open Account" })).toHaveAttribute("href", "/settings");
     expect(mockedAdminApi.listUsers).not.toHaveBeenCalled();
     expect(mockedAdminApi.listInviteCodes).not.toHaveBeenCalled();
+  });
+
+  it("paginates the authorized users table and uses generalized identity copy", async () => {
+    mockedUseAuth.mockReturnValue({
+      user: {
+        username: "admin",
+        role: "admin",
+        projects: [],
+      },
+      isLoading: false,
+      logout: vi.fn().mockResolvedValue(undefined),
+    });
+
+    const users: AuthorizedUser[] = Array.from({ length: 12 }, (_, index) => ({
+      username: `user-${String(index + 1).padStart(2, "0")}`,
+      role: index === 0 ? "admin" : "pm",
+      status: index === 10 ? "pending_activation" : "active",
+      activation_expires_at: index === 10 ? "2026-04-12T09:00:00Z" : null,
+      feishu_user_id: index === 10 ? "external-user-11" : null,
+      invited_by: "admin",
+      created_at: `2026-04-${String((index % 9) + 1).padStart(2, "0")}T09:00:00Z`,
+    }));
+    const inviteCodes: InviteCodeInfo[] = [];
+
+    mockedAdminApi.listUsers.mockResolvedValue(users);
+    mockedAdminApi.listInviteCodes.mockResolvedValue(inviteCodes);
+
+    renderAdminAccessPage();
+
+    expect(await screen.findByRole("heading", { name: "Activation and external identity" })).toBeInTheDocument();
+    expect(await screen.findByRole("cell", { name: "user-01", exact: true })).toBeInTheDocument();
+    expect(screen.getByText(/1-10 of 12 users/)).toBeInTheDocument();
+    expect(screen.queryByRole("cell", { name: "user-11", exact: true })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Page 2" }));
+
+    expect(await screen.findByText(/11-12 of 12 users/)).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "user-11", exact: true })).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Edit external ID" })).not.toHaveLength(0);
+    expect(screen.queryByRole("cell", { name: "user-01", exact: true })).not.toBeInTheDocument();
   });
 });

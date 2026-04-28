@@ -23,7 +23,7 @@ test.describe("Admin page", () => {
     const authorizedUsersSection = page.locator("#authorized-users");
     const inviteCodesSection = page.locator("#invite-codes");
 
-    await expect(authorizedUsersSection.getByRole("heading", { name: "Activation and Feishu binding" })).toBeVisible({ timeout: 10000 });
+    await expect(authorizedUsersSection.getByRole("heading", { name: "Activation and external identity" })).toBeVisible({ timeout: 10000 });
     await expect(authorizedUsersSection.getByRole("cell", { name: "viewer", exact: true })).toBeVisible({ timeout: 10000 });
     await expect(inviteCodesSection.getByRole("heading", { name: "GatewayBot admission" })).toBeVisible({ timeout: 10000 });
   });
@@ -125,10 +125,10 @@ test.describe("Admin page", () => {
       timeout: 10000,
     });
     await expect(authorizedUsersSection.getByRole("button", { name: "Reissue Activation" })).toBeVisible({ timeout: 10000 });
-    const tooltipTrigger = authorizedUsersSection.getByRole("button", { name: "Feishu binding guidance" }).first();
+    const tooltipTrigger = authorizedUsersSection.getByRole("button", { name: "Identity binding guidance" }).first();
     await expect(tooltipTrigger).toBeVisible({ timeout: 10000 });
     await tooltipTrigger.hover();
-    await expect(page.getByText(/Use Feishu binding only as an admin override/i)).toBeVisible({
+    await expect(page.getByText(/Use manual identity binding only as an admin override/i)).toBeVisible({
       timeout: 10000,
     });
   });
