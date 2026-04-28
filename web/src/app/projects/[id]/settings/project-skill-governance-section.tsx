@@ -89,23 +89,23 @@ export function ProjectSkillGovernanceSection({
 
   const keeperCatalogQuery = useQuery({
     queryKey: ["project-skill-catalog", projectId, effectiveCatalogActorRole, "keeper"],
-    queryFn: () => projectsApi.getSkillCatalog(projectId, effectiveCatalogActorRole, "keeper"),
+    queryFn: () => projectsApi.getSkillCatalog(projectId, "keeper"),
   });
 
   const scoutCatalogQuery = useQuery({
     queryKey: ["project-skill-catalog", projectId, effectiveCatalogActorRole, "scout"],
-    queryFn: () => projectsApi.getSkillCatalog(projectId, effectiveCatalogActorRole, "scout"),
+    queryFn: () => projectsApi.getSkillCatalog(projectId, "scout"),
   });
 
   const keeperOptionsQuery = useQuery({
     queryKey: ["project-skill-catalog-options", projectId, "keeper"],
-    queryFn: () => projectsApi.getSkillCatalog(projectId, "admin", "keeper"),
+    queryFn: () => projectsApi.getSkillCatalog(projectId, "keeper"),
     enabled: isAdmin,
   });
 
   const scoutOptionsQuery = useQuery({
     queryKey: ["project-skill-catalog-options", projectId, "scout"],
-    queryFn: () => projectsApi.getSkillCatalog(projectId, "admin", "scout"),
+    queryFn: () => projectsApi.getSkillCatalog(projectId, "scout"),
     enabled: isAdmin,
   });
 

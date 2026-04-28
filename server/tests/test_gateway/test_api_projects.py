@@ -694,7 +694,7 @@ def test_archived_projects_reject_mutating_project_routes(
 def test_create_project_dev_task_proxies_to_sandbox_for_authorized_pm():
     app = FastAPI()
     app.include_router(router)
-    app.dependency_overrides[get_current_user] = lambda: {"user_id": "pm_bob", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_admin", "role": "admin"}
     app.dependency_overrides[get_db_session] = _async_gen(AsyncMock())
 
     task_response = _mock_httpx_response(
@@ -2305,8 +2305,17 @@ skill_policy:
     )
     (scout_skill / "scripts" / "run.py").write_text("print('ok')\n", encoding="utf-8")
 
+    admin_only_keeper_skill = project_dir / "skills" / "promoted" / "keeper-admin-only"
+    (admin_only_keeper_skill / "scripts").mkdir(parents=True)
+    (admin_only_keeper_skill / "SKILL.md").write_text(
+        "---\nname: keeper-admin-only\nversion: 1.0.0\ndescription: admin only\nskill_type: handler\n"
+        "compatible_agent_roles:\n  - keeper\n---\n",
+        encoding="utf-8",
+    )
+    (admin_only_keeper_skill / "scripts" / "run.py").write_text("print('ok')\n", encoding="utf-8")
+
     session = AsyncMock()
-    session.execute.side_effect = [_scalar_result([project])]
+    session.execute.return_value = _scalar_result([project])
 
     app = FastAPI()
     app.include_router(router)
@@ -2320,9 +2329,19 @@ skill_policy:
 
     assert resp.status_code == 200
     body = resp.json()
+    assert body["actor_role"] == "pm"
     assert body["total"] == 1
     assert body["items"][0]["skill_name"] == "keeper-planner"
     assert body["items"][0]["source"] == "project-local"
+
+    spoof_resp = client.get(
+        "/api/projects/proj1/skills/catalog",
+        params={"actor_role": "admin", "target_agent_role": "keeper"},
+    )
+    assert spoof_resp.status_code == 200
+    spoof_body = spoof_resp.json()
+    assert spoof_body["actor_role"] == "pm"
+    assert [item["skill_name"] for item in spoof_body["items"]] == ["keeper-planner"]
 
 
 def test_get_project_skill_policy_returns_resolved_matrix(tmp_path: Path):
@@ -2354,7 +2373,7 @@ def test_get_project_skill_policy_returns_resolved_matrix(tmp_path: Path):
     session = AsyncMock()
     app = FastAPI()
     app.include_router(router)
-    app.dependency_overrides[get_current_user] = lambda: {"user_id": "pm_bob", "role": "pm"}
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_admin", "role": "admin"}
     app.dependency_overrides[get_db_session] = _async_gen(session)
     app.dependency_overrides[get_workspace] = lambda: tmp_path
 
@@ -2375,6 +2394,34 @@ def test_get_project_skill_policy_returns_resolved_matrix(tmp_path: Path):
     }
     assert body["install_grants"]["admin"]["keeper"]["allow_override"] is True
     assert body["install_grants"]["admin"]["scout"]["allow_any"] is True
+
+
+def test_get_project_skill_policy_requires_admin(tmp_path: Path):
+    import yaml
+
+    project_dir = tmp_path / "proj1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "config.yaml").write_text(
+        yaml.dump({"project": {"id": "proj1", "name": "Project 1"}}, sort_keys=False),
+        encoding="utf-8",
+    )
+
+    session = AsyncMock()
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "pm_bob", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: tmp_path
+
+    with patch.object(
+        projects_api,
+        "_get_project_for_user",
+        AsyncMock(return_value=_make_project(id="proj1", pm_user_id="pm_bob")),
+    ):
+        client = TestClient(app)
+        resp = client.get("/api/projects/proj1/skill-policy")
+
+    assert resp.status_code == 403
 
 
 def test_update_project_skill_policy_requires_admin(tmp_path: Path):

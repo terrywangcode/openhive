@@ -101,11 +101,9 @@ async def create_project(
         "pm_user_id": pm_user_id,
         "keeper_identity": {"name": "Keeper", "vibe": "professional, concise, data-driven"},
         "skill_policy": {
+            "compatibility_only": True,
+            "note": "Runtime installed-skill compatibility lane; PM product authorization is extension-first.",
             "install_grants": {
-                "pm": {
-                    "keeper": {"allow_any": False, "allow_override": False, "allowed_skills": []},
-                    "scout": {"allow_any": False, "allow_override": False, "allowed_skills": []},
-                },
                 "admin": {
                     "keeper": {"allow_any": True, "allow_override": True, "allowed_skills": []},
                     "scout": {"allow_any": True, "allow_override": True, "allowed_skills": []},

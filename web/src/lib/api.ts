@@ -1198,7 +1198,7 @@ async function resolveE2eMock<T>(
   }
 
   if (path.match(/^\/api\/projects\/[^/]+\/skills\/catalog$/) && method === "GET") {
-    const actorRole = (url.searchParams.get("actor_role") ?? "pm") as "pm" | "admin" | "system";
+    const actorRole = (mocks.mockUser.role ?? "pm") as "pm" | "admin" | "system";
     const targetRole = (url.searchParams.get("target_agent_role") ?? "scout") as "keeper" | "scout";
     return buildMockSkillCatalog(mocks.mockProjectSkillPolicy, {
       actorRole,
@@ -2524,14 +2524,12 @@ export const projectsApi = {
 
   getSkillCatalog: (
     id: string,
-    actorRole: "pm" | "admin" | "system",
     targetAgentRole: "keeper" | "scout",
   ): Promise<ProjectSkillCatalogResponse> =>
     apiClient.GET("/api/projects/{project_id}/skills/catalog", {
       params: {
         path: { project_id: id },
         query: {
-          actor_role: actorRole,
           target_agent_role: targetAgentRole,
         },
       },

@@ -14920,7 +14920,7 @@
     },
     "/api/projects/{project_id}/skill-policy": {
       "get": {
-        "description": "Return the resolved actor-aware Keeper/Scout install grant policy.",
+        "description": "Return the resolved actor-aware Keeper/Scout install grant policy. Admin-only compatibility lane.",
         "operationId": "get_project_skill_policy_api_projects__project_id__skill_policy_get",
         "parameters": [
           {
@@ -15014,7 +15014,7 @@
     },
     "/api/projects/{project_id}/skills/catalog": {
       "get": {
-        "description": "Return the installable skill catalog for one actor role and target agent role.",
+        "description": "Return the compatibility skill catalog for the session actor and target agent role.",
         "operationId": "list_project_skill_catalog_api_projects__project_id__skills_catalog_get",
         "parameters": [
           {
@@ -15023,21 +15023,6 @@
             "required": true,
             "schema": {
               "title": "Project Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "actor_role",
-            "required": false,
-            "schema": {
-              "default": "pm",
-              "enum": [
-                "admin",
-                "pm",
-                "system"
-              ],
-              "title": "Actor Role",
               "type": "string"
             }
           },

@@ -49,7 +49,8 @@ async def test_create_project_with_template_writes_skills(tmp_path):
     config = yaml.safe_load((tmp_path / project_id / "config.yaml").read_text())
     assert "intent-classifier-hybrid" in config.get("default_skills", [])
     assert "project-planner" in config.get("default_skills", [])
-    assert config["skill_policy"]["install_grants"]["pm"]["keeper"]["allow_override"] is False
+    assert config["skill_policy"]["compatibility_only"] is True
+    assert "pm" not in config["skill_policy"]["install_grants"]
     assert config["schedules"].get("daily_report") is not None
 
 

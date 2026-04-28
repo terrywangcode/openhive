@@ -2129,7 +2129,7 @@ export interface paths {
     put: { parameters: { path: { project_id: string } }; requestBody: { content: { "application/json": ProjectSkillPolicyUpdateRequest } }; responses: { 200: { content: { "application/json": ProjectSkillPolicyInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/skills/catalog": {
-    get: { parameters: { path: { project_id: string }; query?: { actor_role?: "admin" | "pm" | "system"; target_agent_role?: "keeper" | "scout" } }; responses: { 200: { content: { "application/json": ProjectSkillCatalogResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+    get: { parameters: { path: { project_id: string }; query?: { target_agent_role?: "keeper" | "scout" } }; responses: { 200: { content: { "application/json": ProjectSkillCatalogResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/skills/drafts/{skill_name}": {
     put: { parameters: { path: { project_id: string; skill_name: string } }; requestBody: { content: { "application/json": ProjectSkillDraftRequest } }; responses: { 200: { content: { "application/json": ProjectSkillDraftInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };

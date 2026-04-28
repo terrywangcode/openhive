@@ -5070,17 +5070,17 @@ async def get_trace_detail(
 @router.get("/{project_id}/skills/catalog", response_model=ProjectSkillCatalogResponse)
 async def list_project_skill_catalog(
     project_id: str,
-    actor_role: Literal["pm", "admin", "system"] = "pm",
     target_agent_role: Literal["keeper", "scout"] = "scout",
     current_user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
     workspace: Path = Depends(get_workspace),
 ):
-    """Return the installable skill catalog for one actor role and target agent role."""
+    """Return the compatibility skill catalog for the session actor and target agent role."""
     from hive.skills.assignment_policy import list_installable_skills
     from hive.skills.registry import SkillRegistry
 
     await _get_project_for_user(project_id, current_user, session)
+    actor_role = cast(Literal["pm", "admin", "system"], current_user.get("role") or "pm")
     project_config = load_project_config(project_id, workspace=workspace)
     project_root = workspace / project_id
     registry = SkillRegistry.for_project(project_root)
@@ -5128,8 +5128,10 @@ async def get_project_skill_policy(
     session: AsyncSession = Depends(get_db_session),
     workspace: Path = Depends(get_workspace),
 ):
-    """Return the resolved actor-aware Keeper/Scout install grant policy."""
+    """Return the resolved actor-aware Keeper/Scout install grant policy. Admin-only compatibility lane."""
     await _get_project_for_user(project_id, current_user, session)
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Only admins may inspect project skill policy")
     project_config = load_project_config(project_id, workspace=workspace)
     return _build_skill_policy_response(project_config)
 
