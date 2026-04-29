@@ -2,7 +2,7 @@ import type { HTMLAttributes, ReactNode } from "react";
 import { cx } from "./cx";
 
 type SurfaceTone = "default" | "muted" | "tint";
-type SurfacePadding = "compact" | "default" | "spacious";
+type SurfacePadding = "none" | "compact" | "default" | "spacious";
 type SurfaceElement = "div" | "section" | "article";
 
 const TONE_STYLES: Record<SurfaceTone, string> = {
@@ -12,6 +12,7 @@ const TONE_STYLES: Record<SurfaceTone, string> = {
 };
 
 const PADDING_STYLES: Record<SurfacePadding, string> = {
+  none: "p-0",
   compact: "p-4",
   default: "p-5 sm:p-6",
   spacious: "p-6 sm:p-8",

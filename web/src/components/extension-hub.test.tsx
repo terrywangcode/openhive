@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import {
   DetailFactGrid,
   ExtensionCatalogCard,
+  ExtensionCatalogRow,
   ExtensionSection,
   SourceObservabilityList,
 } from "./extension-hub";
@@ -101,6 +102,30 @@ describe("ExtensionCatalogCard", () => {
     expect(screen.getByText("已安装并启用")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "停用" })).toBeInTheDocument();
     window.localStorage.removeItem("openhive.dashboard.language");
+  });
+});
+
+describe("ExtensionCatalogRow", () => {
+  it("renders a scannable catalog row with the same actions", async () => {
+    const onToggleEnabled = vi.fn();
+
+    render(
+      <ExtensionCatalogRow
+        entry={entry}
+        detailHref="/extensions/publisher.analytics_bundle"
+        installPending={false}
+        togglePending={false}
+        onInstall={vi.fn()}
+        onToggleEnabled={onToggleEnabled}
+      />,
+    );
+
+    expect(screen.getByRole("heading", { name: "Analytics Bundle" })).toBeInTheDocument();
+    expect(screen.getByText("publisher.analytics_bundle")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View details" })).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Disable" }));
+    expect(onToggleEnabled).toHaveBeenCalledTimes(1);
   });
 });
 

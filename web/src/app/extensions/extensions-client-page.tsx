@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ExtensionActionError,
-  ExtensionCatalogCard,
+  ExtensionCatalogRow,
   ExtensionReviewBadge,
   ExtensionSection,
   ExtensionSourceBadge,
@@ -375,9 +375,9 @@ export default function ExtensionsClientPage() {
             </Chip>
           </div>
 
-          <div className="grid gap-4 xl:grid-cols-2">
+          <Surface padding="none" className="overflow-hidden">
             {entries.map((entry) => (
-              <ExtensionCatalogCard
+              <ExtensionCatalogRow
                 key={entry.catalog.extension_id}
                 entry={entry}
                 detailHref={`/extensions/${encodeURIComponent(entry.catalog.extension_id)}`}
@@ -413,7 +413,7 @@ export default function ExtensionsClientPage() {
                   : undefined}
               />
             ))}
-          </div>
+          </Surface>
         </section>
       )}
 

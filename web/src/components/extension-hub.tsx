@@ -140,6 +140,101 @@ export function ExtensionCatalogCard({
   );
 }
 
+export function ExtensionCatalogRow({
+  entry,
+  detailHref,
+  installPending,
+  togglePending,
+  onInstall,
+  onToggleEnabled,
+  canManagePlatform = true,
+  policyNote,
+}: ExtensionActionButtonsProps) {
+  const { language, t } = useDashboardLanguage();
+  const channelText = (entry.catalog.supported_channel_providers ?? []).length > 0
+    ? (entry.catalog.supported_channel_providers ?? []).join(", ")
+    : t("extensions.card.noChannelConstraints");
+  const requiredCapabilityCount = (entry.catalog.capabilities_required ?? []).length;
+
+  return (
+    <article className="grid gap-4 border-b border-[var(--border-subtle)] px-4 py-4 last:border-b-0 lg:grid-cols-[minmax(0,2fr)_minmax(8rem,0.8fr)_minmax(9rem,0.9fr)_auto] lg:items-center">
+      <div className="min-w-0 space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <ExtensionTypeBadge value={entry.catalog.extension_type} />
+          <ExtensionStatusBadge entry={entry} />
+        </div>
+        <div>
+          <h3 className="text-base font-semibold text-[var(--text-primary)]">{entry.catalog.display_name}</h3>
+          <p className="mt-1 break-all font-mono text-xs text-[var(--text-secondary)]">
+            {entry.catalog.extension_id}
+          </p>
+        </div>
+        <p className="line-clamp-2 text-sm leading-6 text-[var(--text-secondary)]">
+          {policyNote ?? entry.catalog.description}
+        </p>
+      </div>
+
+      <div className="grid gap-2 text-sm text-[var(--text-secondary)]">
+        <div>
+          <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
+            {t("extensions.card.publisher")}
+          </div>
+          <div className="mt-1 font-medium text-[var(--text-primary)] [overflow-wrap:anywhere]">
+            {entry.catalog.publisher}
+          </div>
+        </div>
+        <div>
+          <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
+            {t("extensions.card.version")}
+          </div>
+          <div className="mt-1 font-mono text-xs text-[var(--text-primary)]">{entry.catalog.version}</div>
+        </div>
+      </div>
+
+      <div className="space-y-2">
+        <div className="flex flex-wrap gap-2">
+          <ExtensionSourceBadge value={entry.catalog.source_type} />
+          <ExtensionTrustBadge value={entry.catalog.trust_tier} />
+          <ExtensionReviewBadge value={entry.catalog.review_status} />
+        </div>
+        <p className="text-xs leading-5 text-[var(--text-secondary)]">
+          {describeExtensionRuntime(entry.catalog.runtime, language)} · {channelText} ·{" "}
+          {language === "zh-CN"
+            ? `${requiredCapabilityCount}${requiredCapabilityCount === 1
+              ? t("extensions.card.requiredCapabilitySingular")
+              : t("extensions.card.requiredCapabilityPlural")}`
+            : `${requiredCapabilityCount} ${requiredCapabilityCount === 1
+              ? t("extensions.card.requiredCapabilitySingular")
+              : t("extensions.card.requiredCapabilityPlural")}`}
+        </p>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+        <ActionLink href={detailHref} variant="subtle" className="px-3">
+          {t("extensions.card.viewDetails")}
+        </ActionLink>
+        {!canManagePlatform ? null : !entry.installed ? (
+          <Button type="button" size="sm" onClick={onInstall} disabled={installPending}>
+            {installPending ? t("extensions.card.installing") : t("extensions.card.install")}
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            variant={entry.installed.enabled ? "warning" : "success"}
+            onClick={onToggleEnabled}
+            disabled={togglePending}
+            size="sm"
+          >
+            {togglePending
+              ? t("extensions.card.saving")
+              : (entry.installed.enabled ? t("extensions.card.disable") : t("extensions.card.enable"))}
+          </Button>
+        )}
+      </div>
+    </article>
+  );
+}
+
 export function ExtensionActionError({ error }: { error: ApiError | Error | null }) {
   if (!error) {
     return null;
