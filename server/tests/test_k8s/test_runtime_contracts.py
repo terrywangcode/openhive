@@ -15,8 +15,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from hive.agent.config import AgentConfig, LLMConfig, MemoryConfig
+from hive.agent.run_state import RunResumeRequest
 from hive.agent.scope import AgentScope
 from hive.container.agent_entrypoint import create_app
+from hive.governance.approval_results import ToolApprovalResult, ToolApprovalStatus
 from hive.pool.container import (
     AgentContainerRecord,
     RemoteAgentHandle,
@@ -36,6 +38,27 @@ def _config(agent_id: str = "keeper:test") -> AgentConfig:
     )
 
 
+def _resume_request() -> RunResumeRequest:
+    return RunResumeRequest(
+        run_id="run-123",
+        approval_request_id="approval-123",
+        tool_use_id="toolu-123",
+        approval_result=ToolApprovalResult(
+            tool_use_id="toolu-123",
+            approval_request_id="approval-123",
+            status=ToolApprovalStatus.REJECTED,
+            model_visible_message="The operator rejected this tool call.",
+        ),
+    )
+
+
+def _resume_payload() -> dict[str, object]:
+    return {
+        "request": _resume_request().model_dump(mode="json"),
+        "session_id": "sess-1",
+    }
+
+
 class TestRemoteAgentHandleProtocol:
     """RemoteAgentHandle satisfies ManagedAgent protocol."""
 
@@ -47,6 +70,15 @@ class TestRemoteAgentHandleProtocol:
             client=client,
         )
         assert callable(handle.run)
+
+    def test_has_resume_method(self):
+        client = AsyncMock()
+        handle = RemoteAgentHandle(
+            config=_config(),
+            container_id="ctr-1",
+            client=client,
+        )
+        assert callable(handle.resume_from_run_state)
 
     def test_has_memory_attribute(self):
         client = AsyncMock()
@@ -79,6 +111,22 @@ class TestRemoteAgentHandleProtocol:
         result = await handle.run("hello", sender="Alice")
         assert result == "reply"
         client.run.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_resume_delegates_to_client(self):
+        client = AsyncMock()
+        client.resume_run.return_value = "resumed"
+        handle = RemoteAgentHandle(
+            config=_config(),
+            container_id="ctr-1",
+            client=client,
+        )
+        request = _resume_request()
+
+        result = await handle.resume_from_run_state(request, session_id="sess-1")
+
+        assert result == "resumed"
+        client.resume_run.assert_awaited_once_with(request=request, session_id="sess-1", delegation=None)
 
 
 class TestRemoteMemoryHandle:
@@ -168,6 +216,20 @@ class TestEntrypointContractParity:
 
         assert "reply" in body
         assert isinstance(body["reply"], str)
+
+    def test_resume_run_response_has_reply_key(self):
+        """POST /resume-run response must have a 'reply' key."""
+        runtime = MagicMock()
+        runtime.resume_from_run_state = AsyncMock(return_value="resumed")
+        runtime.memory = MagicMock()
+        runtime.memory.save_on_release = AsyncMock()
+        client = TestClient(create_app(agent_runtime=runtime))
+
+        response = client.post("/resume-run", json=_resume_payload())
+        body = response.json()
+
+        assert "reply" in body
+        assert body["reply"] == "resumed"
 
     def test_flush_memory_response_has_status_key(self):
         """POST /flush-memory response must have a 'status' key."""

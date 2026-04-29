@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import json
 from unittest.mock import AsyncMock
 
 import httpx
 import pytest
 
 from hive.agent.config import AgentConfig, LLMConfig, MemoryConfig
+from hive.agent.run_state import RunResumeRequest
 from hive.agent.scope import AgentScope
+from hive.governance.approval_results import ToolApprovalResult, ToolApprovalStatus
 from hive.pool.container import AgentContainerRecord, AgentRuntimeClient, ContainerAgentPool
 
 
@@ -21,6 +24,22 @@ def _config(agent_id: str = "keeper:test", role: str = "keeper") -> AgentConfig:
         memory_config=MemoryConfig(path="/tmp/test_MEMORY.md"),
         llm=LLMConfig(model="claude-sonnet-4-6"),
         tools=[],
+    )
+
+
+def _resume_request() -> RunResumeRequest:
+    return RunResumeRequest(
+        run_id="run-123",
+        approval_request_id="approval-123",
+        tool_use_id="toolu-123",
+        approval_result=ToolApprovalResult(
+            tool_use_id="toolu-123",
+            approval_request_id="approval-123",
+            status=ToolApprovalStatus.APPROVED,
+            model_visible_message="The operator approved this tool call.",
+        ),
+        actor_id="pm-1",
+        audit_reason="Approved by PM.",
     )
 
 
@@ -336,3 +355,26 @@ async def test_agent_runtime_client_wait_until_ready_surfaces_readiness_reason()
 
     with pytest.raises(RuntimeError, match="relay unavailable"):
         await client.wait_until_ready(timeout_seconds=0.05, interval_seconds=0.01)
+
+
+@pytest.mark.asyncio
+async def test_agent_runtime_client_posts_resume_run_contract() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"reply": "resumed"})
+
+    transport = httpx.MockTransport(handler)
+    client = AgentRuntimeClient(base_url="http://agent.test", transport=transport)
+
+    reply = await client.resume_run(request=_resume_request(), session_id="sess-1")
+
+    assert reply == "resumed"
+    assert len(requests) == 1
+    assert requests[0].method == "POST"
+    assert requests[0].url.path == "/resume-run"
+    body = json.loads(requests[0].content)
+    assert body["session_id"] == "sess-1"
+    assert body["request"]["run_id"] == "run-123"
+    assert body["request"]["approval_result"]["status"] == "approved"

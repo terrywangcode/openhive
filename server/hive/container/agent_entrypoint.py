@@ -16,6 +16,8 @@ from fastapi import Depends, FastAPI, HTTPException, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
+from hive.agent.run_state import RunResumeRequest
+
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -47,6 +49,14 @@ class AgentRunResponse(BaseModel):
     """One remote agent-turn response."""
 
     reply: str
+
+
+class AgentResumeRunRequest(BaseModel):
+    """One remote approval-resume request."""
+
+    request: RunResumeRequest
+    session_id: str | None = None
+    delegation: AgentDelegationPayload | None = None
 
 
 class AgentHealthResponse(BaseModel):
@@ -161,6 +171,25 @@ def create_app(*, agent_runtime: ManagedAgent | None = None) -> FastAPI:
         reply = await runtime.run(
             request.input_msg,
             sender=request.sender,
+            session_id=request.session_id,
+            delegation=delegation,
+        )
+        return AgentRunResponse(reply=reply)
+
+    @app.post("/resume-run", response_model=AgentRunResponse)
+    async def resume_agent_run(
+        request: AgentResumeRunRequest,
+        runtime: ManagedAgent | None = Depends(get_agent_runtime),
+    ) -> AgentRunResponse:
+        if runtime is None:
+            raise HTTPException(status_code=503, detail="Agent runtime is not configured.")
+        delegation = None
+        if request.delegation is not None:
+            from hive.pool.base import DelegationContext
+
+            delegation = DelegationContext(**request.delegation.model_dump())
+        reply = await runtime.resume_from_run_state(
+            request.request,
             session_id=request.session_id,
             delegation=delegation,
         )

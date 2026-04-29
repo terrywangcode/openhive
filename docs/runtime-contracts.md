@@ -157,9 +157,12 @@ Proof caveat: these slices prove the typed store, migration model, bounded
 serialization, reload, transitions, completed-call ledger, and approval-result
 resume snapshots by backend tests. Store-level approval resume validation now
 covers terminal, missing, mismatched, expired, duplicate, and conflicting
-decisions. Runtime tests now prove live RunState creation, snapshot updates,
-completed tool-call ledger recording, and run-event sequence alignment. They do
-not yet claim live dashboard/operator approval resume or distributed locking.
+decisions. Runtime tests prove live RunState creation, snapshot updates,
+completed tool-call ledger recording, run-event sequence alignment, and
+approved/rejected continuation through the shared `HiveAgent` loop. Gateway
+tests prove the project-scoped operator relay path through `AgentPool`; remote
+container entrypoint tests prove the matching `/resume-run` contract. Dashboard
+pending-approval UI rendering and distributed locking remain follow-ups.
 
 ### ToolExecutionPlan records
 
@@ -189,10 +192,10 @@ Current source-tested behavior:
 Proof caveat: this slice proves planning and runtime pre-execution plan
 creation with backend tests while preserving current execution behavior for
 non-duplicate calls. Runtime tests now prove that approval-required plans stop
-before side effects and persist `awaiting_approval` RunState refs. Automatic
-runtime resume from those refs remains a follow-up integration slice; live runs
-do pass the active completed-call ledger into planning when RunState is
-available.
+before side effects and persist `awaiting_approval` RunState refs. Resume tests
+prove operator decisions continue from those refs without modeling the decision
+as a plain user message; live runs pass the active completed-call ledger into
+planning when RunState is available.
 
 ### Approval result messages
 
@@ -232,8 +235,9 @@ tests prove rejected approval resume continues through `HiveAgent` without
 adding a plain user confirmation. Runtime tests also prove approved resume
 executes the original pending tool call once and skips duplicate approved
 submissions after the decision is already recorded. Gateway route tests prove
-the project-scoped relay path and conflict mapping; dashboard UI rendering
-remains a follow-up.
+the project-scoped relay path and conflict mapping; container entrypoint tests
+prove remote pool parity for `/resume-run`; dashboard UI rendering remains a
+follow-up.
 
 ### Guardrail stage results
 
