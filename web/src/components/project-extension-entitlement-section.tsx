@@ -56,9 +56,11 @@ const CHECKBOX_CLASS =
 export function ProjectExtensionEntitlementSection({
   projectId,
   project,
+  surfaceId = "project-extension-grants",
 }: {
   projectId: string;
   project: ProjectDetail;
+  surfaceId?: string | undefined;
 }) {
   void projectId;
   const queryClient = useQueryClient();
@@ -156,7 +158,7 @@ export function ProjectExtensionEntitlementSection({
   });
 
   return (
-    <Surface id="project-extension-grants" className="space-y-5">
+    <Surface id={surfaceId} className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("projectSettings.extensionGrants.title")}</h2>

@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
 import { ConsoleSectionDirectory } from "@/components/console-section-directory";
@@ -12,6 +12,7 @@ import { Chip } from "@/components/ui/chip";
 import { SelectField } from "@/components/ui/select-field";
 import { Surface } from "@/components/ui/surface";
 import { TextField } from "@/components/ui/text-field";
+import { cx } from "@/components/ui/cx";
 import { ProjectExtensionEntitlementSection } from "@/components/project-extension-entitlement-section";
 import { buildOverrideOptionsWithTranslator, buildProfileOptionsWithTranslator } from "@/lib/ai-settings";
 import { ApiError, channelsApi, projectsApi, scoutsApi } from "@/lib/api";
@@ -156,8 +157,20 @@ export default function ProjectSettingsPage() {
 
           {isAdmin ? (
             <>
-              <ProjectExtensionEntitlementSection projectId={projectId} project={project} />
-              <ProjectSkillGovernanceSection projectId={projectId} project={project} />
+              <MobileCollapsedSettingsSection
+                id="project-extension-grants"
+                title={t("projectSettings.extensionGrants.title")}
+                description={t("projectSettings.extensionGrants.description")}
+              >
+                <ProjectExtensionEntitlementSection projectId={projectId} project={project} surfaceId={undefined} />
+              </MobileCollapsedSettingsSection>
+              <MobileCollapsedSettingsSection
+                id="project-skill-governance"
+                title={t("projectSettings.skills.title")}
+                description={t("projectSettings.skills.description")}
+              >
+                <ProjectSkillGovernanceSection projectId={projectId} project={project} surfaceId={undefined} />
+              </MobileCollapsedSettingsSection>
             </>
           ) : (
             <ProjectExtensionOperationsSection projectId={projectId} project={project} />
@@ -170,6 +183,57 @@ export default function ProjectSettingsPage() {
         </>
       )}
     </ProjectWorkspaceShell>
+  );
+}
+
+function MobileCollapsedSettingsSection({
+  id,
+  title,
+  description,
+  children,
+}: {
+  id: string;
+  title: string;
+  description: string;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const { t } = useDashboardLanguage();
+
+  useEffect(() => {
+    const openFromHash = () => {
+      if (window.location.hash === `#${id}`) {
+        setOpen(true);
+      }
+    };
+    openFromHash();
+    window.addEventListener("hashchange", openFromHash);
+    return () => window.removeEventListener("hashchange", openFromHash);
+  }, [id]);
+
+  return (
+    <section id={id} className="space-y-3 scroll-mt-4 md:contents">
+      <div className="rounded-[1.1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-3 shadow-[var(--dashboard-shadow-soft)] md:hidden">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={`${id}-body`}
+          onClick={() => setOpen((current) => !current)}
+          className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 text-left"
+        >
+          <span className="min-w-0">
+            <span className="block text-sm font-semibold text-[var(--text-primary)]">{title}</span>
+            <span className="mt-1 line-clamp-2 block text-xs leading-5 text-[var(--text-secondary)]">{description}</span>
+          </span>
+          <span className="inline-flex h-9 shrink-0 items-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-3 text-xs font-medium text-[var(--text-secondary)]">
+            {open ? t("projectSettings.mobileCollapse.hide") : t("app.more")}
+          </span>
+        </button>
+      </div>
+      <div id={`${id}-body`} className={cx(open ? "block" : "hidden", "md:block")}>
+        {children}
+      </div>
+    </section>
   );
 }
 
