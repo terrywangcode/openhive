@@ -33,7 +33,7 @@ describe("PageHeader", () => {
     expect(screen.getByRole("button", { name: "Refresh" }).parentElement).toHaveClass("sm:w-auto");
   });
 
-  it("can keep the semantic heading while hiding duplicated shell identity", () => {
+  it("keeps the semantic heading but hides duplicate shell page identity", () => {
     render(
       <PageHeader
         title="Projects"
@@ -43,7 +43,8 @@ describe("PageHeader", () => {
       />,
     );
 
-    expect(screen.getByRole("heading", { name: "Projects" }).parentElement).toHaveClass("sr-only");
+    expect(screen.getByRole("heading", { name: "Projects" })).toHaveClass("sr-only");
+    expect(screen.getByText("Create and inspect projects.")).toBeVisible();
     expect(screen.getByRole("button", { name: "New Project" })).toBeInTheDocument();
   });
 });

@@ -2,6 +2,7 @@
 
 import type { DashboardRouteContext } from "@/components/navbar";
 import type { ReactNode } from "react";
+import Link from "next/link";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 
 export function PageCanvas({
@@ -14,28 +15,48 @@ export function PageCanvas({
   const { t } = useDashboardLanguage();
 
   return (
-    <main className="min-w-0 flex-1 px-4 pb-[18px] sm:px-5 lg:px-[18px] xl:px-[18px]">
-      <div
-        data-testid="page-canvas"
-        className="rounded-[var(--dashboard-radius-lg)] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-4 shadow-[var(--dashboard-shadow-soft)] sm:px-5 sm:py-[18px] lg:px-[22px]"
-      >
-        <div className="flex flex-wrap items-center gap-2 pb-3 text-[0.8rem] text-[var(--text-tertiary)]">
-          <span className="truncate">{t("app.platform")}</span>
+    <main className="min-w-0 flex-1 px-4 pb-[18px] pt-1 sm:px-5 sm:pt-2 lg:px-6 xl:px-8">
+      <div data-testid="page-canvas" className="space-y-3">
+        <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-2 text-[0.78rem] text-[var(--text-tertiary)]">
+          <Link
+            href="/projects"
+            className="truncate transition hover:text-[var(--text-primary)] hover:underline"
+          >
+            {t("app.platform")}
+          </Link>
           {routeContext.parentLabel ? (
             <>
               <span>/</span>
-              <span className="truncate">{routeContext.parentLabel}</span>
+              {routeContext.parentHref ? (
+                <Link
+                  href={routeContext.parentHref}
+                  className="truncate transition hover:text-[var(--text-primary)] hover:underline"
+                >
+                  {routeContext.parentLabel}
+                </Link>
+              ) : (
+                <span className="truncate">{routeContext.parentLabel}</span>
+              )}
             </>
           ) : null}
-          {routeContext.projectId ? (
+          {routeContext.projectId && routeContext.label !== routeContext.projectId ? (
             <>
               <span>/</span>
-              <span className="truncate font-mono">{routeContext.projectId}</span>
+              {routeContext.projectHref ? (
+                <Link
+                  href={routeContext.projectHref}
+                  className="truncate font-mono transition hover:text-[var(--text-primary)] hover:underline"
+                >
+                  {routeContext.projectId}
+                </Link>
+              ) : (
+                <span className="truncate font-mono">{routeContext.projectId}</span>
+              )}
             </>
           ) : null}
           <span>/</span>
-          <span className="truncate">{routeContext.label}</span>
-        </div>
+          <span className="truncate text-[var(--text-secondary)]">{routeContext.label}</span>
+        </nav>
         {children}
       </div>
     </main>

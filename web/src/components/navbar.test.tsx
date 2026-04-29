@@ -35,7 +35,7 @@ describe("dashboard navigation helpers", () => {
     const labels = sections.flatMap((section) => section.items.map((item) => item.label));
 
     expect(sectionLabels).toEqual(["Operate", "Manage", "Admin"]);
-    expect(labels).toContain("Admin");
+    expect(labels).toContain("Admin Overview");
     expect(labels).toContain("Users & Access");
     expect(labels).toContain("Platform Ops");
     expect(labels).toContain("AI Governance");
@@ -54,15 +54,15 @@ describe("dashboard navigation helpers", () => {
   it("returns focused route context for admin child routes", () => {
     expect(getRouteContext("/admin/access")).toEqual({
       label: "Users & Access",
-      subtitle: "Manage platform access, activation, onboarding, and account lifecycle. Personal preferences stay in Account.",
-      parentLabel: "Admin",
+      subtitle: "Manage platform access, user activation, and account lifecycle.",
+      parentLabel: "Admin Overview",
       parentHref: "/admin",
     });
 
     expect(getRouteContext("/admin/platform")).toEqual({
       label: "Platform Ops",
       subtitle: "Monitor Queen, clean up runtime state, and move into platform audit from one operational surface.",
-      parentLabel: "Admin",
+      parentLabel: "Admin Overview",
       parentHref: "/admin",
     });
   });
@@ -87,7 +87,7 @@ describe("dashboard navigation helpers", () => {
 
   it("treats the project landing page as the overview module", () => {
     expect(getRouteContext("/projects/proj-001")).toEqual({
-      label: "Overview",
+      label: "proj-001",
       subtitle: "Operate, monitor, govern, and configure this project from one console overview.",
       parentLabel: "Projects",
       parentHref: "/projects",
@@ -110,7 +110,7 @@ describe("dashboard navigation helpers", () => {
   it("translates shared navigation and route context labels when the dashboard language changes", () => {
     const sections = getDashboardNavSections(pmUser, "zh-CN");
 
-    expect(sections.map((section) => section.label)).toEqual(["运营", "管理"]);
+    expect(sections.map((section) => section.label)).toEqual(["运营", "配置"]);
     expect(sections[0]?.items.map((item) => item.label)).toContain("项目");
     expect(getRouteContext("/settings", "zh-CN")).toEqual({
       label: "账户",
@@ -122,8 +122,15 @@ describe("dashboard navigation helpers", () => {
     expect(getRouteContext("/admin/ai", "zh-CN")).toEqual({
       label: "AI 治理",
       subtitle: "管理平台级 AI 配置档、供应商状态和已批准模型可用性。",
-      parentLabel: "管理",
+      parentLabel: "管理总览",
       parentHref: "/admin",
     });
+  });
+
+  it("uses distinct Chinese labels for self-service configuration and admin controls", () => {
+    const sections = getDashboardNavSections(adminUser, "zh-CN");
+
+    expect(sections.map((section) => section.label)).toEqual(["运营", "配置", "平台管理"]);
+    expect(sections.flatMap((section) => section.items.map((item) => item.label))).toContain("管理总览");
   });
 });

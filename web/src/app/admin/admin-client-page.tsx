@@ -333,11 +333,6 @@ export function AdminAccessPage() {
       testId="admin-access-page"
       title={t("route.adminAccess")}
       subtitle={t("route.adminAccessSubtitle")}
-      actions={(
-        <ActionLink href="/settings" variant="subtle" className="px-3">
-          {t("admin.page.openAccount")}
-        </ActionLink>
-      )}
     >
       <UsersSection />
       <InviteCodesSection />
@@ -1901,17 +1896,27 @@ function UsersSection() {
       header: t("admin.shared.actions"),
       width: "w-[24%] min-w-[13rem]",
       renderCell: (user) => (
-        <div className="flex max-w-[14rem] flex-wrap items-center justify-end gap-2">
-          <Button variant="ghost" size="sm" onClick={() => setBindingTarget(user)}>
+        <div className="flex max-w-[14rem] flex-wrap items-center justify-end gap-x-3 gap-y-1">
+          <Button
+            variant="plainPrimary"
+            size="sm"
+            onClick={() => setBindingTarget(user)}
+            className="font-semibold"
+          >
             {user.feishu_user_id ? t("admin.users.actions.editFeishuId") : t("admin.users.actions.bindFeishuId")}
           </Button>
           {user.status === "pending_activation" ? <IdentityBindingTooltip /> : null}
-          <Button variant="ghost" size="sm" onClick={() => setResetTarget(user)} disabled={user.status === "disabled"}>
+          <Button
+            variant="plain"
+            size="sm"
+            onClick={() => setResetTarget(user)}
+            disabled={user.status === "disabled"}
+          >
             {t("admin.users.actions.resetPassword")}
           </Button>
           {user.status === "pending_activation" ? (
             <Button
-              variant="ghost"
+              variant="plain"
               size="sm"
               disabled={reissueActivation.isPending}
               onClick={() => reissueActivation.mutate(user.username)}
@@ -1921,7 +1926,7 @@ function UsersSection() {
           ) : null}
           {user.status === "disabled" ? (
             <Button
-              variant="ghost"
+              variant="plain"
               size="sm"
               disabled={updateUserStatus.isPending}
               onClick={() => {
@@ -1935,7 +1940,7 @@ function UsersSection() {
             </Button>
           ) : (
             <Button
-              variant="ghost"
+              variant="plainDanger"
               size="sm"
               disabled={updateUserStatus.isPending || currentUser?.username === user.username}
               onClick={() => {
@@ -2114,8 +2119,8 @@ function UsersSection() {
           </Surface>
         ) : null}
 
-        <Surface padding="compact" className="space-y-4">
-          <p className="text-sm text-[var(--text-secondary)]">
+        <div className="space-y-4">
+          <p className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-4 py-3 text-sm text-[var(--text-secondary)]">
             {t("admin.users.pendingHelp")}
           </p>
 
@@ -2161,7 +2166,7 @@ function UsersSection() {
               />
             </>
           )}
-        </Surface>
+        </div>
       </Surface>
 
       {bindingTarget ? <IdentityBindingModal user={bindingTarget} onClose={() => setBindingTarget(null)} /> : null}

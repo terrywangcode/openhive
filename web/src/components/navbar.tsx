@@ -267,7 +267,7 @@ export function getRouteContext(
 
   if (projectId && pathname === projectHref) {
     return {
-      label: translateDashboardText(language, "workspace.tabs.overview"),
+      label: projectId,
       subtitle: translateDashboardText(language, "projectOverview.page.subtitle"),
       ...parentContext,
     };

@@ -17,7 +17,6 @@ import {
   writeDashboardLanguagePreference,
   writeDashboardLanguagePreferenceCookie,
 } from "@/lib/dashboard-language";
-import { ActionLink } from "@/components/ui/action-link";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { SelectField } from "@/components/ui/select-field";
@@ -28,7 +27,6 @@ import {
   isPasswordFormDirty,
   shouldShowPasswordForm,
 } from "./state";
-import { AccessibleProjectLinks } from "./accessible-project-links";
 
 export default function SettingsPage() {
   const { user, isLoading } = useAuth();
@@ -261,96 +259,56 @@ export default function SettingsPage() {
           )}
         </Surface>
 
-        <div>
-          <Surface className="space-y-5">
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-                {t("settings.preferences")}
-              </p>
-              <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">{t("settings.languageTitle")}</h2>
-              <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                {t("settings.languageDescription")}
-              </p>
-            </div>
-
-            {languageNotice ? <Notice tone="success">{languageNotice}</Notice> : null}
-
-            <SelectField
-              label={t("settings.displayLanguage")}
-              value={languagePreference}
-              onChange={(event) => {
-                const nextPreference = event.target.value as DashboardLanguagePreference;
-                setLanguagePreference(nextPreference);
-                applyLanguagePreference(nextPreference);
-                setLanguageNotice(null);
-              }}
-              options={DASHBOARD_LANGUAGE_OPTIONS.map((option) => ({
-                value: option.value,
-                label: getDashboardLanguageLabelForUi(option.value, language),
-              }))}
-            />
-
-            <p className="text-sm leading-6 text-[var(--text-secondary)]">
-              {t("settings.languageHint")}
+        <Surface className="space-y-5">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+              {t("settings.preferences")}
             </p>
+            <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">{t("settings.languageTitle")}</h2>
+            <p className="mt-1 text-sm text-[var(--text-secondary)]">
+              {t("settings.languageDescription")}
+            </p>
+          </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-xs text-[var(--text-tertiary)]">
-                {t("settings.effectiveLanguage")}:{" "}
-                {getDashboardLanguageLabelForUi(resolvedLanguage.effective, language)} · {t("settings.preferenceSource")}:{" "}
-                {getDashboardLanguageSourceLabelForUi(resolvedLanguage.source, language)}
-              </p>
-              <Button
-                type="button"
-                data-testid="settings-save-language"
-                className="w-full justify-center sm:w-auto"
-                variant={languagePreferenceDirty ? "primary" : "secondary"}
-                disabled={!languagePreferenceDirty}
-                onClick={handleLanguageSave}
-              >
-                {t("settings.saveLanguagePreference")}
-              </Button>
-            </div>
-          </Surface>
+          {languageNotice ? <Notice tone="success">{languageNotice}</Notice> : null}
 
-          <Surface className="mt-6 space-y-5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-                  {t("settings.access")}
-                </p>
-                <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">{t("settings.currentScopeTitle")}</h2>
-                <p className="mt-1 text-sm text-[var(--text-secondary)]">
-                  {t("settings.currentScopeDescription")}
-                </p>
-              </div>
-              <ActionLink href="/projects" variant="subtle" className="w-full justify-center px-3 sm:w-auto">
-                {t("settings.openProjects")}
-              </ActionLink>
-            </div>
+          <SelectField
+            label={t("settings.displayLanguage")}
+            value={languagePreference}
+            onChange={(event) => {
+              const nextPreference = event.target.value as DashboardLanguagePreference;
+              setLanguagePreference(nextPreference);
+              applyLanguagePreference(nextPreference);
+              setLanguageNotice(null);
+            }}
+            options={DASHBOARD_LANGUAGE_OPTIONS.map((option) => ({
+              value: option.value,
+              label: getDashboardLanguageLabelForUi(option.value, language),
+            }))}
+          />
 
-            <div className="space-y-3 text-sm text-[var(--text-secondary)]">
-              <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-muted)] px-4 py-3">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-                  {t("settings.roleLabel")}
-                </p>
-                <p className="mt-2 text-sm font-medium text-[var(--text-primary)]">{user.role}</p>
-              </div>
+          <p className="text-sm leading-6 text-[var(--text-secondary)]">
+            {t("settings.languageHint")}
+          </p>
 
-              <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-muted)] px-4 py-3">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-                  {t("route.projects")}
-                </p>
-                <p className="mt-2 text-sm font-medium text-[var(--text-primary)]">
-                  {translateDashboardText(language, "settings.workspaceCount", {
-                    count: user.projects.length,
-                  })}
-                </p>
-                <AccessibleProjectLinks projectIds={user.projects} />
-              </div>
-            </div>
-          </Surface>
-        </div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-[var(--text-tertiary)]">
+              {t("settings.effectiveLanguage")}:{" "}
+              {getDashboardLanguageLabelForUi(resolvedLanguage.effective, language)} · {t("settings.preferenceSource")}:{" "}
+              {getDashboardLanguageSourceLabelForUi(resolvedLanguage.source, language)}
+            </p>
+            <Button
+              type="button"
+              data-testid="settings-save-language"
+              className="w-full justify-center sm:w-auto"
+              variant={languagePreferenceDirty ? "primary" : "secondary"}
+              disabled={!languagePreferenceDirty}
+              onClick={handleLanguageSave}
+            >
+              {t("settings.saveLanguagePreference")}
+            </Button>
+          </div>
+        </Surface>
       </div>
     </div>
   );

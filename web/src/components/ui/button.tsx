@@ -1,7 +1,16 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { cx } from "./cx";
 
-type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "success" | "warning";
+type ButtonVariant =
+  | "primary"
+  | "secondary"
+  | "ghost"
+  | "plain"
+  | "plainPrimary"
+  | "plainDanger"
+  | "danger"
+  | "success"
+  | "warning";
 type ButtonSize = "sm" | "md";
 
 const VARIANT_STYLES: Record<ButtonVariant, string> = {
@@ -11,6 +20,12 @@ const VARIANT_STYLES: Record<ButtonVariant, string> = {
     "border-[var(--border-subtle)] bg-[var(--surface-panel)] text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-panel-muted)]",
   ghost:
     "border-transparent bg-transparent text-[var(--text-secondary)] hover:border-[var(--border-subtle)] hover:bg-[var(--surface-panel-muted)] hover:text-[var(--text-primary)]",
+  plain:
+    "border-transparent bg-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]",
+  plainPrimary:
+    "border-transparent bg-transparent text-[var(--text-primary)] hover:text-[var(--text-primary)]",
+  plainDanger:
+    "border-transparent bg-transparent text-[var(--danger-primary)] hover:text-[var(--danger-primary)]",
   danger:
     "border-[var(--danger-primary)] bg-[var(--danger-primary)] text-white hover:bg-[color:color-mix(in_srgb,var(--danger-primary)_92%,black_8%)] hover:border-[color:color-mix(in_srgb,var(--danger-primary)_92%,black_8%)]",
   success:
@@ -46,13 +61,17 @@ export function Button({
   type = "button",
   ...props
 }: ButtonProps) {
+  const isPlainVariant = variant === "plain" || variant === "plainPrimary" || variant === "plainDanger";
+  const sizeClassName = isPlainVariant ? "h-7 px-0 text-[0.84rem] leading-[1.2]" : SIZE_STYLES[size];
+
   return (
     <button
       type={type}
       className={cx(
-        "inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full border font-medium shadow-[var(--dashboard-shadow-soft)] transition focus-visible:outline-none focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-60",
+        "inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full border font-medium transition focus-visible:outline-none focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-60",
+        isPlainVariant ? undefined : "shadow-[var(--dashboard-shadow-soft)]",
         VARIANT_STYLES[variant],
-        SIZE_STYLES[size],
+        sizeClassName,
         ICON_STYLES[size],
         className,
       )}

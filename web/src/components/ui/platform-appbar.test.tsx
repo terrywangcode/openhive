@@ -29,8 +29,12 @@ describe("PlatformAppbar", () => {
     expect(screen.queryByText("OpenHive Platform")).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Dashboard" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "API Docs" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Current section")).not.toBeInTheDocument();
+    expect(screen.queryByText("Projects")).not.toBeInTheDocument();
+    expect(screen.queryByText("Overview")).not.toBeInTheDocument();
+    expect(screen.queryByText("Settings")).not.toBeInTheDocument();
     expect(screen.getByText("TW")).toBeInTheDocument();
-    expect(screen.getByText("Current project")).toBeInTheDocument();
-    expect(screen.getByText("proj-001")).toBeInTheDocument();
+    expect(screen.queryByText("Current project")).not.toBeInTheDocument();
+    expect(screen.queryByText("proj-001")).not.toBeInTheDocument();
   });
 });
