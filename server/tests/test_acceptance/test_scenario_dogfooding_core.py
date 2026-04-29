@@ -29,6 +29,7 @@ from hive.pool.base import ChildAgentTaskStatus
 from .conftest import (
     StatefulDBMock,
     create_group_dir,
+    disable_runtime_tool_approvals,
     install_skill_stub,
     text_response,
     tool_response,
@@ -406,11 +407,7 @@ class DogfoodingCoreHarness:
                 tool_response(
                     (
                         "notify_pm",
-                        {
-                            "message": (
-                                "Dev Task dt-001 就绪，修改了 registry.py，新增 2 个测试，请审批。"
-                            )
-                        },
+                        {"message": ("Dev Task dt-001 就绪，修改了 registry.py，新增 2 个测试，请审批。")},
                     )
                 ),
                 tool_response(
@@ -422,6 +419,7 @@ class DogfoodingCoreHarness:
                 text_response("已批准并应用补丁。skill 路径解析问题已修复。"),
             ],
         )
+        disable_runtime_tool_approvals(keeper)
         keeper.tools._tools["start_dev_task"].execute = start_dev_task
         keeper.tools._tools["get_dev_task_status"].execute = get_dev_task_status
         keeper.tools._tools["apply_dev_task_patch"].execute = apply_dev_task_patch
@@ -703,17 +701,14 @@ class TestDogfoodingCoreAcceptance:
             for row in dogfooding_core_harness.db.tables["signal_queue"]
         )
         assert any(
-            "Dev Task dt-001 就绪" in notice
-            for notice in dogfooding_core_harness.notification_plugin.notifications
+            "Dev Task dt-001 就绪" in notice for notice in dogfooding_core_harness.notification_plugin.notifications
         )
 
     async def test_dogfood_delegation_and_upgrade(self, dogfooding_core_harness: DogfoodingCoreHarness) -> None:
         result = await dogfooding_core_harness.run_delegation_and_upgrade()
 
         github_skill = next(
-            skill
-            for skill in result["github_config"]["installed_skills"]
-            if skill["name"] == "issue-triager"
+            skill for skill in result["github_config"]["installed_skills"] if skill["name"] == "issue-triager"
         )
         assert github_skill["version"] == "1.1.0"
         assert dogfooding_core_harness.changelog_draft_path.exists()

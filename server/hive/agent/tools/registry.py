@@ -200,6 +200,20 @@ class _AfterToolCallWithDuration(Protocol):
     ) -> Awaitable[None]: ...
 
 
+class _PlanningValidator:
+    """Adapter that keeps pre-execution plans truthful without consuming rate limits."""
+
+    def __init__(self, validator: SkillCallValidator) -> None:
+        self._validator = validator
+
+    def validate(self, scope: object, tool_name: str, arguments: dict) -> tuple[bool, str]:
+        instance_overrides = getattr(self._validator, "__dict__", {})
+        validate_for_plan = getattr(type(self._validator), "validate_for_plan", None)
+        if "validate" not in instance_overrides and callable(validate_for_plan):
+            return cast(tuple[bool, str], validate_for_plan(self._validator, scope, tool_name, arguments))
+        return self._validator.validate(scope, tool_name, arguments)
+
+
 class ToolRegistry:
     """Per-agent tool registry with execution hooks.
 
@@ -511,10 +525,7 @@ class ToolRegistry:
         return ToolExecutionEnvelope(
             tool_use_id=planned.tool_use_id,
             tool_name=planned.tool_name,
-            content=(
-                "Tool call skipped: it was already completed earlier in this run; "
-                "no side effects were repeated."
-            ),
+            content=("Tool call skipped: it was already completed earlier in this run; no side effects were repeated."),
             artifact_class=ToolArtifactClass.STRUCTURED_QUERY,
             raw_size_chars=0,
             metadata={
@@ -564,11 +575,10 @@ class ToolRegistry:
             tool_calls=tool_calls,
             available_tools=self._tools,
             scope=self.scope,
-            validator=self._validator,
+            validator=_PlanningValidator(self._validator),
             blocked_tool_reasons=blocked_reasons,
             completed_tool_call_ids=completed_tool_call_ids,
             approval_required_tool_names=approval_required_tool_names,
-            run_validator=False,
         )
         self._last_execution_plan = plan
         return plan
@@ -830,19 +840,13 @@ class ToolRegistry:
             for name in self._tool_order
             if (
                 name in core_names
-                and (
-                    name not in gated_optional_tool_names
-                    or name in active_gated_optional_tool_names
-                )
+                and (name not in gated_optional_tool_names or name in active_gated_optional_tool_names)
             )
         }
         self._exposed_tool_names.update(
             name
             for name in self._discovered_tool_names
-            if (
-                name not in gated_optional_tool_names
-                or name in active_gated_optional_tool_names
-            )
+            if (name not in gated_optional_tool_names or name in active_gated_optional_tool_names)
         )
         self._discoverable_tool_names = set(self._tool_order) - self._exposed_tool_names
         self._discoverability_enabled = bool(
@@ -968,9 +972,7 @@ class ToolRegistry:
             return self._starter_extension_entries_cache
 
         starter_extension_ids = {
-            extension_id
-            for spec in _STARTER_EXTENSION_SPECS
-            for extension_id in spec.extension_ids
+            extension_id for spec in _STARTER_EXTENSION_SPECS for extension_id in spec.extension_ids
         }
         try:
             service = build_local_extension_marketplace_service(default_projects_root())
@@ -1090,8 +1092,7 @@ class ToolRegistry:
                 "activation_state": "active",
             }
         if spec.activation_mode == "enabled_extensions" and any(
-            bool(entry["enabled"]) and entry["install_state"] == "installed"
-            for entry in entries
+            bool(entry["enabled"]) and entry["install_state"] == "installed" for entry in entries
         ):
             return {
                 "matched_extensions": [],
@@ -1125,8 +1126,8 @@ class ToolRegistry:
                         and entry["install_state"] == "installed"
                     )
                     or (
-                    set(self._starter_entry_string_list(entry, "resolved_skill_names"))
-                    & set(self._installed_skill_names)
+                        set(self._starter_entry_string_list(entry, "resolved_skill_names"))
+                        & set(self._installed_skill_names)
                     )
                 )
                 else activation_state,

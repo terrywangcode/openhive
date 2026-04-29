@@ -20,7 +20,7 @@ from hive.agent.tools.keeper_tools import (
 )
 from hive.plugins.base import ChangeProposal
 
-from .conftest import text_response, tool_response
+from .conftest import disable_runtime_tool_approvals, text_response, tool_response
 
 
 def _scope(project_id: str = "test_proj") -> AgentScope:
@@ -234,9 +234,7 @@ class TestApproveChangeTool:
     async def test_approve_change_rejects(self):
         scope = _scope()
         tool = ApproveChangeTool(scope=scope)
-        tool._review_service.review_change = AsyncMock(
-            return_value=MagicMock(message="Change #2 rejected.")
-        )
+        tool._review_service.review_change = AsyncMock(return_value=MagicMock(message="Change #2 rejected."))
 
         result = await tool.execute(change_id=2, approved=False, comment="Too risky")
 
@@ -251,9 +249,7 @@ class TestApproveChangeTool:
     async def test_approve_change_not_found_returns_error(self):
         scope = _scope()
         tool = ApproveChangeTool(scope=scope)
-        tool._review_service.review_change = AsyncMock(
-            return_value=MagicMock(message="Change #999 was not found.")
-        )
+        tool._review_service.review_change = AsyncMock(return_value=MagicMock(message="Change #999 was not found."))
 
         result = await tool.execute(change_id=999, approved=True)
         assert "not found" in result.lower()
@@ -296,15 +292,25 @@ def _signal_processing_script():
         tool_response(("query_data", {"query_type": "unprocessed_signals", "limit": 20})),
         tool_response(("query_data", {"query_type": "signal_count"})),
         tool_response(("propose_signal_changes", {"limit": 20})),
-        tool_response(("notify_pm", {
-            "message": "Signal analysis: 3 miss reports. Recommend lowering threshold to 0.6.",
-        })),
+        tool_response(
+            (
+                "notify_pm",
+                {
+                    "message": "Signal analysis: 3 miss reports. Recommend lowering threshold to 0.6.",
+                },
+            )
+        ),
         tool_response(("approve_change", {"change_id": 1, "approved": True, "comment": "Agreed."})),
-        tool_response(("update_config", {
-            "key_path": "skills.intent-classifier.confidence_threshold",
-            "value": 0.6,
-            "reason": "Lower threshold based on 3 miss reports",
-        })),
+        tool_response(
+            (
+                "update_config",
+                {
+                    "key_path": "skills.intent-classifier.confidence_threshold",
+                    "value": 0.6,
+                    "reason": "Lower threshold based on 3 miss reports",
+                },
+            )
+        ),
         text_response("Signal processed: confidence threshold lowered to 0.6."),
     ]
 
@@ -326,9 +332,12 @@ class TestSignalEvolutionIntegration:
             tools=["query_data", "propose_signal_changes", "notify_pm", "approve_change", "update_config"],
             llm_script=_signal_processing_script(),
         )
+        disable_runtime_tool_approvals(agent)
 
-        with patch.object(agent.tools, "schemas", return_value=[]), \
-             patch.object(agent.tools, "execute_envelopes", new=AsyncMock(return_value=[])):
+        with (
+            patch.object(agent.tools, "schemas", return_value=[]),
+            patch.object(agent.tools, "execute_envelopes", new=AsyncMock(return_value=[])),
+        ):
             result = await agent.run("Process signal queue")
 
         assert "threshold" in result.lower() or "0.6" in result
@@ -340,15 +349,22 @@ class TestSignalEvolutionIntegration:
             tools=["query_data", "propose_signal_changes", "notify_pm", "approve_change", "update_config"],
             llm_script=_signal_processing_script(),
         )
+        disable_runtime_tool_approvals(agent)
 
-        with patch.object(agent.tools, "schemas", return_value=[]), \
-             patch.object(agent.tools, "execute_envelopes", new=AsyncMock(return_value=[])):
+        with (
+            patch.object(agent.tools, "schemas", return_value=[]),
+            patch.object(agent.tools, "execute_envelopes", new=AsyncMock(return_value=[])),
+        ):
             await agent.run("Process signals")
 
         tool_names = [tc.name for resp in provider.script if resp.tool_calls for tc in resp.tool_calls]
         assert tool_names == [
-            "query_data", "query_data", "propose_signal_changes",
-            "notify_pm", "approve_change", "update_config",
+            "query_data",
+            "query_data",
+            "propose_signal_changes",
+            "notify_pm",
+            "approve_change",
+            "update_config",
         ]
 
     async def test_no_signals_short_circuit(self, agent_factory):
@@ -358,8 +374,10 @@ class TestSignalEvolutionIntegration:
             llm_script=_no_signal_script(),
         )
 
-        with patch.object(agent.tools, "schemas", return_value=[]), \
-             patch.object(agent.tools, "execute_envelopes", new=AsyncMock(return_value=[])):
+        with (
+            patch.object(agent.tools, "schemas", return_value=[]),
+            patch.object(agent.tools, "execute_envelopes", new=AsyncMock(return_value=[])),
+        ):
             result = await agent.run("Process signal queue")
 
         assert "no" in result.lower() or "clear" in result.lower()

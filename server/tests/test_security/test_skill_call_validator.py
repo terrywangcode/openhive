@@ -168,6 +168,25 @@ def test_rate_limit_blocks_fourth_call_within_window():
     assert "rate" in reason.lower() or "limit" in reason.lower()
 
 
+def test_validate_for_plan_keeps_rate_limit_available_for_execution():
+    """Planning previews enforce policy without consuming execution rate budget."""
+    from hive.security.skill_call_validator import SkillCallValidator
+
+    v = SkillCallValidator()
+    scope = _scope("keeper", agent_id="keeper:proj_rl_preview")
+
+    for _ in range(5):
+        allowed, reason = v.validate_for_plan(scope, "notify_pm", {})
+        assert allowed, reason
+
+    for _ in range(3):
+        allowed, reason = v.validate(scope, "notify_pm", {})
+        assert allowed, reason
+    allowed, reason = v.validate(scope, "notify_pm", {})
+    assert not allowed, "Expected execution calls, not planning previews, to consume rate limit"
+    assert "rate" in reason.lower() or "limit" in reason.lower()
+
+
 def test_rate_limit_different_tools_independent():
     """Rate limits are per tool — 3 calls to tool A don't block tool B."""
     from hive.security.skill_call_validator import SkillCallValidator

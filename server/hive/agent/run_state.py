@@ -402,28 +402,28 @@ class RunState(BaseModel):
 
     def with_approval_result(self, result: ToolApprovalResult) -> RunState:
         """Return a copy that records an approval result for runtime resume."""
-        running = self.transition(RunStateStatus.RUNNING)
-        updated_messages = running.messages
-        if result.status is not ToolApprovalStatus.APPROVED:
-            tool_message = result.to_tool_message()
-            updated_messages = (*running.messages, *normalize_message_snapshot([tool_message]))
         pending_approvals = tuple(
             approval
-            for approval in running.pending_approvals
+            for approval in self.pending_approvals
             if approval.approval_request_id != result.approval_request_id
         )
         pending_tool_calls = tuple(
             call
-            for call in running.pending_tool_calls
-            if call.approval_request_id != result.approval_request_id
-            and call.tool_use_id != result.tool_use_id
+            for call in self.pending_tool_calls
+            if call.approval_request_id != result.approval_request_id and call.tool_use_id != result.tool_use_id
         )
-        return running.model_copy(
+        next_status = RunStateStatus.AWAITING_APPROVAL if pending_approvals else RunStateStatus.RUNNING
+        resumed = self.transition(next_status)
+        updated_messages = resumed.messages
+        if result.status is not ToolApprovalStatus.APPROVED:
+            tool_message = result.to_tool_message()
+            updated_messages = (*resumed.messages, *normalize_message_snapshot([tool_message]))
+        return resumed.model_copy(
             update={
                 "messages": updated_messages,
                 "pending_approvals": pending_approvals,
                 "pending_tool_calls": pending_tool_calls,
-                "approval_results": (*running.approval_results, result),
+                "approval_results": (*resumed.approval_results, result),
                 "updated_at": _utcnow(),
             }
         )
@@ -576,10 +576,7 @@ class RunStateStore:
                 pending_approval=pending_approval,
             )
 
-        if (
-            request.approval_result.status is ToolApprovalStatus.APPROVED
-            and pending_call.arguments_truncated
-        ):
+        if request.approval_result.status is ToolApprovalStatus.APPROVED and pending_call.arguments_truncated:
             return RunResumeResult(
                 status=RunResumeStatus.FAILED,
                 run_id=request.run_id,
@@ -653,9 +650,7 @@ class RunStateStore:
         awaiting_approval: bool = False,
     ) -> RunState:
         status = (
-            RunStateStatus.AWAITING_APPROVAL
-            if awaiting_approval or pending_approvals
-            else RunStateStatus.INTERRUPTED
+            RunStateStatus.AWAITING_APPROVAL if awaiting_approval or pending_approvals else RunStateStatus.INTERRUPTED
         )
         interrupted = state.model_copy(
             update={
@@ -735,7 +730,7 @@ class RunStateStore:
         }
         claimed = await self._compare_and_update_run_state(
             state.run_id,
-            expected={"status": state.status.value},
+            expected={"status": state.status.value, "state_jsonb": state.to_payload()},
             data=claim_data,
         )
         if not claimed:
@@ -823,9 +818,7 @@ class RunStateStore:
 
     async def _record_transition_event(self, state: RunState, event_type: str) -> RunState:
         event_sequence = (
-            self._event_sequence_factory()
-            if self._event_sequence_factory is not None
-            else state.event_sequence + 1
+            self._event_sequence_factory() if self._event_sequence_factory is not None else state.event_sequence + 1
         )
         payload = {
             "status": state.status.value,

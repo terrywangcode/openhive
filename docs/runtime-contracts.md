@@ -149,9 +149,15 @@ Current source-tested behavior:
 - duplicate submissions of the same approval decision are idempotent, while
   conflicting duplicate decisions fail closed; same-runtime resume calls are
   serialized before side effects, and approval-result recording wins a scoped DB
-  compare-and-set before any approved tool execution so separate runtime
-  replicas cannot both claim the same pending approval; expired pending
-  approvals are converted into explicit expired approval-result tool messages
+  compare-and-set over the current RunState payload before any approved tool
+  execution so separate runtime replicas cannot both claim stale pending
+  approvals; expired pending approvals are converted into explicit expired
+  approval-result tool messages
+- runs with multiple pending approval-required tool calls stay in
+  `awaiting_approval` after each partial approval result; the runtime records the
+  corresponding tool result, returns a bounded "still awaiting approval"
+  response, and resumes the model loop only after all tool-call results for the
+  original assistant turn exist
 - approved decisions whose pending tool-call arguments cannot be replayed
   without truncation or sanitization fail closed before the tool is executed;
   live approval-required calls with unreplayable arguments are rejected before
@@ -169,8 +175,10 @@ completed tool-call ledger recording, run-event sequence alignment,
 same-runtime concurrent duplicate serialization, cross-runtime duplicate
 serialization through the scoped RunState compare-and-set, pre-interruption
 rejection for unreplayable approval arguments, and approved/rejected
-continuation through the shared `HiveAgent` loop. Gateway tests prove the
-project-scoped operator relay path through `AgentPool`; remote container
+continuation through the shared `HiveAgent` loop. Runtime tests also prove
+partial multi-approval resume remains interrupted until all pending tool calls
+have model-visible results. Gateway tests prove the project-scoped operator
+relay path through `AgentPool`; remote container
 entrypoint tests prove the authenticated `/run` resume contract plus the
 `/resume-run` compatibility alias. Dashboard pending-approval UI rendering
 remains a follow-up.
@@ -190,6 +198,10 @@ Current source-tested behavior:
   `skipped_duplicate`, `failed`, and `rejected`
 - unknown tools and validator-blocked calls are represented as planned
   rejected/blocked decisions instead of only appearing after execution
+- the runtime's default tool policy marks high-impact tools such as
+  `apply_dev_task_patch`, `approve_change`, and `run_project_command` as
+  approval-required before execution; low-risk read-only tools remain
+  non-approval by default
 - duplicate-completed calls can be identified from a completed tool-call id
   ledger and skipped with a bounded model-visible tool result so the side
   effect is not repeated
@@ -203,10 +215,12 @@ Current source-tested behavior:
 Proof caveat: this slice proves planning and runtime pre-execution plan
 creation with backend tests while preserving current execution behavior for
 non-duplicate calls. Runtime tests now prove that approval-required plans stop
-before side effects and persist `awaiting_approval` RunState refs. Resume tests
-prove operator decisions continue from those refs without modeling the decision
-as a plain user message; live runs pass the active completed-call ledger into
-planning when RunState is available.
+before side effects and persist `awaiting_approval` RunState refs without
+manual plan injection. Registry tests prove pre-execution plans run the tool
+validator before reporting ready/blocked status. Resume tests prove operator
+decisions continue from those refs without modeling the decision as a plain user
+message; live runs pass the active completed-call ledger into planning when
+RunState is available.
 
 ### Approval result messages
 

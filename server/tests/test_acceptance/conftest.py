@@ -20,7 +20,7 @@ from __future__ import annotations
 import json
 import uuid
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -106,15 +106,20 @@ def tool_response(
 
     Each ``call`` is ``(tool_name, arguments_dict)``.
     """
-    tool_calls = [
-        ToolCall(id=f"call_{uuid.uuid4().hex[:8]}", name=name, arguments=args)
-        for name, args in calls
-    ]
+    tool_calls = [ToolCall(id=f"call_{uuid.uuid4().hex[:8]}", name=name, arguments=args) for name, args in calls]
     return LLMResponse(
         text=text,
         tool_calls=tool_calls,
         usage=TokenUsage(input_tokens=60, output_tokens=30),
         stop_reason="tool_use",
+    )
+
+
+def disable_runtime_tool_approvals(agent: HiveAgent) -> None:
+    """Keep legacy acceptance scripts focused on direct tool-chain behavior."""
+    agent.runtime_policy = replace(
+        agent.runtime_policy,
+        tools=replace(agent.runtime_policy.tools, approval_required_tool_names=frozenset()),
     )
 
 
@@ -278,10 +283,7 @@ class StatefulDBMock:
         rows = self._tables.get(table, [])
         if not filters:
             return list(rows)
-        return [
-            row for row in rows
-            if all(row.get(k) == v for k, v in filters.items())
-        ]
+        return [row for row in rows if all(row.get(k) == v for k, v in filters.items())]
 
     async def update_one(self, table: str, row_id: Any, **data: Any) -> dict | None:
         """Find row by id, update in place."""
@@ -390,9 +392,7 @@ def create_group_dir(
 
     config = {
         "group": {"chat_id": chat_id, "type": group_type},
-        "installed_skills": [
-            {"name": s, "version": "1.0.0"} for s in (installed_skills or [])
-        ],
+        "installed_skills": [{"name": s, "version": "1.0.0"} for s in (installed_skills or [])],
     }
     (group_dir / "config.yaml").write_text(yaml.dump(config), encoding="utf-8")
     (group_dir / "MEMORY.md").write_text("", encoding="utf-8")
@@ -447,13 +447,9 @@ Test skill stub for acceptance tests.
     scripts_dir.mkdir()
     stub_script = src / "scripts" / "run.py"
     if stub_script.exists():
-        (scripts_dir / "run.py").write_text(
-            stub_script.read_text(encoding="utf-8"), encoding="utf-8"
-        )
+        (scripts_dir / "run.py").write_text(stub_script.read_text(encoding="utf-8"), encoding="utf-8")
     else:
-        (scripts_dir / "run.py").write_text(
-            _DEFAULT_STUB_SCRIPT, encoding="utf-8"
-        )
+        (scripts_dir / "run.py").write_text(_DEFAULT_STUB_SCRIPT, encoding="utf-8")
 
     return dest
 

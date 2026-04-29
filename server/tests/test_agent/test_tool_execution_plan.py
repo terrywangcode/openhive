@@ -165,7 +165,43 @@ def test_tool_registry_exposes_pre_execution_plan_and_execute_envelopes_preserve
     assert registry._last_execution_plan == plan
     assert plan.calls[0].decision.status is PlannedToolStatus.READY
     assert plan.calls[0].capability_ids == ("core.data.query",)
-    registry._validator.validate.assert_not_called()
+    registry._validator.validate.assert_called_once()
+
+
+def test_tool_registry_plan_runs_validator_before_reporting_ready() -> None:
+    registry = ToolRegistry(tool_names=[], scope=_scope())
+    registry._tools = {"query_data": _Tool()}
+    registry._validator.validate = MagicMock(return_value=(False, "policy denied"))
+    registry._refresh_target_enabled_extensions_from_runtime_state = MagicMock()
+    registry._configure_discoverability = MagicMock()
+
+    plan = registry.plan_execution([_call("query_data", "tool_blocked", sql="select 1")], run_id="run_registry", turn=2)
+
+    assert plan.calls[0].decision.status is PlannedToolStatus.BLOCKED
+    assert plan.calls[0].decision.reason == "policy denied"
+    registry._validator.validate.assert_called_once()
+
+
+def test_tool_registry_planning_validator_does_not_consume_rate_limit() -> None:
+    registry = ToolRegistry(tool_names=[], scope=_scope())
+    registry._tools = {"notify_pm": _Tool()}
+    registry._refresh_target_enabled_extensions_from_runtime_state = MagicMock()
+    registry._configure_discoverability = MagicMock()
+
+    for index in range(5):
+        plan = registry.plan_execution(
+            [_call("notify_pm", f"tool_preview_{index}", message="preview only")],
+            run_id="run_registry_preview",
+            turn=index,
+        )
+        assert plan.calls[0].decision.status is PlannedToolStatus.READY
+
+    for _ in range(3):
+        allowed, reason = registry._validator.validate(registry.scope, "notify_pm", {})
+        assert allowed, reason
+    allowed, reason = registry._validator.validate(registry.scope, "notify_pm", {})
+    assert not allowed
+    assert "rate" in reason.lower()
 
 
 @pytest.mark.asyncio

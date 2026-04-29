@@ -22,7 +22,7 @@ from hive.agent.tools.keeper_tools import (
 )
 from tests.sandbox_harness import real_sandbox_harness
 
-from .conftest import text_response, tool_response
+from .conftest import disable_runtime_tool_approvals, text_response, tool_response
 
 
 def _scope(project_id: str = "test_proj") -> AgentScope:
@@ -518,6 +518,7 @@ class TestDevTaskLifecycleIntegration:
                 tools=["start_dev_task", "get_dev_task_status", "apply_dev_task_patch", "notify_pm"],
                 llm_script=_dev_task_full_script(workspace_path=str(harness.repo)),
             )
+            disable_runtime_tool_approvals(agent)
 
             with (
                 patch("hive.agent.tools.keeper_tools.httpx.AsyncClient", side_effect=_client_factory),

@@ -49,11 +49,25 @@ class SkillCallValidator:
 
         return True, ""
 
+    def validate_for_plan(
+        self,
+        scope: AgentScope,
+        tool_name: str,
+        args: dict,
+    ) -> tuple[bool, str]:
+        """Validate a planning preview without consuming execution rate limits."""
+        decision = self.decide(scope, tool_name, args, record_rate_limit=False)
+        if not decision.allow:
+            return False, decision.reason
+        return True, ""
+
     def decide(
         self,
         scope: AgentScope,
         tool_name: str,
         args: dict,
+        *,
+        record_rate_limit: bool = True,
     ) -> PolicyDecision:
         """Return the structured policy decision for a pending tool call."""
         capability_ids = resolve_tool_capability_ids(tool_name)
@@ -64,7 +78,8 @@ class SkillCallValidator:
                 tool_name=tool_name,
                 args=args,
                 capability_id=capability_ids[0] if capability_ids else None,
-            )
+            ),
+            record_rate_limit=record_rate_limit,
         )
 
     @staticmethod

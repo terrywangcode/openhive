@@ -57,6 +57,15 @@ class MemoryRuntimePolicy:
 class ToolRuntimePolicy:
     """Tool orchestration and output-normalization policy."""
 
+    approval_required_tool_names: frozenset[str] = field(
+        default_factory=lambda: frozenset(
+            {
+                "apply_dev_task_patch",
+                "approve_change",
+                "run_project_command",
+            }
+        )
+    )
     notify_pm_tools: frozenset[str] = field(
         default_factory=lambda: frozenset(
             {

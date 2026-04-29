@@ -72,9 +72,9 @@ class ReloadablePolicyEngine:
         self._call_log: dict[tuple[str, str], list[float]] = defaultdict(list)
         self._opa = OpaPolicyEngine()
 
-    def evaluate(self, policy_input: PolicyInput) -> PolicyDecision:
+    def evaluate(self, policy_input: PolicyInput, *, record_rate_limit: bool = True) -> PolicyDecision:
         if self._opa.is_available:
-            return self._evaluate_with_opa(policy_input)
+            return self._evaluate_with_opa(policy_input, record_rate_limit=record_rate_limit)
 
         config = self._load_if_needed()
 
@@ -115,6 +115,7 @@ class ReloadablePolicyEngine:
             tool_name=policy_input.tool_name,
             window_seconds=config.rate_window_seconds,
             max_calls=config.rate_max_calls,
+            record_call=record_rate_limit,
         )
         if rate_reason is not None:
             decision = PolicyDecision(
@@ -130,7 +131,7 @@ class ReloadablePolicyEngine:
         self._log_decision(policy_input, decision)
         return decision
 
-    def _evaluate_with_opa(self, policy_input: PolicyInput) -> PolicyDecision:
+    def _evaluate_with_opa(self, policy_input: PolicyInput, *, record_rate_limit: bool) -> PolicyDecision:
         config = self._load_if_needed()
         current_count = self._current_call_count(
             agent_id=policy_input.agent_id,
@@ -153,7 +154,7 @@ class ReloadablePolicyEngine:
                 },
             },
         )
-        if decision.allow:
+        if decision.allow and record_rate_limit:
             self._record_call(policy_input.agent_id, policy_input.tool_name)
         self._log_decision(policy_input, decision)
         return decision
@@ -165,10 +166,7 @@ class ReloadablePolicyEngine:
             return self._config
 
         data = yaml.safe_load(self._policy_path.read_text(encoding="utf-8")) or {}
-        role_whitelist = {
-            role: frozenset(tools)
-            for role, tools in (data.get("role_whitelist") or {}).items()
-        }
+        role_whitelist = {role: frozenset(tools) for role, tools in (data.get("role_whitelist") or {}).items()}
         arg_safety = data.get("arg_safety") or {}
         patterns: list[CompiledPattern] = []
         for item in arg_safety.get("forbidden_patterns", []):
@@ -202,18 +200,18 @@ class ReloadablePolicyEngine:
         tool_name: str,
         window_seconds: float,
         max_calls: int,
+        record_call: bool = True,
     ) -> str | None:
         key = (agent_id, tool_name)
         now = time.monotonic()
-        self._call_log[key] = [
-            ts for ts in self._call_log[key] if now - ts < window_seconds
-        ]
+        self._call_log[key] = [ts for ts in self._call_log[key] if now - ts < window_seconds]
         if len(self._call_log[key]) >= max_calls:
             return (
                 f"Rate limit exceeded for tool {tool_name!r}: "
                 f"max {max_calls} calls per {window_seconds:.0f} s per agent."
             )
-        self._call_log[key].append(now)
+        if record_call:
+            self._call_log[key].append(now)
         return None
 
     def _current_call_count(
@@ -225,9 +223,7 @@ class ReloadablePolicyEngine:
     ) -> int:
         key = (agent_id, tool_name)
         now = time.monotonic()
-        self._call_log[key] = [
-            ts for ts in self._call_log[key] if now - ts < window_seconds
-        ]
+        self._call_log[key] = [ts for ts in self._call_log[key] if now - ts < window_seconds]
         return len(self._call_log[key])
 
     def _record_call(self, agent_id: str, tool_name: str) -> None:
@@ -289,8 +285,10 @@ class OpaPolicyEngine:
         response.raise_for_status()
         value = response.json()["result"]
         effect_value = value.get("effect")
-        effect = PolicyEffect(effect_value) if effect_value else (
-            PolicyEffect.ALLOW if bool(value.get("allow", False)) else PolicyEffect.DENY
+        effect = (
+            PolicyEffect(effect_value)
+            if effect_value
+            else (PolicyEffect.ALLOW if bool(value.get("allow", False)) else PolicyEffect.DENY)
         )
         return PolicyDecision(
             effect=effect,

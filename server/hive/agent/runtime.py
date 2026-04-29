@@ -347,6 +347,11 @@ class HiveAgent:
                 )
             else:
                 continuation_started = True
+            if self._active_run_state is not None and self._active_run_state.pending_approvals:
+                return AgentResumeRunResult(
+                    status=resume_result.status,
+                    reply=self._pending_approval_resume_message(self._active_run_state),
+                )
             await self._hydrate_session_summary()
             prompt_result = await self.prompt_assembler.assemble(
                 role_prompt=self.config.system_prompt,
@@ -659,6 +664,7 @@ class HiveAgent:
                         run_id=self._active_run_id,
                         turn=turn,
                         completed_tool_call_ids=self._active_completed_tool_call_ids(),
+                        approval_required_tool_names=self.runtime_policy.tools.approval_required_tool_names,
                     )
                 await self._record_run_event(
                     "tool",
@@ -729,9 +735,7 @@ class HiveAgent:
                         "approval_count": len(approval_required_ids),
                     },
                 )
-            tool_result_chars = sum(
-                envelope.raw_size_chars or len(envelope.content) for envelope in raw_tool_envelopes
-            )
+            tool_result_chars = sum(envelope.raw_size_chars or len(envelope.content) for envelope in raw_tool_envelopes)
             tool_envelopes = microcompact_tool_results(raw_tool_envelopes, policy=self.runtime_policy)
             artifact_ids = await self._persist_tool_artifacts(
                 original_envelopes=raw_tool_envelopes,
@@ -916,7 +920,6 @@ class HiveAgent:
         )
         raise HiveError(f"Agent {self.config.agent_id!r} produced no response after {max_turns} turns")
 
-
     def _build_hook_context(self) -> HookContext:
         return HookContext(
             project_id=self.scope.project_id,
@@ -1082,6 +1085,16 @@ class HiveAgent:
             restored.append(updated)
         return restored
 
+    @staticmethod
+    def _pending_approval_resume_message(state: RunState) -> str:
+        tool_names = ", ".join(call.tool_name for call in state.pending_tool_calls) or "pending tools"
+        approval_ids = ", ".join(approval.approval_request_id for approval in state.pending_approvals)
+        return (
+            "Approval decision recorded. This run is still awaiting operator approval for "
+            f"{len(state.pending_approvals)} remaining tool call(s): {tool_names}. "
+            f"Approval request id(s): {approval_ids}."
+        )
+
     async def _append_approved_tool_result(
         self,
         *,
@@ -1158,9 +1171,7 @@ class HiveAgent:
                 )
             )
             approval_request = getattr(planned, "approval_request", None)
-            approval_surface = str(
-                getattr(planned, "approval_policy", "operator_required") or "operator_required"
-            )
+            approval_surface = str(getattr(planned, "approval_policy", "operator_required") or "operator_required")
             decision = getattr(planned, "decision", None)
             approval_reason = str(
                 getattr(approval_request, "reason", "")
