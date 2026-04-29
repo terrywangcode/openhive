@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ProjectRunDetailPage from "./page";
@@ -15,6 +16,7 @@ const { projectsApi } = vi.hoisted(() => ({
   projectsApi: {
     get: vi.fn(),
     getRun: vi.fn(),
+    resumeRunApproval: vi.fn(),
   },
 }));
 
@@ -88,8 +90,17 @@ describe("ProjectRunDetailPage", () => {
   beforeEach(() => {
     projectsApi.get.mockReset();
     projectsApi.getRun.mockReset();
+    projectsApi.resumeRunApproval.mockReset();
     projectsApi.get.mockResolvedValue(project);
     projectsApi.getRun.mockResolvedValue(run);
+    projectsApi.resumeRunApproval.mockResolvedValue({
+      run_id: "run-1",
+      project_id: "proj-123",
+      agent_id: "keeper:proj-123",
+      status: "resumed",
+      reply: "continued",
+      message: "continued",
+    });
   });
 
   it("keeps project console navigation visible on the run inspector page", async () => {
@@ -106,6 +117,36 @@ describe("ProjectRunDetailPage", () => {
     );
     expect(screen.getByText("Run Inspector")).toBeInTheDocument();
     expect(screen.getAllByText("run-1").length).toBeGreaterThan(0);
+  });
+
+  it("relays approval decisions from the run inspector through the project API", async () => {
+    const user = userEvent.setup();
+    projectsApi.getRun.mockResolvedValue({
+      ...run,
+      status: "awaiting_approval",
+      events: [
+        ...run.events,
+        {
+          sequence_no: 2,
+          category: "approval",
+          event_type: "tool_call_requires_approval",
+          payload: {
+            approval_request_ids: ["approval-123"],
+            tool_use_ids: ["toolu-123"],
+          },
+          created_at: "2026-04-16T10:10:01Z",
+        },
+      ],
+    });
+    renderWithClient(<ProjectRunDetailPage />);
+
+    await user.click(await screen.findByRole("button", { name: "Approve and Resume" }));
+
+    expect(projectsApi.resumeRunApproval).toHaveBeenCalledWith("proj-123", "run-1", expect.objectContaining({
+      approval_request_id: "approval-123",
+      tool_use_id: "toolu-123",
+      status: "approved",
+    }));
   });
 });
 

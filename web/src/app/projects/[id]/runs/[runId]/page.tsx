@@ -1,7 +1,7 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
 import { RunDetailPanel } from "@/components/run-detail";
 import { ActionLink } from "@/components/ui/action-link";
@@ -12,12 +12,14 @@ import { formatDashboardDateTime } from "@/lib/dashboard-format";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { getSampleRunDetailById } from "@/lib/sample-workspace";
 import { useSampleWorkspaceState } from "@/lib/sample-workspace-state";
+import type { RuntimeApprovalResumeRequest } from "@/types/api";
 
 export default function ProjectRunDetailPage() {
   const params = useParams();
   const projectId = params.id as string;
   const runId = params.runId as string;
   const { language, t } = useDashboardLanguage();
+  const queryClient = useQueryClient();
   const { sampleWorkspace } = useSampleWorkspaceState(projectId, language);
   const { data: project, isPending: projectPending, error: projectError } = useQuery({
     queryKey: ["project", projectId],
@@ -33,6 +35,10 @@ export default function ProjectRunDetailPage() {
 
   const effectiveProject = sampleWorkspace?.project ?? project;
   const effectiveRun = sampleWorkspace ? getSampleRunDetailById(runId, sampleWorkspace) : run;
+  const approvalMutation = useMutation({
+    mutationFn: (data: RuntimeApprovalResumeRequest) => projectsApi.resumeRunApproval(projectId, runId, data),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["project-run", projectId, runId] }),
+  });
 
   if (!sampleWorkspace && (isPending || projectPending)) {
     return (
@@ -108,16 +114,20 @@ export default function ProjectRunDetailPage() {
         onSelectRun={() => {}}
         runIds={[effectiveRun.run_id]}
         context="project"
+        onResumeApproval={sampleWorkspace ? undefined : (request) => approvalMutation.mutate(request)}
+        approvalBusy={approvalMutation.isPending}
+        approvalError={approvalMutation.error instanceof Error ? approvalMutation.error.message : null}
       />
     </ProjectWorkspaceShell>
   );
 }
 
 function formatRunStatus(status: string, t: ReturnType<typeof useDashboardLanguage>["t"]) {
-  const statusKeyMap: Record<string, "runDetail.status.completed" | "runDetail.status.failed" | "runDetail.status.running"> = {
+  const statusKeyMap: Record<string, "runDetail.status.completed" | "runDetail.status.failed" | "runDetail.status.running" | "runDetail.status.awaitingApproval"> = {
     completed: "runDetail.status.completed",
     failed: "runDetail.status.failed",
     running: "runDetail.status.running",
+    awaiting_approval: "runDetail.status.awaitingApproval",
   };
 
   return statusKeyMap[status] ? t(statusKeyMap[status]) : status;

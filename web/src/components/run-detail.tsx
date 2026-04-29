@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Surface } from "@/components/ui/surface";
 import { StatusBadge } from "@/components/ui/status-badge";
@@ -7,7 +8,7 @@ import { cx } from "@/components/ui/cx";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { translateDashboardText } from "@/lib/dashboard-language";
 import { formatDashboardTime, formatDashboardNumber } from "@/lib/dashboard-format";
-import type { AgentRunDetail } from "@/types/api";
+import type { AgentRunDetail, RuntimeApprovalResumeRequest } from "@/types/api";
 
 export function RunDetailPanel({
   run,
@@ -15,15 +16,37 @@ export function RunDetailPanel({
   onSelectRun,
   runIds,
   context = "session",
+  onResumeApproval,
+  approvalBusy = false,
+  approvalError = null,
 }: {
   run: AgentRunDetail | null;
   selectedRunId: string | null;
   onSelectRun: (runId: string) => void;
   runIds: string[];
   context?: "session" | "project";
+  onResumeApproval?: (request: RuntimeApprovalResumeRequest) => void;
+  approvalBusy?: boolean;
+  approvalError?: string | null;
 }) {
   const { language, t } = useDashboardLanguage();
   const isProjectContext = context === "project";
+  const pendingApproval = run ? getPendingApproval(run) : null;
+
+  function submitApprovalDecision(status: RuntimeApprovalResumeRequest["status"]) {
+    if (!pendingApproval || !onResumeApproval) {
+      return;
+    }
+    onResumeApproval({
+      approval_request_id: pendingApproval.approvalRequestId,
+      tool_use_id: pendingApproval.toolUseId,
+      status,
+      model_visible_message: status === "approved"
+        ? t("runDetail.approval.approvedMessage")
+        : t("runDetail.approval.rejectedMessage"),
+      reason: "dashboard_operator_decision",
+    });
+  }
 
   return (
     <div className="space-y-4">
@@ -97,6 +120,47 @@ export function RunDetailPanel({
               {run.error_message ? (
                 <Surface tone="tint" padding="compact" className="border-rose-200 shadow-none">
                   <p className="text-sm text-[var(--danger-primary)]">{run.error_message}</p>
+                </Surface>
+              ) : null}
+
+              {pendingApproval ? (
+                <Surface tone="tint" padding="compact" className="space-y-3 border-amber-200 shadow-none">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div className="space-y-2">
+                      <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+                        {t("runDetail.approval.title")}
+                      </div>
+                      <p className="text-sm text-[var(--text-secondary)]">
+                        {t("runDetail.approval.description")}
+                      </p>
+                    </div>
+                    <StatusBadge label={t("runDetail.status.awaitingApproval")} tone="warning" />
+                  </div>
+                  <dl className="grid gap-2 text-sm sm:grid-cols-2">
+                    <InfoRow label={t("runDetail.approval.requestId")} value={pendingApproval.approvalRequestId} mono />
+                    <InfoRow label={t("runDetail.approval.toolUseId")} value={pendingApproval.toolUseId} mono />
+                  </dl>
+                  {approvalError ? (
+                    <p className="text-sm text-[var(--danger-primary)]">{approvalError}</p>
+                  ) : null}
+                  {onResumeApproval ? (
+                    <div className="flex flex-wrap gap-2">
+                      <Button
+                        variant="success"
+                        disabled={approvalBusy}
+                        onClick={() => submitApprovalDecision("approved")}
+                      >
+                        {approvalBusy ? t("runDetail.approval.submitting") : t("runDetail.approval.approve")}
+                      </Button>
+                      <Button
+                        variant="danger"
+                        disabled={approvalBusy}
+                        onClick={() => submitApprovalDecision("rejected")}
+                      >
+                        {t("runDetail.approval.reject")}
+                      </Button>
+                    </div>
+                  ) : null}
                 </Surface>
               ) : null}
 
@@ -202,10 +266,42 @@ function getRunStatusTone(status: AgentRunDetail["status"]): "success" | "warnin
 }
 
 function formatRunStatus(status: AgentRunDetail["status"], language: "en" | "zh-CN"): string {
-  const keyMap: Record<AgentRunDetail["status"], "runDetail.status.completed" | "runDetail.status.failed" | "runDetail.status.running"> = {
-    completed: "runDetail.status.completed",
-    failed: "runDetail.status.failed",
-    running: "runDetail.status.running",
-  };
-  return translateDashboardText(language, keyMap[status]);
+  if (status === "completed" || status === "failed" || status === "running") {
+    return translateDashboardText(language, `runDetail.status.${status}`);
+  }
+  if (status === "awaiting_approval") {
+    return translateDashboardText(language, "runDetail.status.awaitingApproval");
+  }
+  return status;
+}
+
+type PendingApprovalSummary = {
+  approvalRequestId: string;
+  toolUseId: string;
+};
+
+function getPendingApproval(run: AgentRunDetail): PendingApprovalSummary | null {
+  if (run.status !== "awaiting_approval") {
+    return null;
+  }
+  const approvalEvent = [...run.events]
+    .reverse()
+    .find((event) => event.category === "approval" && event.event_type === "tool_call_requires_approval");
+  const approvalRequestId = firstString(approvalEvent?.payload?.approval_request_ids);
+  const toolUseId = firstString(approvalEvent?.payload?.tool_use_ids);
+  if (!approvalRequestId || !toolUseId) {
+    return null;
+  }
+  return { approvalRequestId, toolUseId };
+}
+
+function firstString(value: unknown): string | null {
+  if (typeof value === "string" && value.length > 0) {
+    return value;
+  }
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  const first = value.find((item): item is string => typeof item === "string" && item.length > 0);
+  return first ?? null;
 }

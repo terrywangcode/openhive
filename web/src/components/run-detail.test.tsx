@@ -75,4 +75,44 @@ describe("RunDetailPanel", () => {
     await user.click(screen.getByRole("button", { name: "run-2" }));
     expect(onSelectRun).toHaveBeenCalledWith("run-2");
   });
+
+  it("surfaces pending runtime approvals without modeling them as chat prompts", async () => {
+    const user = userEvent.setup();
+    const onResumeApproval = vi.fn();
+    render(
+      <RunDetailPanel
+        run={{
+          ...run,
+          status: "awaiting_approval",
+          events: [
+            ...run.events,
+            {
+              sequence_no: 2,
+              category: "approval",
+              event_type: "tool_call_requires_approval",
+              payload: {
+                approval_request_ids: ["approval-123"],
+                tool_use_ids: ["toolu-123"],
+                approval_count: 1,
+              },
+              created_at: "2026-04-01T08:00:01Z",
+            },
+          ],
+        }}
+        selectedRunId="run-1"
+        onSelectRun={vi.fn()}
+        runIds={["run-1"]}
+        onResumeApproval={onResumeApproval}
+      />,
+    );
+
+    expect(screen.getByText("Operator approval required")).toBeInTheDocument();
+    expect(screen.getByText("approval-123")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Reject and Resume" }));
+    expect(onResumeApproval).toHaveBeenCalledWith(expect.objectContaining({
+      approval_request_id: "approval-123",
+      tool_use_id: "toolu-123",
+      status: "rejected",
+    }));
+  });
 });
