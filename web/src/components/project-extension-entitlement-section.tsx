@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ActionLink } from "@/components/ui/action-link";
 import { Button } from "@/components/ui/button";
+import { CheckboxCard } from "@/components/ui/checkbox-card";
 import { Chip } from "@/components/ui/chip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SelectField } from "@/components/ui/select-field";
@@ -49,9 +50,6 @@ const DEFAULT_RIGHTS: RightsDraft = {
   can_override_source: false,
   can_promote_shared: false,
 };
-
-const CHECKBOX_CLASS =
-  "mt-0.5 h-4 w-4 rounded border border-[var(--border-strong)] bg-[var(--surface-panel)] text-[var(--text-primary)]";
 
 export function ProjectExtensionEntitlementSection({
   projectId,
@@ -246,31 +244,27 @@ export function ProjectExtensionEntitlementSection({
               </p>
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
                 {RIGHT_KEYS.map((key) => (
-                  <label
+                  <CheckboxCard
                     key={key}
-                    className="flex items-start gap-3 rounded-[0.85rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-3 py-3"
+                    checked={rightsDraft[key]}
+                    onChange={(event) => {
+                      setRightsDraftState({
+                        key: draftKey,
+                        rights: { ...rightsDraft, [key]: event.target.checked },
+                      });
+                      setNotice(null);
+                    }}
+                    className="rounded-[0.85rem] bg-[var(--surface-panel-muted)] px-3"
                   >
-                    <input
-                      type="checkbox"
-                      className={CHECKBOX_CLASS}
-                      checked={rightsDraft[key]}
-                      onChange={(event) => {
-                        setRightsDraftState({
-                          key: draftKey,
-                          rights: { ...rightsDraft, [key]: event.target.checked },
-                        });
-                        setNotice(null);
-                      }}
-                    />
-                    <span>
+                    <>
                       <span className="block text-sm font-medium text-[var(--text-primary)]">
                         {t(`projectSettings.extensionGrants.right.${key}` as const)}
                       </span>
                       <span className="mt-1 block text-xs leading-5 text-[var(--text-secondary)]">
                         {t(`projectSettings.extensionGrants.right.${key}.helper` as const)}
                       </span>
-                    </span>
-                  </label>
+                    </>
+                  </CheckboxCard>
                 ))}
               </div>
             </div>

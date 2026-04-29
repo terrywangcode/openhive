@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import { CheckboxCard } from "@/components/ui/checkbox-card";
 import { Chip } from "@/components/ui/chip";
 import { SelectField } from "@/components/ui/select-field";
 import { Surface } from "@/components/ui/surface";
@@ -39,9 +40,6 @@ type InstalledSkillEditorDraft = {
 
 const ACTOR_ROLES: readonly ActorRole[] = ["pm", "admin", "system"];
 const TARGET_ROLES: readonly TargetAgentRole[] = ["keeper", "scout"];
-
-const CHECKBOX_INPUT_CLASS =
-  "mt-0.5 h-4 w-4 rounded border border-[var(--border-strong)] bg-[var(--surface-panel)] text-[var(--text-primary)]";
 
 export function ProjectSkillGovernanceSection({
   projectId,
@@ -1208,35 +1206,31 @@ function GrantCard({
 
       {editable ? (
         <div className="mt-3 space-y-3">
-          <label className="flex items-start gap-3 rounded-[0.9rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2.5">
-            <input
-              type="checkbox"
-              checked={grant.allow_any}
-              onChange={(event) => onToggleAllowAny(event.target.checked)}
-              className={CHECKBOX_INPUT_CLASS}
-            />
-            <div className="min-w-0">
+          <CheckboxCard
+            checked={grant.allow_any}
+            onChange={(event) => onToggleAllowAny(event.target.checked)}
+            className="rounded-[0.9rem] px-3 py-2.5"
+          >
+            <>
               <div className="text-sm font-medium text-[var(--text-primary)]">{t("projectSettings.skills.allowAny")}</div>
               <div className="mt-1 text-xs leading-5 text-[var(--text-tertiary)]">
                 {t("projectSettings.skills.allowAnyHelper", { target: t(`projectSettings.skills.target.${targetRole}` as const) })}
               </div>
-            </div>
-          </label>
+            </>
+          </CheckboxCard>
 
-          <label className="flex items-start gap-3 rounded-[0.9rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2.5">
-            <input
-              type="checkbox"
-              checked={grant.allow_override}
-              onChange={(event) => onToggleAllowOverride(event.target.checked)}
-              className={CHECKBOX_INPUT_CLASS}
-            />
-            <div className="min-w-0">
+          <CheckboxCard
+            checked={grant.allow_override}
+            onChange={(event) => onToggleAllowOverride(event.target.checked)}
+            className="rounded-[0.9rem] px-3 py-2.5"
+          >
+            <>
               <div className="text-sm font-medium text-[var(--text-primary)]">{t("projectSettings.skills.allowOverride")}</div>
               <div className="mt-1 text-xs leading-5 text-[var(--text-tertiary)]">
                 {t("projectSettings.skills.allowOverrideHelper")}
               </div>
-            </div>
-          </label>
+            </>
+          </CheckboxCard>
 
           {grant.allow_any ? (
             <p className="rounded-[0.9rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2 text-xs leading-5 text-[var(--text-secondary)]">
@@ -1250,24 +1244,20 @@ function GrantCard({
               {options.map((item) => {
                 const checked = allowedSkills.includes(item.skill_name);
                 return (
-                  <label
+                  <CheckboxCard
                     key={`${actorRole}-${targetRole}-${item.skill_name}`}
-                    className="flex items-start gap-3 rounded-[0.9rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2.5"
+                    checked={checked}
+                    onChange={() => onToggleSkill(item.skill_name)}
+                    className="rounded-[0.9rem] px-3 py-2.5"
                   >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => onToggleSkill(item.skill_name)}
-                      className={CHECKBOX_INPUT_CLASS}
-                    />
-                    <div className="min-w-0">
+                    <>
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-medium text-[var(--text-primary)]">{item.skill_name}</span>
                         <Chip tone="neutral">{item.version}</Chip>
                       </div>
                       <div className="mt-1 text-xs leading-5 text-[var(--text-tertiary)]">{item.description}</div>
-                    </div>
-                  </label>
+                    </>
+                  </CheckboxCard>
                 );
               })}
             </div>

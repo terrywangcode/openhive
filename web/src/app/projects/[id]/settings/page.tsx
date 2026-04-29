@@ -9,6 +9,7 @@ import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
 import { ActionLink } from "@/components/ui/action-link";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
+import { CheckboxCard } from "@/components/ui/checkbox-card";
 import { SelectField } from "@/components/ui/select-field";
 import { Surface } from "@/components/ui/surface";
 import { TextField } from "@/components/ui/text-field";
@@ -608,21 +609,16 @@ function ProjectAiSettingsSection({
             {Object.entries(settings.available_profiles ?? {}).map(([profileName, profile]) => {
               const checked = form.allowed_profiles?.includes(profileName) ?? false;
               return (
-                <label
+                <CheckboxCard
                   key={profileName}
-                  className="flex items-start gap-3 rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3"
+                  checked={checked}
+                  onChange={() => toggleAllowedProfile(profileName)}
                 >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => toggleAllowedProfile(profileName)}
-                    className="mt-1 h-4 w-4 rounded border-[var(--border-strong)]"
-                  />
-                  <div className="min-w-0">
+                  <>
                     <div className="text-sm font-semibold text-[var(--text-primary)]">{profileName}</div>
                     <div className="mt-1 text-xs text-[var(--text-tertiary)]">{summarizeProjectProfile(profileName, profile, t)}</div>
-                  </div>
-                </label>
+                  </>
+                </CheckboxCard>
               );
             })}
           </div>
