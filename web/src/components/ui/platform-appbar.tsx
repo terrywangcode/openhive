@@ -63,7 +63,7 @@ export function PlatformAppbar({
         <div className="flex shrink-0 items-center gap-4">
           {user ? (
             <details className="group relative [&_summary::-webkit-details-marker]:hidden">
-              <summary className="grid h-[34px] w-[34px] cursor-pointer list-none place-items-center rounded-full bg-[#141816] text-[0.74rem] font-bold tracking-[0.08em] text-white shadow-[0_1px_1px_rgba(20,24,22,0.05)] transition hover:-translate-y-px">
+              <summary className="grid h-11 w-11 cursor-pointer list-none place-items-center rounded-full bg-[#141816] text-[0.74rem] font-bold tracking-[0.08em] text-white shadow-[0_1px_1px_rgba(20,24,22,0.05)] transition hover:-translate-y-px">
                 {initials}
               </summary>
               <div className="absolute right-0 top-[calc(100%+10px)] w-56 rounded-[14px] border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-3 shadow-[var(--dashboard-shadow-raised)]">

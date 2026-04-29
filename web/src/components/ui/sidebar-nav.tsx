@@ -39,7 +39,7 @@ function DesktopNavLink({
       aria-label={item.label}
       title={item.label}
       className={[
-        "group flex cursor-pointer items-center rounded-[var(--dashboard-radius-sm)] text-[0.94rem] font-medium transition",
+        "group flex min-h-11 cursor-pointer items-center rounded-[var(--dashboard-radius-sm)] text-[0.94rem] font-medium transition",
         showLabels
           ? "justify-between gap-3 px-3 py-2.5"
           : "justify-center px-0 py-2.5",
@@ -73,7 +73,7 @@ function MobileNavLink({ item, pathname }: { item: DashboardNavItem; pathname: s
     <Link
       href={item.href}
       className={[
-        "inline-flex cursor-pointer items-center gap-2 rounded-full border px-3 py-2 text-sm font-medium whitespace-nowrap transition",
+        "inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border px-3 py-2 text-sm font-medium whitespace-nowrap transition",
         isActive
           ? "border-[var(--border-strong)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
           : "border-[var(--border-subtle)] bg-[var(--surface-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:bg-[#ebede8] hover:text-[var(--text-primary)]",
@@ -115,7 +115,7 @@ export function SidebarNav({
     <>
       <div className="border-b border-[var(--border-subtle)] bg-[color:color-mix(in_srgb,var(--surface-panel)_92%,white_8%)] md:hidden">
         <div className="flex items-center justify-between gap-3 px-4 py-4">
-          <Link href="/projects" className="flex cursor-pointer items-center gap-3 rounded-[12px] px-1 py-1">
+          <Link href="/projects" className="flex min-h-11 cursor-pointer items-center gap-3 rounded-[12px] px-1 py-1">
             <div className="grid h-8 w-8 place-items-center rounded-full bg-[var(--text-primary)] text-[10px] font-bold tracking-[0.08em] text-white">
               OH
             </div>
@@ -158,7 +158,7 @@ export function SidebarNav({
             href="/projects"
             aria-label="OpenHive"
             className={[
-              "group flex min-w-0 cursor-pointer items-center gap-3 rounded-[12px] px-2 py-1.5 transition hover:bg-[color:color-mix(in_srgb,var(--accent-soft)_70%,white_30%)]",
+              "group flex min-h-11 min-w-0 cursor-pointer items-center gap-3 rounded-[12px] px-2 py-1.5 transition hover:bg-[color:color-mix(in_srgb,var(--accent-soft)_70%,white_30%)]",
               showDesktopLabels ? "flex-1" : "justify-center",
             ].join(" ")}
           >
@@ -179,7 +179,7 @@ export function SidebarNav({
             onClick={onToggleCollapsed}
             aria-label={isCollapsed ? t("app.sidebarExpand") : t("app.sidebarCollapse")}
             className={[
-              "grid h-[34px] w-[34px] shrink-0 cursor-pointer place-items-center rounded-[10px] bg-transparent text-[var(--text-secondary)] transition hover:bg-[#ebede8] hover:text-[var(--text-primary)]",
+              "grid h-11 w-11 shrink-0 cursor-pointer place-items-center rounded-[10px] bg-transparent text-[var(--text-secondary)] transition hover:bg-[#ebede8] hover:text-[var(--text-primary)]",
               showDesktopLabels ? "hidden lg:grid" : "lg:grid",
             ].join(" ")}
           >
