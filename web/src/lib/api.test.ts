@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { adminApi, channelsApi, extensionsApi, projectsApi, scoutsApi, type ApiError } from "@/lib/api";
+import type { RuntimeApprovalResumeRequest } from "@/types/api";
 import { getE2eMocks } from "@/lib/e2e-mocks";
 
 describe("typed DELETE facade calls", () => {
@@ -199,6 +200,42 @@ describe("typed DELETE facade calls", () => {
       headers: {
         "Content-Type": "application/json",
       },
+    });
+  });
+
+  it("posts runtime approval resume decisions through the projects API facade", async () => {
+    const response = {
+      project_id: "proj-001",
+      run_id: "run-123",
+      agent_id: "keeper:proj-001",
+      status: "resumed",
+      reply: "The run continued.",
+      message: "The run continued.",
+    };
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify(response), {
+        status: 200,
+        headers: {
+          "Content-Type": "application/json",
+        },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const request: RuntimeApprovalResumeRequest = {
+      approval_request_id: "approval-123",
+      tool_use_id: "toolu-123",
+      status: "approved",
+      reason: "Approved by PM",
+    };
+
+    await expect(projectsApi.resumeRunApproval("proj-001", "run-123", request)).resolves.toEqual(response);
+    expect(fetchMock).toHaveBeenCalledWith("/api/projects/proj-001/runs/run-123/approval-resume", {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(request),
     });
   });
 

@@ -93,6 +93,8 @@ import type {
   PromptTestRecord,
   ResetPasswordRequest,
   ReissueActivationResponse,
+  RuntimeApprovalResumeRequest,
+  RuntimeApprovalResumeResponse,
   UpdateUserStatusRequest,
   UpdateUserStatusResponse,
   ProjectSummary,
@@ -2863,6 +2865,16 @@ export const projectsApi = {
   getRun: (id: string, runId: string): Promise<AgentRunDetail> =>
     apiClient.GET("/api/projects/{project_id}/runs/{run_id}", {
       params: { path: { project_id: id, run_id: runId } },
+    }),
+
+  resumeRunApproval: (
+    id: string,
+    runId: string,
+    data: RuntimeApprovalResumeRequest,
+  ): Promise<RuntimeApprovalResumeResponse> =>
+    apiClient.POST("/api/projects/{project_id}/runs/{run_id}/approval-resume", {
+      params: { path: { project_id: id, run_id: runId } },
+      body: data,
     }),
 
   createKeeperPairingCode: (id: string): Promise<KeeperPairingCodeInfo> =>
