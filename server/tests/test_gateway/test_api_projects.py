@@ -3644,6 +3644,83 @@ def test_get_effective_agent_ai_settings_returns_group_override_source(tmp_path)
     assert data["llm_config"]["model"] == "claude-sonnet-4-6"
 
 
+def test_get_project_effective_ai_settings_summary_groups_scouts(tmp_path):
+    import yaml
+
+    project_dir = tmp_path / "proj1"
+    group_dir = project_dir / "groups" / "oc_group_1"
+    group_dir.mkdir(parents=True)
+    (project_dir / "config.yaml").write_text(
+        yaml.dump(
+            {
+                "project": {"id": "proj1", "name": "Project 1"},
+                "llm": {
+                    "default_profile": "balanced",
+                    "allowed_profiles": ["economy", "balanced", "premium"],
+                },
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    (group_dir / "config.yaml").write_text(
+        yaml.dump(
+            {
+                "group": {"id": "oc_group_1", "name": "Group 1", "type": "client"},
+                "scout": {
+                    "role": "assistant",
+                    "llm": {"profile": "premium"},
+                },
+                "installed_skills": [],
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+
+    keeper = _make_agent(id="keeper:proj1", role="keeper", project_id="proj1")
+    default_scout = _make_agent(id="scout:proj1:default", role="scout", project_id="proj1")
+    override_scout = _make_agent(
+        id="scout:proj1:override",
+        role="scout",
+        project_id="proj1",
+        group_id="oc_group_1",
+    )
+
+    session = AsyncMock()
+    session.get = AsyncMock(return_value=None)
+    session.execute.side_effect = [
+        _scalar_result([]),
+        _scalar_result([]),
+        _scalar_result([keeper, default_scout, override_scout]),
+    ]
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "pm_bob", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: tmp_path
+
+    with patch.object(
+        projects_api,
+        "_get_project_for_user",
+        AsyncMock(return_value=_make_project(id="proj1", pm_user_id="pm_bob")),
+    ):
+        client = TestClient(app)
+        resp = client.get("/api/projects/proj1/agents/ai-settings/effective-summary")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["keeper"]["effective_profile"] == "balanced"
+    assert data["scout_total"] == 2
+    assert sorted(group["count"] for group in data["scout_groups"]) == [1, 1]
+    assert {group["effective_source"] for group in data["scout_groups"]} == {
+        "group_scout_override",
+        "project_default",
+    }
+    assert [item["agent_id"] for item in data["scout_exceptions"]] == ["scout:proj1:override"]
+
+
 # ---------------------------------------------------------------------------
 # Mock helpers
 # ---------------------------------------------------------------------------

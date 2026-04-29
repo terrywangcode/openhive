@@ -16,6 +16,7 @@ import type {
   ChangeDecisionRequest,
   ChangeDecisionResult,
   EffectiveAgentAISettings,
+  ProjectEffectiveAISettingsSummary,
   InstalledSkillAssignmentInfo,
   PlatformAISettings_Input,
   PlatformAISettings_Output,
@@ -1540,6 +1541,42 @@ async function resolveE2eMock<T>(
     } satisfies ProjectInstalledSkillContentInfo as T;
   }
 
+  if (path.match(/^\/api\/projects\/[^/]+\/agents\/ai-settings\/effective-summary$/) && method === "GET") {
+    const projectId = path.split("/")[3] ?? "";
+    const items = mocks.mockEffectiveAgentAiSettings.filter((candidate) => candidate.project_id === projectId);
+    const keeper = items.find((candidate) => candidate.role === "keeper") ?? null;
+    const scouts = items.filter((candidate) => candidate.role === "scout");
+    const grouped = new Map<string, {
+      item: EffectiveAgentAISettings;
+      count: number;
+    }>();
+    for (const item of scouts) {
+      const key = JSON.stringify({
+        role: item.role,
+        effective_profile: item.effective_profile,
+        effective_source: item.effective_source,
+        llm_config: item.llm_config,
+      });
+      const current = grouped.get(key);
+      grouped.set(key, { item, count: current ? current.count + 1 : 1 });
+    }
+    const exceptionSources = new Set(["agent_override", "group_scout_override", "task_explicit_model"]);
+    return cloneMock({
+      project_id: projectId,
+      keeper,
+      scout_total: scouts.length,
+      scout_groups: Array.from(grouped.values()).map(({ item, count }) => ({
+        role: item.role,
+        effective_profile: item.effective_profile,
+        effective_source: item.effective_source,
+        llm_config: item.llm_config,
+        source_chain: item.source_chain ?? [],
+        count,
+      })),
+      scout_exceptions: scouts.filter((item) => exceptionSources.has(item.effective_source)),
+    } satisfies ProjectEffectiveAISettingsSummary) as T;
+  }
+
   if (path.match(/^\/api\/projects\/[^/]+\/agents\/[^/]+\/ai-settings\/effective$/) && method === "GET") {
     const agentId = decodeURIComponent(path.split("/")[5] ?? "");
     const resolved = mocks.mockEffectiveAgentAiSettings.find((candidate) => candidate.agent_id === agentId);
@@ -2637,6 +2674,13 @@ export const projectsApi = {
   ): Promise<EffectiveAgentAISettings> =>
     apiClient.GET("/api/projects/{project_id}/agents/{agent_id}/ai-settings/effective", {
       params: { path: { project_id: id, agent_id: agentId } },
+    }),
+
+  getEffectiveAiSettingsSummary: (
+    id: string,
+  ): Promise<ProjectEffectiveAISettingsSummary> =>
+    apiClient.GET("/api/projects/{project_id}/agents/ai-settings/effective-summary", {
+      params: { path: { project_id: id } },
     }),
 
   getMetrics: (id: string, metricName = "signal_count", days = 7): Promise<MetricsData> =>

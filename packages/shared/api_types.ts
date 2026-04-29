@@ -514,6 +514,15 @@ export interface DurableFactCandidateDetail {
   suggested_destination: string;
 }
 
+export interface EffectiveAISettingsGroup {
+  count: number;
+  effective_profile: string;
+  effective_source: "agent_override" | "group_scout_override" | "platform_default" | "platform_role_default" | "project_default" | "project_role_override" | "task_explicit_model";
+  llm_config: ResolvedLLMConfig;
+  role: "keeper" | "queen" | "scout" | "worker";
+  source_chain?: AISettingsSourceEntry[];
+}
+
 export interface EffectiveAgentAISettings {
   agent_id: string;
   effective_profile: string;
@@ -913,6 +922,14 @@ export interface ProjectDetail {
   recent_changes: ChangeRecord[];
   scouts: ScoutInfo[];
   status: "active" | "archived" | "paused";
+}
+
+export interface ProjectEffectiveAISettingsSummary {
+  keeper?: EffectiveAgentAISettings | null;
+  project_id: string;
+  scout_exceptions?: EffectiveAgentAISettings[];
+  scout_groups?: EffectiveAISettingsGroup[];
+  scout_total?: number;
 }
 
 export interface ProjectExtensionAssignment {
@@ -1755,6 +1772,7 @@ export interface components {
     DevTaskTokenInfo: DevTaskTokenInfo;
     DevTaskTokenIssueRequest: DevTaskTokenIssueRequest;
     DurableFactCandidateDetail: DurableFactCandidateDetail;
+    EffectiveAISettingsGroup: EffectiveAISettingsGroup;
     EffectiveAgentAISettings: EffectiveAgentAISettings;
     ExtensionAssignmentType: ExtensionAssignmentType;
     ExtensionCatalogRecord: ExtensionCatalogRecord;
@@ -1811,6 +1829,7 @@ export interface components {
     ProjectAISettingsResponse: ProjectAISettingsResponse;
     ProjectCapabilityBundleAssignment: ProjectCapabilityBundleAssignment;
     ProjectDetail: ProjectDetail;
+    ProjectEffectiveAISettingsSummary: ProjectEffectiveAISettingsSummary;
     ProjectExtensionAssignment: ProjectExtensionAssignment;
     ProjectExtensionAuthorizationRecord: ProjectExtensionAuthorizationRecord;
     ProjectExtensionAuthorizationRights: ProjectExtensionAuthorizationRights;
@@ -2060,6 +2079,9 @@ export interface paths {
   };
   "/api/projects/{project_id}": {
     get: { parameters: { path: { project_id: string } }; responses: { 200: { content: { "application/json": ProjectDetail } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/agents/ai-settings/effective-summary": {
+    get: { parameters: { path: { project_id: string } }; responses: { 200: { content: { "application/json": ProjectEffectiveAISettingsSummary } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/agents/{agent_id}/ai-settings/effective": {
     get: { parameters: { path: { project_id: string; agent_id: string } }; responses: { 200: { content: { "application/json": EffectiveAgentAISettings } }; 422: { content: { "application/json": HTTPValidationError } } } };

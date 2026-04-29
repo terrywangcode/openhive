@@ -1,7 +1,7 @@
 "use client";
 
 import { type ReactNode, useState } from "react";
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
 import { ConsoleSectionDirectory } from "@/components/console-section-directory";
 import { ProjectReadOnlyBanner } from "@/components/project-read-only-banner";
@@ -20,6 +20,7 @@ import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import type {
   ChannelInfo,
   CreateScoutRequest,
+  EffectiveAISettingsGroup,
   EffectiveAgentAISettings,
   ProjectAISettingsResponse,
   ScoutInfo,
@@ -151,7 +152,7 @@ export default function ProjectSettingsPage() {
             scouts={scouts}
           />
 
-          <ProjectAiSettingsSection projectId={projectId} scouts={scouts} />
+          <ProjectAiSettingsSection projectId={projectId} />
 
           {isAdmin ? (
             <>
@@ -370,10 +371,8 @@ function SetupStatusCard({
 
 function ProjectAiSettingsSection({
   projectId,
-  scouts,
 }: {
   projectId: string;
-  scouts: ScoutInfo[];
 }) {
   const queryClient = useQueryClient();
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
@@ -385,19 +384,11 @@ function ProjectAiSettingsSection({
     queryFn: () => projectsApi.getAiSettings(projectId),
   });
 
-  const effectiveQueries = useQueries({
-    queries: [
-      {
-        queryKey: ["project-ai-effective", projectId, `keeper:${projectId}`],
-        queryFn: () => projectsApi.getEffectiveAgentAiSettings(projectId, `keeper:${projectId}`),
-        enabled: !!settingsQuery.data,
-      },
-      ...scouts.map((scout) => ({
-        queryKey: ["project-ai-effective", projectId, scout.agent_id],
-        queryFn: () => projectsApi.getEffectiveAgentAiSettings(projectId, scout.agent_id),
-        enabled: !!settingsQuery.data,
-      })),
-    ],
+  const effectiveSummaryQuery = useQuery({
+    queryKey: ["project-ai-effective-summary", projectId],
+    queryFn: () => projectsApi.getEffectiveAiSettingsSummary(projectId),
+    enabled: !!settingsQuery.data,
+    retry: (failureCount, error) => !(error instanceof ApiError && error.status === 429) && failureCount < 1,
   });
 
   const settings = settingsQuery.data;
@@ -411,10 +402,7 @@ function ProjectAiSettingsSection({
       setSaveNotice(t("projectSettings.ai.saved"));
       queryClient.setQueryData(["project-ai-settings", projectId], data);
       await queryClient.invalidateQueries({ queryKey: ["project-ai-settings", projectId] });
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["project-ai-effective", projectId, `keeper:${projectId}`] }),
-        ...scouts.map((scout) => queryClient.invalidateQueries({ queryKey: ["project-ai-effective", projectId, scout.agent_id] })),
-      ]);
+      await queryClient.invalidateQueries({ queryKey: ["project-ai-effective-summary", projectId] });
     },
   });
 
@@ -433,9 +421,10 @@ function ProjectAiSettingsSection({
     t("projectSettings.ai.inheritProjectDefault"),
     t,
   );
-  const effectiveItems = effectiveQueries
-    .map((query) => query.data)
-    .filter((item): item is EffectiveAgentAISettings => !!item);
+  const effectiveSummary = effectiveSummaryQuery.data;
+  const scoutGroups = effectiveSummary?.scout_groups ?? [];
+  const scoutExceptions = effectiveSummary?.scout_exceptions ?? [];
+  const scoutTotal = effectiveSummary?.scout_total ?? 0;
 
   const toggleAllowedProfile = (profileName: string) => {
     setDraft((current) => {
@@ -581,40 +570,144 @@ function ProjectAiSettingsSection({
           <h3 className="text-base font-semibold text-[var(--text-primary)]">{t("projectSettings.ai.effectiveRuntime")}</h3>
           <Chip tone="neutral">{t("projectSettings.ai.sourceChainVisible")}</Chip>
         </div>
-        <div className="grid gap-4 xl:grid-cols-2">
-          {effectiveItems.map((item) => (
-            <div key={item.agent_id} className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-4">
+        {effectiveSummaryQuery.isPending ? (
+          <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3 text-sm text-[var(--text-secondary)]">
+            {t("projectSettings.ai.summaryLoading")}
+          </div>
+        ) : null}
+        {effectiveSummaryQuery.error ? (
+          <div className="rounded-[1rem] border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
+            {t("projectSettings.ai.summaryUnavailable")}
+          </div>
+        ) : null}
+        {effectiveSummary ? (
+          <div className="grid gap-4 xl:grid-cols-2">
+            {effectiveSummary.keeper ? (
+              <EffectiveAgentSettingsCard
+                title={t("projectSettings.ai.role.keeper")}
+                item={effectiveSummary.keeper}
+              />
+            ) : null}
+            <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <div className="text-sm font-semibold text-[var(--text-primary)]">{item.role === "keeper" ? t("projectSettings.ai.role.keeper") : item.agent_id}</div>
+                  <div className="text-sm font-semibold text-[var(--text-primary)]">{t("projectSettings.ai.scoutSummaryTitle")}</div>
                   <div className="mt-1 text-xs text-[var(--text-tertiary)]">
-                    {t("projectSettings.ai.effectiveProfile", { profile: item.effective_profile })}
+                    {t("projectSettings.ai.scoutTotal", { count: scoutTotal })}
                   </div>
                 </div>
-                <Chip tone="accent">{getProjectAiSourceLabel(item.effective_source, t)}</Chip>
+                <Chip tone={scoutExceptions.length > 0 ? "accent" : "neutral"}>
+                  {t("projectSettings.ai.exceptionCount", { count: scoutExceptions.length })}
+                </Chip>
               </div>
-              <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                <div className="rounded-[0.9rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-3 py-2">
-                  <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{t("projectSettings.ai.model")}</div>
-                  <div className="mt-1 text-sm font-medium text-[var(--text-primary)]">{item.llm_config.model}</div>
-                </div>
-                <div className="rounded-[0.9rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-3 py-2">
-                  <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{t("projectSettings.ai.provider")}</div>
-                  <div className="mt-1 text-sm font-medium text-[var(--text-primary)]">{item.llm_config.provider ?? t("projectSettings.ai.providerAuto")}</div>
-                </div>
-              </div>
-              <div className="mt-4 flex flex-wrap gap-2">
-                {item.source_chain?.map((entry) => (
-                  <Chip key={`${item.agent_id}-${entry.layer}`} tone={entry.selected ? "accent" : "neutral"}>
-                    {getProjectAiSourceLabel(entry.layer, t)}: {entry.profile}
-                  </Chip>
+              <div className="mt-4 space-y-3">
+                {scoutGroups.map((group) => (
+                  <EffectiveSettingsGroupRow
+                    key={`${group.role}-${group.effective_source}-${group.effective_profile}-${group.llm_config.model}-${group.llm_config.provider ?? "auto"}`}
+                    group={group}
+                  />
                 ))}
               </div>
             </div>
-          ))}
-        </div>
+            <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-4 xl:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="text-sm font-semibold text-[var(--text-primary)]">{t("projectSettings.ai.exceptionsTitle")}</div>
+                  <div className="mt-1 text-xs text-[var(--text-tertiary)]">{t("projectSettings.ai.exceptionsDescription")}</div>
+                </div>
+                <Chip tone="neutral">{t("projectSettings.ai.exceptionCount", { count: scoutExceptions.length })}</Chip>
+              </div>
+              {scoutExceptions.length > 0 ? (
+                <div className="mt-4 grid gap-3 xl:grid-cols-2">
+                  {scoutExceptions.map((item) => (
+                    <EffectiveAgentSettingsCard key={item.agent_id} title={item.agent_id} item={item} compact />
+                  ))}
+                </div>
+              ) : (
+                <div className="mt-4 rounded-[0.9rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-3 py-2 text-sm text-[var(--text-secondary)]">
+                  {t("projectSettings.ai.exceptionsEmpty")}
+                </div>
+              )}
+            </div>
+          </div>
+        ) : null}
       </Surface>
     </Surface>
+  );
+}
+
+function EffectiveAgentSettingsCard({
+  title,
+  item,
+  compact = false,
+}: {
+  title: string;
+  item: EffectiveAgentAISettings;
+  compact?: boolean;
+}) {
+  const { t } = useDashboardLanguage();
+
+  return (
+    <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="break-all text-sm font-semibold text-[var(--text-primary)]">{title}</div>
+          <div className="mt-1 text-xs text-[var(--text-tertiary)]">
+            {t("projectSettings.ai.effectiveProfile", { profile: item.effective_profile })}
+          </div>
+        </div>
+        <Chip tone="accent">{getProjectAiSourceLabel(item.effective_source, t)}</Chip>
+      </div>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <EffectiveRuntimeField label={t("projectSettings.ai.model")} value={item.llm_config.model} />
+        <EffectiveRuntimeField label={t("projectSettings.ai.provider")} value={item.llm_config.provider ?? t("projectSettings.ai.providerAuto")} />
+      </div>
+      {!compact ? (
+        <div className="mt-4 flex flex-wrap gap-2">
+          {item.source_chain?.map((entry) => (
+            <Chip key={`${item.agent_id}-${entry.layer}`} tone={entry.selected ? "accent" : "neutral"}>
+              {getProjectAiSourceLabel(entry.layer, t)}: {entry.profile}
+            </Chip>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function EffectiveSettingsGroupRow({ group }: { group: EffectiveAISettingsGroup }) {
+  const { t } = useDashboardLanguage();
+
+  return (
+    <div className="rounded-[0.9rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-3 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-sm font-semibold text-[var(--text-primary)]">
+          {t("projectSettings.ai.scoutGroupCount", { count: group.count })}
+        </div>
+        <Chip tone="neutral">{getProjectAiSourceLabel(group.effective_source, t)}</Chip>
+      </div>
+      <div className="mt-2 grid gap-2 sm:grid-cols-3">
+        <EffectiveRuntimeField label={t("projectSettings.ai.effectiveProfileLabel")} value={group.effective_profile} />
+        <EffectiveRuntimeField label={t("projectSettings.ai.model")} value={group.llm_config.model} />
+        <EffectiveRuntimeField label={t("projectSettings.ai.provider")} value={group.llm_config.provider ?? t("projectSettings.ai.providerAuto")} />
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {group.source_chain?.map((entry) => (
+          <Chip key={`${group.effective_source}-${group.effective_profile}-${entry.layer}`} tone={entry.selected ? "accent" : "neutral"}>
+            {getProjectAiSourceLabel(entry.layer, t)}: {entry.profile}
+          </Chip>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function EffectiveRuntimeField({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-[0.75rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2">
+      <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">{label}</div>
+      <div className="mt-1 break-all text-sm font-medium text-[var(--text-primary)]">{value}</div>
+    </div>
   );
 }
 

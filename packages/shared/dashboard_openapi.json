@@ -3112,6 +3112,61 @@
         "title": "DurableFactCandidateDetail",
         "type": "object"
       },
+      "EffectiveAISettingsGroup": {
+        "description": "One grouped effective AI settings bucket for many agents.",
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "effective_profile": {
+            "title": "Effective Profile",
+            "type": "string"
+          },
+          "effective_source": {
+            "enum": [
+              "agent_override",
+              "group_scout_override",
+              "platform_default",
+              "platform_role_default",
+              "project_default",
+              "project_role_override",
+              "task_explicit_model"
+            ],
+            "title": "Effective Source",
+            "type": "string"
+          },
+          "llm_config": {
+            "$ref": "#/components/schemas/ResolvedLLMConfig"
+          },
+          "role": {
+            "enum": [
+              "keeper",
+              "queen",
+              "scout",
+              "worker"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "source_chain": {
+            "items": {
+              "$ref": "#/components/schemas/AISettingsSourceEntry"
+            },
+            "title": "Source Chain",
+            "type": "array"
+          }
+        },
+        "required": [
+          "count",
+          "effective_profile",
+          "effective_source",
+          "llm_config",
+          "role"
+        ],
+        "title": "EffectiveAISettingsGroup",
+        "type": "object"
+      },
       "EffectiveAgentAISettings": {
         "description": "Resolved AI settings for one agent, including the winning source layer.",
         "properties": {
@@ -5281,6 +5336,49 @@
           "status"
         ],
         "title": "ProjectDetail",
+        "type": "object"
+      },
+      "ProjectEffectiveAISettingsSummary": {
+        "description": "Project-level effective AI settings preview without per-agent request fanout.",
+        "properties": {
+          "keeper": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectiveAgentAISettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "scout_exceptions": {
+            "items": {
+              "$ref": "#/components/schemas/EffectiveAgentAISettings"
+            },
+            "title": "Scout Exceptions",
+            "type": "array"
+          },
+          "scout_groups": {
+            "items": {
+              "$ref": "#/components/schemas/EffectiveAISettingsGroup"
+            },
+            "title": "Scout Groups",
+            "type": "array"
+          },
+          "scout_total": {
+            "default": 0,
+            "title": "Scout Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project_id"
+        ],
+        "title": "ProjectEffectiveAISettingsSummary",
         "type": "object"
       },
       "ProjectExtensionAssignment": {
@@ -12528,6 +12626,49 @@
           }
         },
         "summary": "Get Project Detail",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/projects/{project_id}/agents/ai-settings/effective-summary": {
+      "get": {
+        "description": "Return a grouped effective AI settings preview for a project.",
+        "operationId": "get_project_effective_ai_settings_summary_api_projects__project_id__agents_ai_settings_effective_summary_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectEffectiveAISettingsSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Project Effective Ai Settings Summary",
         "tags": [
           "projects"
         ]

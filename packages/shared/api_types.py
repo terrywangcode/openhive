@@ -653,6 +653,35 @@ class EffectiveAgentAISettings(BaseModel):
     source_chain: list[AISettingsSourceEntry] = Field(default_factory=list)
 
 
+class EffectiveAISettingsGroup(BaseModel):
+    """One grouped effective AI settings bucket for many agents."""
+
+    role: Literal["queen", "keeper", "scout", "worker"]
+    effective_profile: str
+    effective_source: Literal[
+        "task_explicit_model",
+        "agent_override",
+        "group_scout_override",
+        "project_role_override",
+        "project_default",
+        "platform_role_default",
+        "platform_default",
+    ]
+    llm_config: ResolvedLLMConfig
+    source_chain: list[AISettingsSourceEntry] = Field(default_factory=list)
+    count: int
+
+
+class ProjectEffectiveAISettingsSummary(BaseModel):
+    """Project-level effective AI settings preview without per-agent request fanout."""
+
+    project_id: str
+    keeper: EffectiveAgentAISettings | None = None
+    scout_total: int = 0
+    scout_groups: list[EffectiveAISettingsGroup] = Field(default_factory=list)
+    scout_exceptions: list[EffectiveAgentAISettings] = Field(default_factory=list)
+
+
 class AuthorizedUser(BaseModel):
     """Platform authorized user."""
 

@@ -47,6 +47,7 @@ from packages.shared.api_types import (
     DevTaskRuntimeEventPage,
     DurableFactCandidateDetail,
     EffectiveAgentAISettings,
+    EffectiveAISettingsGroup,
     FlatMap,
     FlatMapValue,
     InstalledSkillAssignmentInfo,
@@ -58,6 +59,7 @@ from packages.shared.api_types import (
     LocalChatRoomSummary,
     MetricsData,
     MetricsDataPoint,
+    PlatformAISettings,
     PostLocalChatRoomMessageRequest,
     PostRunReviewCandidate,
     PostRunReviewDecisionRequest,
@@ -69,6 +71,7 @@ from packages.shared.api_types import (
     ProjectAISettings,
     ProjectAISettingsResponse,
     ProjectDetail,
+    ProjectEffectiveAISettingsSummary,
     ProjectExtensionAssignment,
     ProjectSummary,
     PromptReviewValue,
@@ -114,6 +117,7 @@ from hive.channels.models import ConversationKind, InboundMessage
 from hive.config import load_group_config, load_project_config
 from hive.db.models import (
     Agent,
+    AgentAIOverride,
     AgentChange,
     AgentMetric,
     ConversationSession,
@@ -3047,6 +3051,85 @@ async def _resolve_project_agent_ai_settings(
     )
 
 
+async def _get_agent_ai_override_profiles_for_project(
+    session: AsyncSession,
+    project_id: str,
+) -> dict[str, str]:
+    result = await session.execute(
+        select(AgentAIOverride).where(AgentAIOverride.project_id == project_id)
+    )
+    profiles: dict[str, str] = {}
+    for row in result.scalars().all():
+        agent_id = getattr(row, "agent_id", None)
+        profile = getattr(row, "profile", None)
+        if isinstance(agent_id, str) and isinstance(profile, str):
+            profiles[agent_id] = profile
+    return profiles
+
+
+def _resolve_project_agent_ai_settings_from_context(
+    *,
+    project_id: str,
+    agent: Agent,
+    workspace: Path,
+    platform_settings: PlatformAISettings,
+    project_settings: ProjectAISettings,
+    agent_override_profiles: Mapping[str, str],
+) -> EffectiveAgentAISettings:
+    agent_row = _as_agent_row(agent)
+
+    group_id: str | None = None
+    group_profile: str | None = None
+    if agent_row.role == "scout" and agent_row.group_id:
+        group_config = load_group_config(project_id, agent_row.group_id, workspace=workspace)
+        group_id = agent_row.group_id
+        group_profile = get_group_scout_profile(
+            group_config,
+            platform_settings=platform_settings,
+            project_settings=project_settings,
+        )
+
+    return resolve_effective_agent_ai_settings(
+        project_id=project_id,
+        agent_id=agent_row.id,
+        role=cast(Literal["queen", "keeper", "scout", "worker"], agent_row.role),
+        platform_settings=platform_settings,
+        project_settings=project_settings,
+        group_id=group_id,
+        group_profile=group_profile,
+        agent_override_profile=agent_override_profiles.get(agent_row.id),
+    )
+
+
+def _build_effective_ai_settings_group(
+    item: EffectiveAgentAISettings,
+    count: int,
+) -> EffectiveAISettingsGroup:
+    return EffectiveAISettingsGroup(
+        role=item.role,
+        effective_profile=item.effective_profile,
+        effective_source=item.effective_source,
+        llm_config=item.llm_config,
+        source_chain=item.source_chain,
+        count=count,
+    )
+
+
+def _effective_ai_settings_group_key(
+    item: EffectiveAgentAISettings,
+) -> tuple[str, str, str, str, str | None, str | None, int, float]:
+    return (
+        item.role,
+        item.effective_profile,
+        item.effective_source,
+        item.llm_config.model,
+        item.llm_config.provider,
+        item.llm_config.fallback_model,
+        item.llm_config.max_tokens,
+        item.llm_config.temperature,
+    )
+
+
 @router.post("/{project_id}/dev-tasks", response_model=DevTaskInfo, status_code=201)
 async def create_project_dev_task(
     project_id: str,
@@ -3268,6 +3351,90 @@ async def update_project_ai_settings(
         updated_config,
         platform_settings=platform_settings,
     )
+
+
+@router.get(
+    "/{project_id}/agents/ai-settings/effective-summary",
+    response_model=ProjectEffectiveAISettingsSummary,
+)
+async def get_project_effective_ai_settings_summary(
+    project_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
+):
+    """Return a grouped effective AI settings preview for a project."""
+    await _get_project_for_user(project_id, current_user, session)
+
+    try:
+        platform_settings = await get_platform_ai_settings(session)
+        project_config = load_project_config(project_id, workspace=workspace)
+        project_settings = project_ai_settings_from_config(
+            project_config,
+            platform_settings=platform_settings,
+        )
+        overrides = await _get_agent_ai_override_profiles_for_project(session, project_id)
+        result = await session.execute(
+            select(Agent)
+            .where(
+                Agent.project_id == project_id,
+                Agent.deleted_at.is_(None),
+            )
+            .order_by(Agent.role, Agent.id)
+        )
+
+        keeper: EffectiveAgentAISettings | None = None
+        scout_items: list[EffectiveAgentAISettings] = []
+        for agent in result.scalars().all():
+            agent_row = _as_agent_row(agent)
+            if agent_row.role not in {"keeper", "scout"}:
+                continue
+            resolved = _resolve_project_agent_ai_settings_from_context(
+                project_id=project_id,
+                agent=agent,
+                workspace=workspace,
+                platform_settings=platform_settings,
+                project_settings=project_settings,
+                agent_override_profiles=overrides,
+            )
+            if agent_row.role == "keeper" and keeper is None:
+                keeper = resolved
+            elif agent_row.role == "scout":
+                scout_items.append(resolved)
+
+        grouped: dict[
+            tuple[str, str, str, str, str | None, str | None, int, float],
+            tuple[EffectiveAgentAISettings, int],
+        ] = {}
+        for item in scout_items:
+            key = _effective_ai_settings_group_key(item)
+            current = grouped.get(key)
+            grouped[key] = (item, 1 if current is None else current[1] + 1)
+
+        exception_sources = {
+            "agent_override",
+            "group_scout_override",
+            "task_explicit_model",
+        }
+        scout_groups = [
+            _build_effective_ai_settings_group(item, count)
+            for item, count in grouped.values()
+        ]
+        scout_groups.sort(key=lambda group: (-group.count, group.effective_source, group.effective_profile))
+
+        return ProjectEffectiveAISettingsSummary(
+            project_id=project_id,
+            keeper=keeper,
+            scout_total=len(scout_items),
+            scout_groups=scout_groups,
+            scout_exceptions=[
+                item
+                for item in scout_items
+                if item.effective_source in exception_sources
+            ],
+        )
+    except ConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get(
