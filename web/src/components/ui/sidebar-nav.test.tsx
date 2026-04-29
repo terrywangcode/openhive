@@ -79,6 +79,30 @@ describe("SidebarNav", () => {
     const mobileNav = screen.getByTestId("mobile-dashboard-nav");
     expect(mobileNav).not.toHaveClass("overflow-x-auto");
     expect(mobileNav.firstElementChild).toHaveClass("flex-wrap");
+    expect(within(mobileNav).getByText("More")).toBeInTheDocument();
+    expect(within(mobileNav).getByRole("link", { name: "Projects" })).toBeInTheDocument();
+    expect(within(mobileNav).getByRole("link", { name: "Monitoring" })).toBeInTheDocument();
+    expect(within(mobileNav).getByRole("link", { name: "Audit" })).toBeInTheDocument();
+  });
+
+  it("promotes the active secondary section before the mobile more menu", () => {
+    render(
+      <SidebarNav
+        sections={getDashboardNavSections(pmUser)}
+        pathname="/extensions"
+        user={pmUser}
+        routeContext={{
+          label: "Extensions",
+          subtitle: "Browse installed and available extensions.",
+        }}
+        isCollapsed={false}
+        onToggleCollapsed={vi.fn()}
+      />,
+    );
+
+    const mobileNav = screen.getByTestId("mobile-dashboard-nav");
+    expect(within(mobileNav).getByRole("link", { name: "Extensions" })).toBeInTheDocument();
+    expect(within(mobileNav).getByText("More")).toBeInTheDocument();
   });
 
   it("does not render a duplicate current-project card inside the sidebar", () => {

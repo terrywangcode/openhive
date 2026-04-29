@@ -72,6 +72,7 @@ function MobileNavLink({ item, pathname }: { item: DashboardNavItem; pathname: s
   return (
     <Link
       href={item.href}
+      aria-label={item.label}
       className={[
         "inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border px-3 py-2 text-sm font-medium whitespace-nowrap transition",
         isActive
@@ -85,6 +86,8 @@ function MobileNavLink({ item, pathname }: { item: DashboardNavItem; pathname: s
     </Link>
   );
 }
+
+const MOBILE_PRIMARY_HREFS = new Set(["/projects", "/usage", "/audit"]);
 
 export function SidebarNav({
   sections,
@@ -105,6 +108,16 @@ export function SidebarNav({
   const { t } = useDashboardLanguage();
 
   const mobileItems = flattenSections(sections);
+  const activeMobileItem = mobileItems.find((item) => item.match(pathname));
+  const primaryMobileItems = mobileItems.filter((item) => MOBILE_PRIMARY_HREFS.has(item.href));
+  const promotedActiveItem =
+    activeMobileItem && !MOBILE_PRIMARY_HREFS.has(activeMobileItem.href) ? activeMobileItem : null;
+  const visibleMobileItems = promotedActiveItem
+    ? [...primaryMobileItems, promotedActiveItem]
+    : primaryMobileItems;
+  const overflowMobileItems = mobileItems.filter(
+    (item) => !visibleMobileItems.some((visibleItem) => visibleItem.href === item.href),
+  );
   const showDesktopLabels = !isCollapsed;
   const desktopWidthClass = isCollapsed ? "lg:w-[5.5rem]" : "lg:w-[14.5rem]";
   const sectionLabelClass = showDesktopLabels
@@ -134,9 +147,27 @@ export function SidebarNav({
           className="px-4 pb-4"
         >
           <div className="flex flex-wrap gap-2">
-            {mobileItems.map((item) => (
+            {visibleMobileItems.map((item) => (
               <MobileNavLink key={item.href} item={item} pathname={pathname} />
             ))}
+            {overflowMobileItems.length > 0 ? (
+              <details className="group relative [&_summary::-webkit-details-marker]:hidden">
+                <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2 text-sm font-medium whitespace-nowrap text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:bg-[#ebede8] hover:text-[var(--text-primary)]">
+                  {t("app.more")}
+                  <span aria-hidden="true" className="text-[0.72rem] transition group-open:rotate-180">⌄</span>
+                </summary>
+                <div className="absolute left-0 z-20 mt-2 w-64 rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-2 shadow-[var(--dashboard-shadow-raised)]">
+                  <p className="px-3 py-2 text-[0.68rem] font-semibold uppercase tracking-[0.12em] text-[var(--text-tertiary)]">
+                    {t("app.moreSections")}
+                  </p>
+                  <div className="grid gap-1">
+                    {overflowMobileItems.map((item) => (
+                      <MobileNavLink key={item.href} item={item} pathname={pathname} />
+                    ))}
+                  </div>
+                </div>
+              </details>
+            ) : null}
           </div>
         </nav>
       </div>
