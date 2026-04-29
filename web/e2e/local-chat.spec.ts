@@ -6,7 +6,11 @@ test.describe("Local Chat page", () => {
     await loginAs(page);
     await page.goto("/projects/proj-001/local-chat");
 
-    await expect(page.getByRole("heading", { name: "Local Chat" })).toBeVisible({ timeout: 10000 });
+    const canvas = page.getByTestId("page-canvas");
+    await expect(canvas.getByRole("heading", { name: "Project Atlas" })).toBeVisible({ timeout: 10000 });
+    await expect(canvas.getByRole("link", { name: "Local Chat" })).toHaveAttribute("aria-current", "page", {
+      timeout: 10000,
+    });
     await expect(
       page.getByText("Validate Keeper and Scout flows before enabling connected channels."),
     ).toBeVisible({ timeout: 10000 });

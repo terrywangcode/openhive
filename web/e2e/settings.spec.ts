@@ -21,7 +21,8 @@ test.describe("Settings page", () => {
     await expect(settingsContainer.getByRole("heading", { name: "Account" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("heading", { name: /Signed in as/i })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("heading", { name: "Language" })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByRole("heading", { name: "Current scope" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByLabel("Display language")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByTestId("settings-save-language")).toBeDisabled({ timeout: 10000 });
     await expect(page.getByText(/On first visit we default to your browser language/i)).toBeVisible({ timeout: 10000 });
   });
 

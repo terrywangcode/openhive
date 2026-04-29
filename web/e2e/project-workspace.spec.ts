@@ -74,7 +74,10 @@ test.describe("Project workspace routes", () => {
       await expect(canvas.getByRole("link", { name: route.tab })).toHaveAttribute("aria-current", "page", {
         timeout: 10000,
       });
-      await expect(canvas.getByText("Project workspace", { exact: true })).toBeVisible({ timeout: 10000 });
+      await expect(canvas.getByRole("heading", { name: "Project Atlas", exact: true })).toBeVisible({ timeout: 10000 });
+      await expect(canvas.getByRole("navigation", { name: "Project console navigation" })).toBeVisible({
+        timeout: 10000,
+      });
       await expect(canvas.getByText("Recent changes", { exact: true })).toBeVisible({ timeout: 10000 });
       await expect(canvas.getByRole("heading", { name: route.heading, exact: true })).toBeVisible({ timeout: 10000 });
       if (route.assertionKind === "heading") {

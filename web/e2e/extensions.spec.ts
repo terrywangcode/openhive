@@ -101,7 +101,7 @@ test.describe("Extension Hub", () => {
     ).toBeVisible({ timeout: 10000 });
   });
 
-  test("installs, enables, and assigns the document starter bundle", async ({ page }) => {
+  test("installs, enables, and grants PM access for the document starter bundle", async ({ page }) => {
     await loginAs(page);
     await page.goto("/extensions");
 
@@ -119,47 +119,19 @@ test.describe("Extension Hub", () => {
       page.locator("span").filter({ hasText: "Installed and enabled" }).first(),
     ).toBeVisible({ timeout: 10000 });
 
-    const assignmentSection = page.locator("section").filter({
-      has: page.getByRole("heading", { name: "Assignment" }),
-    });
+    const accessSection = page.locator("#extension-assignment");
 
-    await assignmentSection.locator("select").nth(0).selectOption("proj-001");
-    await expect(assignmentSection.getByRole("button", { name: "Assign", exact: true })).toBeVisible({ timeout: 10000 });
-    await expect(assignmentSection.getByRole("button", { name: "Unassign", exact: true })).toHaveCount(0);
-    await assignmentSection.getByRole("button", { name: "Assign", exact: true }).click();
-    await expect(page.getByText("Starter skills assigned to the project Keeper.")).toBeVisible({ timeout: 10000 });
-    await expect(assignmentSection.getByRole("button", { name: "Unassign", exact: true })).toBeVisible({ timeout: 10000 });
-    await expect(assignmentSection.getByRole("button", { name: "Assign", exact: true })).toHaveCount(0);
-    await expect(page.getByText("document-reader-pdf")).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText("document-reader-docx")).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText("document-reader-xlsx")).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText("project-planner")).toBeVisible({ timeout: 10000 });
+    await expect(accessSection.getByRole("heading", { name: "PM access" })).toBeVisible({ timeout: 10000 });
+    await expect(accessSection.getByText("Grant this extension to PM accounts.")).toBeVisible({ timeout: 10000 });
+    await expect(accessSection.getByLabel("PM user")).toHaveValue("viewer", { timeout: 10000 });
+    await expect(accessSection.getByText("Not entitled")).toBeVisible({ timeout: 10000 });
+    await expect(accessSection.getByRole("heading", { name: "Allowed PM operations" })).toBeVisible({ timeout: 10000 });
+    await expect(accessSection.getByRole("button", { name: "Grant extension" })).toBeVisible({ timeout: 10000 });
 
-    await assignmentSection.getByRole("button", { name: "Unassign", exact: true }).click();
-    await expect(page.getByText("Starter skills removed from the project Keeper.")).toBeVisible({ timeout: 10000 });
-    await expect(assignmentSection.getByRole("button", { name: "Assign", exact: true })).toBeVisible({ timeout: 10000 });
-    await expect(assignmentSection.getByRole("button", { name: "Unassign", exact: true })).toHaveCount(0);
-    await expect(page.getByText("project-planner")).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText("document-reader-pdf")).not.toBeVisible();
-    await expect(page.getByText("document-reader-docx")).not.toBeVisible();
-    await expect(page.getByText("document-reader-xlsx")).not.toBeVisible();
+    await accessSection.getByRole("button", { name: "Grant extension" }).click();
 
-    await assignmentSection.locator("select").nth(1).selectOption("agent");
-    await assignmentSection.locator("select").nth(2).selectOption("scout:proj-001:grp1");
-    await expect(assignmentSection.getByRole("button", { name: "Assign", exact: true })).toBeVisible({ timeout: 10000 });
-    await expect(assignmentSection.getByRole("button", { name: "Unassign", exact: true })).toHaveCount(0);
-    await assignmentSection.getByRole("button", { name: "Assign", exact: true }).click();
-    await expect(page.getByText("Starter skills assigned to the selected Scout.")).toBeVisible({ timeout: 10000 });
-    await expect(assignmentSection.getByRole("button", { name: "Unassign", exact: true })).toBeVisible({ timeout: 10000 });
-    await expect(assignmentSection.getByRole("button", { name: "Assign", exact: true })).toHaveCount(0);
-    await expect(page.getByText("intent-classifier")).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText("document-reader-docx")).toBeVisible({ timeout: 10000 });
-
-    await assignmentSection.getByRole("button", { name: "Unassign", exact: true }).click();
-    await expect(page.getByText("Starter skills removed from the selected Scout.")).toBeVisible({ timeout: 10000 });
-    await expect(assignmentSection.getByRole("button", { name: "Assign", exact: true })).toBeVisible({ timeout: 10000 });
-    await expect(assignmentSection.getByRole("button", { name: "Unassign", exact: true })).toHaveCount(0);
-    await expect(page.getByText("intent-classifier")).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText("document-reader-docx")).not.toBeVisible();
+    await expect(accessSection.getByText("Extension grant created.")).toBeVisible({ timeout: 10000 });
+    await expect(accessSection.getByText("PM entitled").first()).toBeVisible({ timeout: 10000 });
+    await expect(accessSection.getByRole("button", { name: "Update grant" })).toBeDisabled({ timeout: 10000 });
   });
 });
