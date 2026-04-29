@@ -71,7 +71,7 @@ export function ProjectWorkspaceTabs({
                 href={tab.href}
                 aria-current={tab.active ? "page" : undefined}
                 className={cx(
-                  "inline-flex h-8 cursor-pointer items-center justify-center whitespace-nowrap rounded-full border px-[10px] text-[0.84rem] leading-[1.2] font-medium transition",
+                  "inline-flex h-11 cursor-pointer items-center justify-center whitespace-nowrap rounded-full border px-3 text-[0.84rem] leading-[1.2] font-medium transition md:h-8 md:px-[10px]",
                   tab.active
                     ? "border-[#d7dbd4] bg-white text-[var(--text-primary)] shadow-[0_4px_12px_rgba(20,24,22,0.05)]"
                     : "border-[var(--border-subtle)] bg-transparent text-[var(--text-secondary)] hover:border-[#d9ddd6] hover:bg-[#f3f5f1] hover:text-[var(--text-primary)] hover:[transform:translateY(-1px)]",

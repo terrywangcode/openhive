@@ -154,7 +154,7 @@ function ProjectActionLink({
     <Link
       href={href}
       className={cx(
-        "inline-flex min-w-[78px] cursor-pointer items-center justify-start gap-[7px] rounded-[10px] border px-[10px] py-[6px] text-[0.79rem] font-semibold leading-none tracking-[-0.02em] no-underline transition",
+        "inline-flex min-h-11 min-w-[78px] cursor-pointer items-center justify-start gap-[7px] rounded-[10px] border px-[10px] py-[6px] text-[0.79rem] font-semibold leading-none tracking-[-0.02em] no-underline transition md:min-h-7",
         primary
           ? "border-[#dbe9e2] bg-[#edf5f1] text-[#114f3d] hover:![transform:translateY(-1px)] hover:border-[#cfe0d8] hover:bg-[#e5f1eb]"
           : "border-transparent bg-transparent text-[var(--text-secondary)] hover:![transform:translateY(-1px)] hover:border-[#dde2db] hover:bg-[#f1f4ef] hover:text-[var(--text-primary)]",
