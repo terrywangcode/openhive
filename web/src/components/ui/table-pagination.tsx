@@ -90,7 +90,7 @@ function PageButton({
       disabled={disabled}
       onClick={onClick}
       className={cx(
-        "inline-flex h-8 min-w-8 cursor-pointer items-center justify-center rounded-full border px-[11px] text-[0.84rem] font-medium leading-[1.2] shadow-[var(--dashboard-shadow-soft)] transition focus-visible:outline-none focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-45",
+        "inline-flex h-11 min-w-11 cursor-pointer items-center justify-center rounded-full border px-[13px] text-[0.84rem] font-medium leading-[1.2] shadow-[var(--dashboard-shadow-soft)] transition focus-visible:outline-none focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-45 md:h-8 md:min-w-8 md:px-[11px]",
         active
           ? "border-[var(--text-primary)] bg-[var(--text-primary)] text-white"
           : "border-[var(--border-subtle)] bg-[var(--surface-panel)] text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-panel-muted)] hover:text-[var(--text-primary)]",

@@ -32,7 +32,7 @@ export function Tabs<T extends string | number>({
             aria-selected={selected}
             onClick={() => onChange(option.value)}
             className={cx(
-              "h-8 cursor-pointer whitespace-nowrap rounded-full px-[11px] text-[0.84rem] leading-[1.2] font-medium transition",
+              "h-11 cursor-pointer whitespace-nowrap rounded-full px-[13px] text-[0.84rem] leading-[1.2] font-medium transition md:h-8 md:px-[11px]",
               selected
                 ? "bg-[var(--text-primary)] text-white shadow-[var(--dashboard-shadow-soft)]"
                 : "text-[var(--text-secondary)] hover:bg-[var(--surface-panel-muted)] hover:text-[var(--text-primary)]",

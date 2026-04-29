@@ -35,8 +35,8 @@ const VARIANT_STYLES: Record<ButtonVariant, string> = {
 };
 
 const SIZE_STYLES: Record<ButtonSize, string> = {
-  sm: "h-8 px-[11px] text-[0.84rem] leading-[1.2]",
-  md: "h-9 px-3.5 text-[0.84rem] leading-[1.2]",
+  sm: "h-11 px-[13px] text-[0.84rem] leading-[1.2] md:h-8 md:px-[11px]",
+  md: "h-11 px-4 text-[0.84rem] leading-[1.2] md:h-9 md:px-3.5",
 };
 
 const ICON_STYLES: Record<ButtonSize, string> = {
@@ -62,7 +62,7 @@ export function Button({
   ...props
 }: ButtonProps) {
   const isPlainVariant = variant === "plain" || variant === "plainPrimary" || variant === "plainDanger";
-  const sizeClassName = isPlainVariant ? "h-7 px-0 text-[0.84rem] leading-[1.2]" : SIZE_STYLES[size];
+  const sizeClassName = isPlainVariant ? "min-h-11 px-0 text-[0.84rem] leading-[1.2] md:min-h-7" : SIZE_STYLES[size];
 
   return (
     <button

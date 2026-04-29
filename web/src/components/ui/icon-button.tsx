@@ -26,7 +26,7 @@ export function IconButton({
     <button
       type={type}
       className={cx(
-        "inline-flex h-[30px] w-[30px] shrink-0 cursor-pointer items-center justify-center rounded-full border shadow-[var(--dashboard-shadow-soft)] transition focus-visible:outline-none focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-60 [&_svg]:h-[14px] [&_svg]:w-[14px]",
+        "inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border shadow-[var(--dashboard-shadow-soft)] transition focus-visible:outline-none focus-visible:ring-0 disabled:cursor-not-allowed disabled:opacity-60 md:h-[30px] md:w-[30px] [&_svg]:h-[14px] [&_svg]:w-[14px]",
         TONE_STYLES[tone],
         className,
       )}

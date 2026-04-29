@@ -14,9 +14,9 @@ type ActionLinkProps = LinkProps &
 const VARIANT_STYLES: Record<ActionLinkVariant, string> = {
   inline: "text-[var(--text-primary)] underline-offset-4 hover:underline",
   subtle:
-    "h-8 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-[11px] text-[0.84rem] leading-[1.2] font-medium text-[var(--text-primary)] shadow-[var(--dashboard-shadow-soft)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-panel-muted)] hover:text-[var(--text-primary)]",
+    "h-11 rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-[13px] text-[0.84rem] leading-[1.2] font-medium text-[var(--text-primary)] shadow-[var(--dashboard-shadow-soft)] hover:border-[var(--border-strong)] hover:bg-[var(--surface-panel-muted)] hover:text-[var(--text-primary)] md:h-8 md:px-[11px]",
   accent:
-    "h-8 rounded-full border border-[var(--text-primary)] bg-[var(--text-primary)] px-[11px] text-[0.84rem] leading-[1.2] font-medium text-white shadow-[var(--dashboard-shadow-soft)] hover:bg-black hover:border-black",
+    "h-11 rounded-full border border-[var(--text-primary)] bg-[var(--text-primary)] px-[13px] text-[0.84rem] leading-[1.2] font-medium text-white shadow-[var(--dashboard-shadow-soft)] hover:bg-black hover:border-black md:h-8 md:px-[11px]",
 };
 
 const ICON_STYLES = "[&_svg]:h-[14px] [&_svg]:w-[14px] [&_svg]:shrink-0";
