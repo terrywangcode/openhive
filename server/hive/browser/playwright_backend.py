@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import subprocess
@@ -80,6 +81,32 @@ class PlaywrightBrowserBackend:
     async def close_session(self, request: BrowserCloseSessionRequest) -> BrowserCloseSessionResult:
         payload = await self._request("close_session", request.model_dump(mode="json"))
         return BrowserCloseSessionResult.model_validate(payload)
+
+    async def close(self) -> None:
+        """Stop the helper subprocess owned by this backend instance."""
+        async with self._lock:
+            process = self._process
+            self._process = None
+            if process is None:
+                return
+
+            if process.stdin is not None:
+                process.stdin.close()
+                with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+                    await process.stdin.wait_closed()
+
+            if process.returncode is not None:
+                return
+
+            try:
+                await asyncio.wait_for(process.wait(), timeout=2.0)
+            except TimeoutError:
+                process.terminate()
+                try:
+                    await asyncio.wait_for(process.wait(), timeout=2.0)
+                except TimeoutError:
+                    process.kill()
+                    await process.wait()
 
     async def _request(self, command: str, payload: dict[str, Any]) -> dict[str, Any]:
         async with self._lock:

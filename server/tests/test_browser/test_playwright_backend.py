@@ -15,6 +15,7 @@ from hive.browser.errors import (
 )
 from hive.browser.playwright_backend import PlaywrightBrowserBackend
 from hive.browser.types import (
+    BrowserInteractionAction,
     BrowserInteractRequest,
     BrowserOpenSessionResult,
     BrowserSnapshotRequest,
@@ -125,8 +126,11 @@ async def test_playwright_backend_parses_success_payloads(tmp_path: Path) -> Non
     helper = _write_helper(tmp_path)
     backend = PlaywrightBrowserBackend(command=[sys.executable, str(helper), "success"])
 
-    opened = await backend.open_session(session_id="sess-1", start_url="http://127.0.0.1:8765/index.html")
-    snapshot = await backend.snapshot(BrowserSnapshotRequest(session_id="sess-1"))
+    try:
+        opened = await backend.open_session(session_id="sess-1", start_url="http://127.0.0.1:8765/index.html")
+        snapshot = await backend.snapshot(BrowserSnapshotRequest(session_id="sess-1"))
+    finally:
+        await backend.close()
 
     assert isinstance(opened, BrowserOpenSessionResult)
     assert opened.session_id == "sess-1"
@@ -138,10 +142,17 @@ async def test_playwright_backend_maps_stale_element_errors(tmp_path: Path) -> N
     helper = _write_helper(tmp_path)
     backend = PlaywrightBrowserBackend(command=[sys.executable, str(helper), "stale"])
 
-    with pytest.raises(BrowserElementRefStaleError):
-        await backend.interact(
-            BrowserInteractRequest(session_id="sess-1", action="click", element_ref="snap-1:button-1")
-        )
+    try:
+        with pytest.raises(BrowserElementRefStaleError):
+            await backend.interact(
+                BrowserInteractRequest(
+                    session_id="sess-1",
+                    action=BrowserInteractionAction.CLICK,
+                    element_ref="snap-1:button-1",
+                )
+            )
+    finally:
+        await backend.close()
 
 
 @pytest.mark.asyncio
@@ -149,8 +160,11 @@ async def test_playwright_backend_maps_timeout_errors(tmp_path: Path) -> None:
     helper = _write_helper(tmp_path)
     backend = PlaywrightBrowserBackend(command=[sys.executable, str(helper), "timeout"])
 
-    with pytest.raises(BrowserTimeoutError):
-        await backend.snapshot(BrowserSnapshotRequest(session_id="sess-1"))
+    try:
+        with pytest.raises(BrowserTimeoutError):
+            await backend.snapshot(BrowserSnapshotRequest(session_id="sess-1"))
+    finally:
+        await backend.close()
 
 
 @pytest.mark.asyncio
@@ -158,8 +172,11 @@ async def test_playwright_backend_rejects_invalid_startup_payload(tmp_path: Path
     helper = _write_helper(tmp_path)
     backend = PlaywrightBrowserBackend(command=[sys.executable, str(helper), "bad-start"])
 
-    with pytest.raises(BrowserRuntimeUnavailableError):
-        await backend.open_session(session_id="sess-1", start_url="http://127.0.0.1:8765/index.html")
+    try:
+        with pytest.raises(BrowserRuntimeUnavailableError):
+            await backend.open_session(session_id="sess-1", start_url="http://127.0.0.1:8765/index.html")
+    finally:
+        await backend.close()
 
 
 def test_playwright_backend_default_command_uses_sibling_worktree_playwright_install(
