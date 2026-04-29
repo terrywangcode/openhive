@@ -206,7 +206,7 @@ class _PlanningValidator:
     def __init__(self, validator: SkillCallValidator) -> None:
         self._validator = validator
 
-    def validate(self, scope: object, tool_name: str, arguments: dict) -> tuple[bool, str]:
+    def validate(self, scope: AgentScope, tool_name: str, arguments: dict) -> tuple[bool, str]:
         instance_overrides = getattr(self._validator, "__dict__", {})
         validate_for_plan = getattr(type(self._validator), "validate_for_plan", None)
         if "validate" not in instance_overrides and callable(validate_for_plan):

@@ -11,6 +11,7 @@ from enum import StrEnum
 from typing import Literal, Protocol
 
 from hive.agent.providers.base import ToolCall
+from hive.agent.scope import AgentScope
 from hive.agent.tools.base import Tool
 from hive.capabilities import resolve_tool_capability_specs
 from hive.security.memory_sanitizer import MemorySanitizer
@@ -43,7 +44,7 @@ class PlannedToolStatus(StrEnum):
 
 
 class _ToolValidator(Protocol):
-    def validate(self, scope: object, tool_name: str, arguments: dict) -> tuple[bool, str]: ...
+    def validate(self, scope: AgentScope, tool_name: str, arguments: dict) -> tuple[bool, str]: ...
 
 
 @dataclass(slots=True)
@@ -171,7 +172,7 @@ def build_tool_execution_plan(
     turn: int,
     tool_calls: list[ToolCall],
     available_tools: Mapping[str, object],
-    scope: object,
+    scope: AgentScope,
     validator: _ToolValidator,
     blocked_tool_reasons: Mapping[str, str] | None = None,
     completed_tool_call_ids: set[str] | frozenset[str] | None = None,
@@ -240,7 +241,7 @@ def _plan_tool_decision(
     *,
     call: ToolCall,
     available_tools: Mapping[str, object],
-    scope: object,
+    scope: AgentScope,
     validator: _ToolValidator,
     blocked_tool_reasons: Mapping[str, str],
     completed_tool_call_ids: set[str] | frozenset[str],

@@ -12,4 +12,4 @@ class LiveSearchBackend(Protocol):
 
     async def search(self, request: LiveSearchRequest) -> LiveSearchResponse:
         """Execute one governed live-search request."""
-
+        ...

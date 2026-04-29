@@ -18,6 +18,7 @@ from typing import Literal, Protocol, cast
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
+from hive.agent.scope import AgentScope
 from hive.db.scoped import ScopedDB
 from hive.errors import HiveError
 from hive.governance.approval_results import ToolApprovalResult, ToolApprovalStatus, expired_tool_approval_result
@@ -448,7 +449,7 @@ class RunResumeResult(BaseModel):
 
 
 class _RunStateDB(Protocol):
-    scope: object
+    scope: AgentScope
 
     async def insert(self, table: str, **data: object) -> dict: ...
 

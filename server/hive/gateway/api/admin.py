@@ -1439,7 +1439,7 @@ async def archive_orphaned_projects(
         await session.flush()
         await session.commit()
         audit_change_id = str(audit_change.id) if getattr(audit_change, "id", None) is not None else None
-        audit_agent_id = audit_change.agent_id
+        audit_agent_id = cast(str, audit_change.agent_id)
         logger.info(
             "admin.orphaned_projects_archived",
             approved_by=admin["user_id"],

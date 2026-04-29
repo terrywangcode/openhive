@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict, cast
 
 from hive.agent.scope import AgentScope
 from hive.db.scoped import ScopedDB
@@ -25,6 +25,20 @@ from hive.skills.evolution import (
 
 class PostRunReviewGovernanceError(RuntimeError):
     """Raised when a post-run review candidate cannot enter the governance lane."""
+
+
+class _PatchReplacement(TypedDict):
+    old: str
+    new: str
+
+
+class _PatchFile(TypedDict):
+    path: str
+    replacements: list[_PatchReplacement]
+
+
+class _PatchDocument(TypedDict):
+    files: list[_PatchFile]
 
 
 @dataclass(frozen=True)
@@ -465,7 +479,7 @@ def _apply_installed_skill_patch(payload: InstalledSkillPatchCandidatePayload) -
     return file_contents["SKILL.md"], file_contents["scripts/run.py"]
 
 
-def _load_patch_document(patch_preview: str) -> dict[str, list[dict[str, object]]]:
+def _load_patch_document(patch_preview: str) -> _PatchDocument:
     try:
         loaded = json.loads(patch_preview)
     except json.JSONDecodeError as exc:
@@ -476,22 +490,24 @@ def _load_patch_document(patch_preview: str) -> dict[str, list[dict[str, object]
     if not isinstance(files, list) or not files:
         raise PostRunReviewGovernanceError("patch_preview must include a non-empty files list.")
 
-    normalized_files: list[dict[str, object]] = []
+    normalized_files: list[_PatchFile] = []
     for file_patch in files:
         if not isinstance(file_patch, dict):
             raise PostRunReviewGovernanceError("Each patch file entry must be an object.")
-        path = file_patch.get("path")
-        replacements = file_patch.get("replacements")
+        file_patch_data = cast(dict[str, object], file_patch)
+        path = file_patch_data.get("path")
+        replacements = file_patch_data.get("replacements")
         if not isinstance(path, str) or not path:
             raise PostRunReviewGovernanceError("Each patch file entry must include a path.")
         if not isinstance(replacements, list) or not replacements:
             raise PostRunReviewGovernanceError(f"Patch entry for {path!r} must include replacements.")
-        normalized_replacements: list[dict[str, str]] = []
+        normalized_replacements: list[_PatchReplacement] = []
         for replacement in replacements:
             if not isinstance(replacement, dict):
                 raise PostRunReviewGovernanceError("Patch replacements must be objects.")
-            old_text = replacement.get("old")
-            new_text = replacement.get("new")
+            replacement_data = cast(dict[str, object], replacement)
+            old_text = replacement_data.get("old")
+            new_text = replacement_data.get("new")
             if not isinstance(old_text, str) or not isinstance(new_text, str):
                 raise PostRunReviewGovernanceError("Patch replacements must include string old/new values.")
             normalized_replacements.append({"old": old_text, "new": new_text})

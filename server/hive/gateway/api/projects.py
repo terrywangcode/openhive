@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import os
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -30,6 +30,7 @@ from packages.shared.api_types import (
     ChangeDecisionResult,
     ChangeRecord,
     ChannelInfo,
+    ContinuityNoteCandidateDetail,
     ConversationMessageItem,
     ConversationMessagePage,
     ConversationSessionDetail,
@@ -44,10 +45,12 @@ from packages.shared.api_types import (
     DevTaskCreateRequest,
     DevTaskInfo,
     DevTaskRuntimeEventPage,
+    DurableFactCandidateDetail,
     EffectiveAgentAISettings,
     FlatMap,
     FlatMapValue,
     InstalledSkillAssignmentInfo,
+    InstalledSkillPatchCandidateDetail,
     JsonMap,
     JsonValue,
     KeeperPairingCodeInfo,
@@ -61,6 +64,7 @@ from packages.shared.api_types import (
     PostRunReviewDecisionResult,
     PostRunReviewEvidenceRef,
     PostRunReviewQueueSummary,
+    PostRunReviewQueueTypeStats,
     PostSessionMessageRequest,
     ProjectAISettings,
     ProjectAISettingsResponse,
@@ -2854,25 +2858,25 @@ def _serialize_post_run_review_candidate(
 ) -> PostRunReviewCandidate:
     detail_payload = None
     if isinstance(candidate.detail_payload, RuntimeDurableFactCandidatePayload):
-        detail_payload = {
-            "payload_type": "durable_fact",
-            "suggested_destination": candidate.detail_payload.suggested_destination,
-            "fact_category": candidate.detail_payload.fact_category,
-            "promotion_risk": candidate.detail_payload.promotion_risk,
-        }
+        detail_payload = DurableFactCandidateDetail(
+            payload_type="durable_fact",
+            suggested_destination=candidate.detail_payload.suggested_destination,
+            fact_category=candidate.detail_payload.fact_category,
+            promotion_risk=candidate.detail_payload.promotion_risk,
+        )
     elif isinstance(candidate.detail_payload, RuntimeInstalledSkillPatchCandidatePayload):
-        detail_payload = {
-            "payload_type": "installed_skill_patch",
-            "target_agent_id": candidate.detail_payload.target_agent_id,
-            "skill_name": candidate.detail_payload.skill_name,
-            "local_path": candidate.detail_payload.local_path,
-            "patch_preview": candidate.detail_payload.patch_preview,
-        }
+        detail_payload = InstalledSkillPatchCandidateDetail(
+            payload_type="installed_skill_patch",
+            target_agent_id=candidate.detail_payload.target_agent_id,
+            skill_name=candidate.detail_payload.skill_name,
+            local_path=candidate.detail_payload.local_path,
+            patch_preview=candidate.detail_payload.patch_preview,
+        )
     elif isinstance(candidate.detail_payload, RuntimeContinuityNoteCandidatePayload):
-        detail_payload = {
-            "payload_type": "continuity_note",
-            "note_class": candidate.detail_payload.note_class,
-        }
+        detail_payload = ContinuityNoteCandidateDetail(
+            payload_type="continuity_note",
+            note_class=candidate.detail_payload.note_class,
+        )
 
     return PostRunReviewCandidate(
         candidate_id=candidate.candidate_id,
@@ -2909,18 +2913,18 @@ def _serialize_post_run_review_queue_summary(
         total_stale=summary.total_stale,
         total_expired=summary.total_expired,
         type_stats=[
-            {
-                "candidate_type": item.candidate_type,
-                "total_count": item.total_count,
-                "pending_count": item.pending_count,
-                "reviewed_count": item.reviewed_count,
-                "promoted_count": item.promoted_count,
-                "rejected_count": item.rejected_count,
-                "failed_count": item.failed_count,
-                "expired_count": item.expired_count,
-                "stale_count": item.stale_count,
-                "promotion_rate": item.promotion_rate,
-            }
+            PostRunReviewQueueTypeStats(
+                candidate_type=item.candidate_type,
+                total_count=item.total_count,
+                pending_count=item.pending_count,
+                reviewed_count=item.reviewed_count,
+                promoted_count=item.promoted_count,
+                rejected_count=item.rejected_count,
+                failed_count=item.failed_count,
+                expired_count=item.expired_count,
+                stale_count=item.stale_count,
+                promotion_rate=item.promotion_rate,
+            )
             for item in summary.type_stats
         ],
     )
@@ -3460,20 +3464,21 @@ async def _build_project_run_agent_config(
         group_row = result.scalar_one_or_none()
         if group_row is None:
             raise HTTPException(status_code=404, detail="Run agent group not found")
-        group_config = load_group_config(project_id, group_row.chat_id, workspace=workspace)
+        group = _as_group_row(group_row)
+        group_config = load_group_config(project_id, group.chat_id, workspace=workspace)
         scout_ai = await resolve_scout_ai_settings(
             session,
             project_id=project_id,
-            group_id=group_row.chat_id,
+            group_id=group.chat_id,
             group_config=group_config,
-            group_uuid=group_row.id,
+            group_uuid=group.id,
             project_config=project_config,
         )
         return build_scout_config(
             project_id,
-            group_row.chat_id,
+            group.chat_id,
             group_config,
-            group_uuid=group_row.id,
+            group_uuid=group.id,
             project_config=project_config,
             project_root=project_root,
             llm=llm_config_from_effective_settings(scout_ai),
@@ -4257,7 +4262,7 @@ async def _build_conversation_message_items(
     session: AsyncSession,
     *,
     project_id: str,
-    messages: list[object],
+    messages: Sequence[object],
 ) -> list[ConversationMessageItem]:
     """Map persisted transcript rows into API items with correlated run ids."""
     trace_to_run_id = await map_run_ids_for_trace_ids(

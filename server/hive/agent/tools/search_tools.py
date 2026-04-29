@@ -35,13 +35,19 @@ class _SearchToolBase(Tool):
                 "project_id": self.scope.project_id,
                 "provider": payload.get("provider", ""),
                 "query": payload.get("query", ""),
-                "result_count": int(payload.get("result_count", 0)),
+                "result_count": self._coerce_result_count(payload.get("result_count")),
                 "success": bool(payload.get("success", False)),
                 "error_code": payload.get("error_code", ""),
             },
         )
         if inspect.isawaitable(maybe_awaitable):
             await maybe_awaitable
+
+    @staticmethod
+    def _coerce_result_count(value: object) -> int:
+        if isinstance(value, (str, int, float)):
+            return int(value)
+        return 0
 
     @staticmethod
     def _serialize_error(exc: LiveSearchError) -> str:

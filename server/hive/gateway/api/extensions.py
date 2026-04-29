@@ -140,6 +140,12 @@ class _AgentTargetRow(Protocol):
     group_id: str | None
 
 
+class _ProjectAccessRow(Protocol):
+    id: str
+    pm_user_id: str | None
+    status: str
+
+
 @dataclass(frozen=True)
 class _ExtensionTargetContext:
     target_agent_id: str
@@ -274,7 +280,8 @@ async def list_project_authorized_extensions(
     )
     assignments_by_extension: dict[str, list[ProjectExtensionAssignment]] = {}
     for assignment in assignments:
-        assignments_by_extension.setdefault(assignment.extension_id, []).append(_serialize_assignment(assignment))
+        assignment_row = _as_extension_assignment_row(assignment)
+        assignments_by_extension.setdefault(assignment_row.extension_id, []).append(_serialize_assignment(assignment))
 
     catalog_lookup = {item.extension_id: item for item in service.list_catalog_entries()}
     installed_lookup = {item.extension_id: item for item in service.list_installed_extensions()}
@@ -1311,10 +1318,11 @@ async def _get_project_for_user(
     project = await session.get(Project, project_id)
     if project is None:
         raise HTTPException(status_code=404, detail="Project not found")
-    if current_user["role"] != "admin" and project.pm_user_id != current_user["user_id"]:
+    project_row = cast(_ProjectAccessRow, project)
+    if current_user["role"] != "admin" and project_row.pm_user_id != current_user["user_id"]:
         raise HTTPException(status_code=403, detail="Access denied")
-    if access_mode == "mutate" and project.status == "archived":
-        _raise_archived_project_read_only(project_id=project.id, operation=operation)
+    if access_mode == "mutate" and project_row.status == "archived":
+        _raise_archived_project_read_only(project_id=project_row.id, operation=operation)
     return project
 
 

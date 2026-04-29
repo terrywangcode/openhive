@@ -20,6 +20,7 @@ import re
 import time
 import uuid
 from datetime import UTC, datetime
+from typing import cast
 
 import structlog
 
@@ -36,7 +37,7 @@ from hive.agent.hooks import (
 )
 from hive.agent.llm import LLMClient
 from hive.agent.memory import MemorySystem
-from hive.agent.prompt_assembler import PromptAssembler
+from hive.agent.prompt_assembler import PromptAssembler, PromptAssemblyMetadata
 from hive.agent.providers.base import TokenUsage, ToolCall
 from hive.agent.run_state import (
     ModelResponseSummary,
@@ -53,7 +54,7 @@ from hive.agent.run_state import (
 )
 from hive.agent.runtime_policy import build_runtime_policy
 from hive.agent.tool_output import microcompact_tool_results
-from hive.agent.tools.orchestration import ToolExecutionEnvelope
+from hive.agent.tools.orchestration import PlannedToolCall, ToolExecutionEnvelope, ToolExecutionPlan
 from hive.agent.tools.registry import ToolRegistry
 from hive.db.queries import get_agent_session_summary, upsert_agent_session_summary
 from hive.db.scoped import ScopedDB
@@ -477,7 +478,7 @@ class HiveAgent:
         *,
         system_prompt: str,
         messages: list[dict],
-        prompt_metadata: object,
+        prompt_metadata: PromptAssemblyMetadata,
         input_msg: str,
         start_turn: int = 0,
         preloaded_tool_calls: int = 0,
@@ -655,16 +656,19 @@ class HiveAgent:
                 turn=turn,
                 tools=[tc.name for tc in resp.tool_calls],
             )
-            tool_plan = None
+            tool_plan: ToolExecutionPlan | None = None
             plan_execution = getattr(self.tools, "plan_execution", None)
             if callable(plan_execution) and not inspect.iscoroutinefunction(plan_execution):
                 async with span("tool.plan", project_id=self.scope.project_id, agent_id=self.config.agent_id):
-                    tool_plan = plan_execution(
-                        resp.tool_calls,
-                        run_id=self._active_run_id,
-                        turn=turn,
-                        completed_tool_call_ids=self._active_completed_tool_call_ids(),
-                        approval_required_tool_names=self.runtime_policy.tools.approval_required_tool_names,
+                    tool_plan = cast(
+                        ToolExecutionPlan,
+                        plan_execution(
+                            resp.tool_calls,
+                            run_id=self._active_run_id,
+                            turn=turn,
+                            completed_tool_call_ids=self._active_completed_tool_call_ids(),
+                            approval_required_tool_names=self.runtime_policy.tools.approval_required_tool_names,
+                        ),
                     )
                 await self._record_run_event(
                     "tool",
@@ -941,14 +945,14 @@ class HiveAgent:
         return frozenset(self._active_run_state.completed_tool_call_ids)
 
     @staticmethod
-    def _approval_required_plan_calls(tool_plan: object | None) -> tuple[object, ...]:
+    def _approval_required_plan_calls(tool_plan: object | None) -> tuple[PlannedToolCall, ...]:
         if tool_plan is None:
             return ()
         approval_calls = getattr(tool_plan, "approval_required_calls", ())
         if isinstance(approval_calls, tuple):
-            return approval_calls
+            return cast(tuple[PlannedToolCall, ...], approval_calls)
         if isinstance(approval_calls, list):
-            return tuple(approval_calls)
+            return tuple(cast(list[PlannedToolCall], approval_calls))
         return ()
 
     @staticmethod
@@ -961,11 +965,11 @@ class HiveAgent:
         *,
         turn: int,
         tool_calls: list[ToolCall],
-        approval_required_calls: tuple[object, ...],
+        approval_required_calls: tuple[PlannedToolCall, ...],
     ) -> list[ToolExecutionEnvelope]:
         """Reject approval-required calls before interruption when args are not replay-safe."""
         call_by_id = {call.id: call for call in tool_calls}
-        approval_ids = [str(getattr(planned, "tool_use_id", "")) for planned in approval_required_calls]
+        approval_ids = [planned.tool_use_id for planned in approval_required_calls]
         planned_calls = [call_by_id[tool_use_id] for tool_use_id in approval_ids if tool_use_id in call_by_id]
         if not planned_calls:
             return []
@@ -1068,10 +1072,11 @@ class HiveAgent:
                     if not isinstance(raw_call, dict):
                         tool_calls.append(raw_call)
                         continue
-                    call = dict(raw_call)
+                    call = cast(dict[str, object], dict(raw_call))
                     call_id = str(call.get("id") or call.get("tool_use_id") or "")
                     if call_id == pending_tool_call.tool_use_id:
-                        function = dict(call.get("function") if isinstance(call.get("function"), dict) else {})
+                        raw_function = call.get("function")
+                        function = cast(dict[str, object], dict(raw_function)) if isinstance(raw_function, dict) else {}
                         function["name"] = pending_tool_call.tool_name
                         function["arguments"] = json.dumps(
                             pending_tool_call.arguments,
@@ -1139,7 +1144,7 @@ class HiveAgent:
         messages: list[dict],
         response: object,
         tool_calls: list[ToolCall],
-        approval_required_calls: tuple[object, ...],
+        approval_required_calls: tuple[PlannedToolCall, ...],
     ) -> str:
         """Persist a HITL approval interruption without executing held tools."""
         if self._active_run_state is None:
@@ -1151,7 +1156,7 @@ class HiveAgent:
         approval_request_ids: list[str] = []
 
         for planned in approval_required_calls:
-            tool_use_id = str(getattr(planned, "tool_use_id", ""))
+            tool_use_id = planned.tool_use_id
             call = call_by_id.get(tool_use_id)
             if call is None:
                 continue
@@ -1170,9 +1175,9 @@ class HiveAgent:
                     approval_request_id=approval_request_id,
                 )
             )
-            approval_request = getattr(planned, "approval_request", None)
-            approval_surface = str(getattr(planned, "approval_policy", "operator_required") or "operator_required")
-            decision = getattr(planned, "decision", None)
+            approval_request = planned.approval_request
+            approval_surface = str(planned.approval_policy or "operator_required")
+            decision = planned.decision
             approval_reason = str(
                 getattr(approval_request, "reason", "")
                 or getattr(decision, "reason", "")
