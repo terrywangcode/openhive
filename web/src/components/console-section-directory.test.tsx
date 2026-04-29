@@ -30,7 +30,7 @@ describe("ConsoleSectionDirectory", () => {
     expect(screen.getByRole("heading", { name: "Project AI Settings", level: 3 })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Channels", level: 3 })).toBeInTheDocument();
 
-    const jumpLinks = screen.getAllByRole("link", { name: "Jump to section" });
+    const jumpLinks = screen.getAllByRole("link", { name: /Jump to section:/ });
     expect(jumpLinks[0]).toHaveAttribute("href", "#project-ai-settings");
     expect(jumpLinks[1]).toHaveAttribute("href", "#project-channels");
   });

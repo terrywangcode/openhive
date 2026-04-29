@@ -22,30 +22,27 @@ export function ConsoleSectionDirectory({
   const { t } = useDashboardLanguage();
 
   return (
-    <Surface tone="tint" className="space-y-4">
-      <div>
-        <h2 className="text-lg font-semibold text-[var(--text-primary)]">{title}</h2>
-        <p className="mt-1 max-w-3xl text-sm text-[var(--text-secondary)]">
-          {description}
-        </p>
+    <Surface tone="tint" padding="compact" className="space-y-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-base font-semibold text-[var(--text-primary)]">{title}</h2>
+          <p className="mt-1 max-w-3xl text-sm text-[var(--text-secondary)]">
+            {description}
+          </p>
+        </div>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-3">
+      <div className="flex flex-wrap gap-2">
         {items.map((item) => (
-          <Surface key={item.id} tone="muted" padding="compact" className="flex h-full flex-col justify-between space-y-4 shadow-none">
-            <div>
-              <h3 className="text-sm font-semibold text-[var(--text-primary)]">{item.title}</h3>
-              <p className="mt-1 text-sm leading-6 text-[var(--text-secondary)]">
-                {item.description}
-              </p>
-            </div>
-
-            <div>
-              <ActionLink href={`#${item.id}`} variant="subtle">
-                {t("sectionDirectory.jump")}
-              </ActionLink>
-            </div>
-          </Surface>
+          <ActionLink
+            key={item.id}
+            href={`#${item.id}`}
+            variant="subtle"
+            title={item.description}
+            aria-label={`${t("sectionDirectory.jump")}: ${item.title}`}
+          >
+            <h3 className="text-[0.84rem] font-medium">{item.title}</h3>
+          </ActionLink>
         ))}
       </div>
     </Surface>
