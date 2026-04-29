@@ -625,73 +625,79 @@ function ProjectAiSettingsSection({
         </Surface>
       </div>
 
-      <Surface tone="muted" className="space-y-4">
-        <div className="flex items-center justify-between gap-3">
-          <h3 className="text-base font-semibold text-[var(--text-primary)]">{t("projectSettings.ai.effectiveRuntime")}</h3>
-          <Chip tone="neutral">{t("projectSettings.ai.sourceChainVisible")}</Chip>
-        </div>
-        {effectiveSummaryQuery.isPending ? (
-          <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3 text-sm text-[var(--text-secondary)]">
-            {t("projectSettings.ai.summaryLoading")}
+      <MobileCollapsedSettingsSection
+        id="project-ai-effective-runtime"
+        title={t("projectSettings.ai.effectiveRuntime")}
+        description={t("projectSettings.ai.sourceChainVisible")}
+      >
+        <Surface tone="muted" className="space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <h3 className="text-base font-semibold text-[var(--text-primary)]">{t("projectSettings.ai.effectiveRuntime")}</h3>
+            <Chip tone="neutral">{t("projectSettings.ai.sourceChainVisible")}</Chip>
           </div>
-        ) : null}
-        {effectiveSummaryQuery.error ? (
-          <div className="rounded-[1rem] border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
-            {t("projectSettings.ai.summaryUnavailable")}
-          </div>
-        ) : null}
-        {effectiveSummary ? (
-          <div className="grid gap-4 xl:grid-cols-2">
-            {effectiveSummary.keeper ? (
-              <EffectiveAgentSettingsCard
-                title={t("projectSettings.ai.role.keeper")}
-                item={effectiveSummary.keeper}
-              />
-            ) : null}
-            <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <div className="text-sm font-semibold text-[var(--text-primary)]">{t("projectSettings.ai.scoutSummaryTitle")}</div>
-                  <div className="mt-1 text-xs text-[var(--text-tertiary)]">
-                    {t("projectSettings.ai.scoutTotal", { count: scoutTotal })}
-                  </div>
-                </div>
-                <Chip tone={scoutExceptions.length > 0 ? "accent" : "neutral"}>
-                  {t("projectSettings.ai.exceptionCount", { count: scoutExceptions.length })}
-                </Chip>
-              </div>
-              <div className="mt-4 space-y-3">
-                {scoutGroups.map((group) => (
-                  <EffectiveSettingsGroupRow
-                    key={`${group.role}-${group.effective_source}-${group.effective_profile}-${group.llm_config.model}-${group.llm_config.provider ?? "auto"}`}
-                    group={group}
-                  />
-                ))}
-              </div>
+          {effectiveSummaryQuery.isPending ? (
+            <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3 text-sm text-[var(--text-secondary)]">
+              {t("projectSettings.ai.summaryLoading")}
             </div>
-            <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-4 xl:col-span-2">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <div className="text-sm font-semibold text-[var(--text-primary)]">{t("projectSettings.ai.exceptionsTitle")}</div>
-                  <div className="mt-1 text-xs text-[var(--text-tertiary)]">{t("projectSettings.ai.exceptionsDescription")}</div>
+          ) : null}
+          {effectiveSummaryQuery.error ? (
+            <div className="rounded-[1rem] border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
+              {t("projectSettings.ai.summaryUnavailable")}
+            </div>
+          ) : null}
+          {effectiveSummary ? (
+            <div className="grid gap-4 xl:grid-cols-2">
+              {effectiveSummary.keeper ? (
+                <EffectiveAgentSettingsCard
+                  title={t("projectSettings.ai.role.keeper")}
+                  item={effectiveSummary.keeper}
+                />
+              ) : null}
+              <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="text-sm font-semibold text-[var(--text-primary)]">{t("projectSettings.ai.scoutSummaryTitle")}</div>
+                    <div className="mt-1 text-xs text-[var(--text-tertiary)]">
+                      {t("projectSettings.ai.scoutTotal", { count: scoutTotal })}
+                    </div>
+                  </div>
+                  <Chip tone={scoutExceptions.length > 0 ? "accent" : "neutral"}>
+                    {t("projectSettings.ai.exceptionCount", { count: scoutExceptions.length })}
+                  </Chip>
                 </div>
-                <Chip tone="neutral">{t("projectSettings.ai.exceptionCount", { count: scoutExceptions.length })}</Chip>
-              </div>
-              {scoutExceptions.length > 0 ? (
-                <div className="mt-4 grid gap-3 xl:grid-cols-2">
-                  {scoutExceptions.map((item) => (
-                    <EffectiveAgentSettingsCard key={item.agent_id} title={item.agent_id} item={item} compact />
+                <div className="mt-4 space-y-3">
+                  {scoutGroups.map((group) => (
+                    <EffectiveSettingsGroupRow
+                      key={`${group.role}-${group.effective_source}-${group.effective_profile}-${group.llm_config.model}-${group.llm_config.provider ?? "auto"}`}
+                      group={group}
+                    />
                   ))}
                 </div>
-              ) : (
-                <div className="mt-4 rounded-[0.9rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-3 py-2 text-sm text-[var(--text-secondary)]">
-                  {t("projectSettings.ai.exceptionsEmpty")}
+              </div>
+              <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-4 xl:col-span-2">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="text-sm font-semibold text-[var(--text-primary)]">{t("projectSettings.ai.exceptionsTitle")}</div>
+                    <div className="mt-1 text-xs text-[var(--text-tertiary)]">{t("projectSettings.ai.exceptionsDescription")}</div>
+                  </div>
+                  <Chip tone="neutral">{t("projectSettings.ai.exceptionCount", { count: scoutExceptions.length })}</Chip>
                 </div>
-              )}
+                {scoutExceptions.length > 0 ? (
+                  <div className="mt-4 grid gap-3 xl:grid-cols-2">
+                    {scoutExceptions.map((item) => (
+                      <EffectiveAgentSettingsCard key={item.agent_id} title={item.agent_id} item={item} compact />
+                    ))}
+                  </div>
+                ) : (
+                  <div className="mt-4 rounded-[0.9rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-3 py-2 text-sm text-[var(--text-secondary)]">
+                    {t("projectSettings.ai.exceptionsEmpty")}
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
-        ) : null}
-      </Surface>
+          ) : null}
+        </Surface>
+      </MobileCollapsedSettingsSection>
     </Surface>
   );
 }
