@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from hive.agent.config import AgentConfig
-from hive.agent.run_state import RunResumeRequest
+from hive.agent.run_state import RunResumeRequest, RunResumeStatus
 
 
 class ManagedAgent(Protocol):
@@ -45,9 +45,17 @@ class ManagedAgent(Protocol):
         *,
         session_id: str | None = None,
         delegation: DelegationContext | None = None,
-    ) -> str:
+    ) -> AgentResumeRunResult:
         """Resume one approval-interrupted run and return response text."""
         ...
+
+
+@dataclass(frozen=True, slots=True)
+class AgentResumeRunResult:
+    """Typed result returned after a runtime approval-resume attempt."""
+
+    status: RunResumeStatus
+    reply: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,7 +128,7 @@ class AgentPool(ABC):
         request: RunResumeRequest,
         session_id: str | None = None,
         delegation: DelegationContext | None = None,
-    ) -> str:
+    ) -> AgentResumeRunResult:
         """Route one approval resume request through the managed agent lifecycle."""
         ...
 

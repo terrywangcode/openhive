@@ -304,6 +304,9 @@ All OpenHive runtime containers share these rules:
   - Gateway API
   - Sandbox API
 - Agent containers must not rely on direct access to another agent container.
+- State-changing agent-runtime HTTP endpoints require the gateway/controller
+  shared secret (`X-Internal-Secret` or Bearer auth). `GET /healthz` remains the
+  probe endpoint and does not execute runtime work.
 
 **Required environment**
 
@@ -311,7 +314,8 @@ All OpenHive runtime containers share these rules:
 - `HIVE_AGENT_CONFIG_JSON` for the real isolated-runtime mode
 - `HIVE_GATEWAY_URL` so the agent runtime can reach the gateway relay
 - `HIVE_INTERNAL_SECRET` for local relay-token issuance until a narrower
-  per-agent token bootstrap path lands
+  per-agent token bootstrap path lands, and for authenticating gateway/controller
+  calls into `/run`, `/resume-run`, and `/flush-memory`
 - Any per-agent runtime metadata supplied by the future pool implementation
 - Long-lived vendor API secrets must not be injected into agent containers; the
   supported isolated mode uses the gateway relay instead

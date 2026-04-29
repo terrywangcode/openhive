@@ -20,7 +20,7 @@ from hive.agent.run_state import RunResumeRequest
 from hive.agent.runtime import HiveAgent
 from hive.errors import NotFoundError, PoolError
 from hive.plugins.evolution.factory import resolve_project_evolution_plugin
-from hive.pool.base import AgentPool, ChildAgentTaskStatus, DelegationContext
+from hive.pool.base import AgentPool, AgentResumeRunResult, ChildAgentTaskStatus, DelegationContext
 from hive.runtime_workspace import default_projects_root
 
 if TYPE_CHECKING:
@@ -218,7 +218,7 @@ class LocalAgentPool(AgentPool):
         request: RunResumeRequest,
         session_id: str | None = None,
         delegation: DelegationContext | None = None,
-    ) -> str:
+    ) -> AgentResumeRunResult:
         """Resume an approval-interrupted run through the managed local agent."""
         agent = await self.get_or_create(config)
         return await agent.resume_from_run_state(

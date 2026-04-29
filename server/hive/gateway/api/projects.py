@@ -3535,7 +3535,7 @@ async def resume_project_run_approval(
         workspace=workspace,
     )
     try:
-        reply = await pool.resume_run(
+        resume_result = await pool.resume_run(
             config=config,
             request=resume_request,
             session_id=request.session_id,
@@ -3545,15 +3545,19 @@ async def resume_project_run_approval(
     except RunStateError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    response_status: Literal["resumed", "already_recorded"] = (
-        "already_recorded" if reply == "approval decision was already recorded" else "resumed"
+    response_status: Literal["resumed", "already_recorded", "expired"] = (
+        "already_recorded"
+        if resume_result.status.value == "already_recorded"
+        else "expired"
+        if resume_result.status.value == "expired"
+        else "resumed"
     )
     return RuntimeApprovalResumeResponse(
         run_id=run_id,
         project_id=project_id,
         agent_id=run.agent_id,
         status=response_status,
-        reply=reply,
+        reply=resume_result.reply,
         message="Approval decision relayed through AgentPool.",
     )
 

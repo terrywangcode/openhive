@@ -15,15 +15,18 @@ import pytest
 from fastapi.testclient import TestClient
 
 from hive.agent.config import AgentConfig, LLMConfig, MemoryConfig
-from hive.agent.run_state import RunResumeRequest
+from hive.agent.run_state import RunResumeRequest, RunResumeStatus
 from hive.agent.scope import AgentScope
 from hive.container.agent_entrypoint import create_app
 from hive.governance.approval_results import ToolApprovalResult, ToolApprovalStatus
+from hive.pool.base import AgentResumeRunResult
 from hive.pool.container import (
     AgentContainerRecord,
     RemoteAgentHandle,
     RemoteMemoryHandle,
 )
+
+AUTH_HEADERS = {"X-Internal-Secret": "runtime-secret"}
 
 
 def _config(agent_id: str = "keeper:test") -> AgentConfig:
@@ -115,7 +118,8 @@ class TestRemoteAgentHandleProtocol:
     @pytest.mark.asyncio
     async def test_resume_delegates_to_client(self):
         client = AsyncMock()
-        client.resume_run.return_value = "resumed"
+        resume_result = AgentResumeRunResult(status=RunResumeStatus.RESUMED, reply="resumed")
+        client.resume_run.return_value = resume_result
         handle = RemoteAgentHandle(
             config=_config(),
             container_id="ctr-1",
@@ -125,7 +129,7 @@ class TestRemoteAgentHandleProtocol:
 
         result = await handle.resume_from_run_state(request, session_id="sess-1")
 
-        assert result == "resumed"
+        assert result == resume_result
         client.resume_run.assert_awaited_once_with(request=request, session_id="sess-1", delegation=None)
 
 
@@ -203,43 +207,49 @@ class TestEntrypointContractParity:
         assert "project_id" in body
         assert "readiness_reason" in body
 
-    def test_run_response_has_reply_key(self):
+    def test_run_response_has_reply_key(self, monkeypatch):
         """POST /run response must have a 'reply' key."""
+        monkeypatch.setenv("HIVE_INTERNAL_SECRET", "runtime-secret")
         runtime = MagicMock()
         runtime.run = AsyncMock(return_value="hello")
         runtime.memory = MagicMock()
         runtime.memory.save_on_release = AsyncMock()
         client = TestClient(create_app(agent_runtime=runtime))
 
-        response = client.post("/run", json={"input_msg": "hi"})
+        response = client.post("/run", json={"input_msg": "hi"}, headers=AUTH_HEADERS)
         body = response.json()
 
         assert "reply" in body
         assert isinstance(body["reply"], str)
 
-    def test_resume_run_response_has_reply_key(self):
+    def test_resume_run_response_has_reply_key(self, monkeypatch):
         """POST /resume-run response must have a 'reply' key."""
+        monkeypatch.setenv("HIVE_INTERNAL_SECRET", "runtime-secret")
         runtime = MagicMock()
-        runtime.resume_from_run_state = AsyncMock(return_value="resumed")
+        runtime.resume_from_run_state = AsyncMock(
+            return_value=AgentResumeRunResult(status=RunResumeStatus.RESUMED, reply="resumed")
+        )
         runtime.memory = MagicMock()
         runtime.memory.save_on_release = AsyncMock()
         client = TestClient(create_app(agent_runtime=runtime))
 
-        response = client.post("/resume-run", json=_resume_payload())
+        response = client.post("/resume-run", json=_resume_payload(), headers=AUTH_HEADERS)
         body = response.json()
 
         assert "reply" in body
         assert body["reply"] == "resumed"
+        assert body["resume_status"] == "resumed"
 
-    def test_flush_memory_response_has_status_key(self):
+    def test_flush_memory_response_has_status_key(self, monkeypatch):
         """POST /flush-memory response must have a 'status' key."""
+        monkeypatch.setenv("HIVE_INTERNAL_SECRET", "runtime-secret")
         runtime = MagicMock()
         runtime.run = AsyncMock(return_value="ok")
         runtime.memory = MagicMock()
         runtime.memory.save_on_release = AsyncMock()
         client = TestClient(create_app(agent_runtime=runtime))
 
-        response = client.post("/flush-memory")
+        response = client.post("/flush-memory", headers=AUTH_HEADERS)
         body = response.json()
 
         assert body["status"] == "ok"

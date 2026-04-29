@@ -163,6 +163,57 @@ async def test_resume_request_records_valid_pending_approval_result() -> None:
 
 
 @pytest.mark.asyncio
+async def test_resume_request_rejects_approved_unreplayable_pending_arguments_without_mutation() -> None:
+    db = _db()
+    store = RunStateStore(db)  # type: ignore[arg-type]
+    state = await store.create(
+        run_id="run_unreplayable",
+        agent_id="keeper:proj_resume",
+        trace_id="trace_unreplayable",
+        original_input="apply a large patch",
+    )
+    pending_call = build_pending_tool_call(
+        run_id=state.run_id,
+        turn=1,
+        tool_use_id="tool_large",
+        tool_name="apply_dev_task_patch",
+        arguments={"patch": "x" * 1_300},
+        approval_request_id="approval_large",
+    )
+    assert pending_call.arguments_truncated is True
+    await store.interrupt(
+        state,
+        pending_tool_calls=(pending_call,),
+        pending_approvals=(
+            PendingApprovalRef(
+                approval_request_id="approval_large",
+                tool_use_id="tool_large",
+                approval_surface="dev_task_patch",
+                reason="patch apply requires PM review",
+            ),
+        ),
+        awaiting_approval=True,
+    )
+
+    resume = await store.resume_with_approval_result(
+        _resume_request(
+            run_id="run_unreplayable",
+            approval_request_id="approval_large",
+            tool_use_id="tool_large",
+            status=ToolApprovalStatus.APPROVED,
+            message="Approved.",
+        )
+    )
+    loaded = await store.load("run_unreplayable")
+
+    assert resume.status is RunResumeStatus.FAILED
+    assert loaded is not None
+    assert loaded.status is RunStateStatus.AWAITING_APPROVAL
+    assert loaded.approval_results == ()
+    assert loaded.pending_tool_calls[0].tool_use_id == "tool_large"
+
+
+@pytest.mark.asyncio
 async def test_resume_request_rejects_terminal_run_state_without_mutation() -> None:
     db = _db()
     store = RunStateStore(db)  # type: ignore[arg-type]

@@ -1251,7 +1251,7 @@ export interface RuntimeApprovalResumeResponse {
   project_id: string;
   reply: string;
   run_id: string;
-  status: "already_recorded" | "resumed";
+  status: "already_recorded" | "expired" | "resumed";
 }
 
 export interface ScoutInfo {

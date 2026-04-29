@@ -1148,7 +1148,7 @@ class RuntimeApprovalResumeResponse(BaseModel):
     run_id: str
     project_id: str
     agent_id: str
-    status: Literal["resumed", "already_recorded"]
+    status: Literal["resumed", "already_recorded", "expired"]
     reply: str
     message: str
 

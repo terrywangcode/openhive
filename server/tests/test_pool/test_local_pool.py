@@ -8,11 +8,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from hive.agent.config import AgentConfig, LLMConfig, MemoryConfig
-from hive.agent.run_state import RunResumeRequest
+from hive.agent.run_state import RunResumeRequest, RunResumeStatus
 from hive.agent.scope import AgentScope
 from hive.errors import PoolError
 from hive.governance.approval_results import ToolApprovalResult, ToolApprovalStatus
-from hive.pool.base import DelegationContext
+from hive.pool.base import AgentResumeRunResult, DelegationContext
 from hive.pool.local import LocalAgentPool
 from hive.skills.assignments import SkillAssignment
 
@@ -114,7 +114,8 @@ async def test_resume_run_routes_through_managed_agent():
     pool = LocalAgentPool()
     existing = MagicMock()
     existing.touch = MagicMock()
-    existing.resume_from_run_state = AsyncMock(return_value="resumed")
+    resume_result = AgentResumeRunResult(status=RunResumeStatus.RESUMED, reply="resumed")
+    existing.resume_from_run_state = AsyncMock(return_value=resume_result)
     pool.active["keeper:test"] = existing
     request = RunResumeRequest(
         run_id="run_approval",
@@ -130,7 +131,7 @@ async def test_resume_run_routes_through_managed_agent():
 
     result = await pool.resume_run(config=_config(), request=request, session_id="session_1")
 
-    assert result == "resumed"
+    assert result == resume_result
     existing.touch.assert_called_once()
     existing.resume_from_run_state.assert_awaited_once_with(
         request,

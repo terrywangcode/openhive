@@ -9,6 +9,7 @@ existing AgentPool abstraction.
 from __future__ import annotations
 
 import asyncio
+import os
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -18,10 +19,10 @@ import httpx
 import structlog
 
 from hive.agent.config import AgentConfig
-from hive.agent.run_state import RunResumeRequest
+from hive.agent.run_state import RunResumeRequest, RunResumeStatus
 from hive.errors import NotFoundError, PoolError
 from hive.pool import runtime_contracts as _runtime_contracts
-from hive.pool.base import AgentPool, ChildAgentTaskStatus, DelegationContext, ManagedAgent
+from hive.pool.base import AgentPool, AgentResumeRunResult, ChildAgentTaskStatus, DelegationContext, ManagedAgent
 
 logger = structlog.get_logger("hive.pool.container")
 
@@ -82,10 +83,18 @@ class AgentRuntimeClient:
         base_url: str,
         timeout_seconds: float = 30.0,
         transport: httpx.AsyncBaseTransport | None = None,
+        internal_secret: str | None = None,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._timeout = timeout_seconds
         self._transport = transport
+        self._internal_secret = (
+            internal_secret if internal_secret is not None else os.getenv("HIVE_INTERNAL_SECRET", "")
+        )
+
+    def _auth_headers(self) -> dict[str, str]:
+        secret = self._internal_secret.strip()
+        return {"X-Internal-Secret": secret} if secret else {}
 
     async def healthz(self) -> dict[str, object]:
         status_code, body = await self._fetch_healthz()
@@ -141,7 +150,7 @@ class AgentRuntimeClient:
         if delegation is not None:
             payload["delegation"] = delegation.to_payload()
         async with httpx.AsyncClient(timeout=self._timeout, transport=self._transport) as client:
-            response = await client.post(f"{self._base_url}/run", json=payload)
+            response = await client.post(f"{self._base_url}/run", json=payload, headers=self._auth_headers())
             response.raise_for_status()
             body = response.json()
         text = body.get("reply")
@@ -155,25 +164,27 @@ class AgentRuntimeClient:
         request: RunResumeRequest,
         session_id: str | None = None,
         delegation: DelegationContext | None = None,
-    ) -> str:
+    ) -> AgentResumeRunResult:
         payload = {
-            "request": request.model_dump(mode="json"),
+            "resume_request": request.model_dump(mode="json"),
             "session_id": session_id,
         }
         if delegation is not None:
             payload["delegation"] = delegation.to_payload()
         async with httpx.AsyncClient(timeout=self._timeout, transport=self._transport) as client:
-            response = await client.post(f"{self._base_url}/resume-run", json=payload)
+            response = await client.post(f"{self._base_url}/run", json=payload, headers=self._auth_headers())
             response.raise_for_status()
             body = response.json()
         text = body.get("reply")
         if not isinstance(text, str):
             raise RuntimeError("Agent runtime returned a non-string resume payload.")
-        return text
+        raw_status = body.get("resume_status")
+        status = RunResumeStatus(str(raw_status or RunResumeStatus.RESUMED.value))
+        return AgentResumeRunResult(status=status, reply=text)
 
     async def flush_memory(self) -> None:
         async with httpx.AsyncClient(timeout=self._timeout, transport=self._transport) as client:
-            response = await client.post(f"{self._base_url}/flush-memory")
+            response = await client.post(f"{self._base_url}/flush-memory", headers=self._auth_headers())
             response.raise_for_status()
 
 
@@ -248,7 +259,7 @@ class RemoteAgentHandle:
         *,
         session_id: str | None = None,
         delegation: DelegationContext | None = None,
-    ) -> str:
+    ) -> AgentResumeRunResult:
         self.touch()
         return await self._client.resume_run(
             request=request,
@@ -373,7 +384,7 @@ class ContainerAgentPool(AgentPool):
         request: RunResumeRequest,
         session_id: str | None = None,
         delegation: DelegationContext | None = None,
-    ) -> str:
+    ) -> AgentResumeRunResult:
         handle = await self.get_or_create(config)
         return await handle.resume_from_run_state(
             request,

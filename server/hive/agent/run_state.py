@@ -576,6 +576,19 @@ class RunStateStore:
                 pending_approval=pending_approval,
             )
 
+        if (
+            request.approval_result.status is ToolApprovalStatus.APPROVED
+            and pending_call.arguments_truncated
+        ):
+            return RunResumeResult(
+                status=RunResumeStatus.FAILED,
+                run_id=request.run_id,
+                message="approved tool call arguments are not safe to replay or execute",
+                state=state,
+                pending_tool_call=pending_call,
+                pending_approval=pending_approval,
+            )
+
         now = now or _utcnow()
         if pending_approval.expires_at is not None and pending_approval.expires_at <= now:
             expired_result = expired_tool_approval_result(
@@ -833,12 +846,16 @@ def _normalize_tool_calls(raw_tool_calls: object) -> tuple[NormalizedToolCallSna
 def _bounded_json_object(value: object, *, max_chars: int) -> tuple[dict[str, JsonValue], bool]:
     if not isinstance(value, dict):
         return {}, True
+    try:
+        original_canonical = _canonical_json(value)
+    except TypeError:
+        original_canonical = None
     sanitized = _sanitize_json_value(value)
     if not isinstance(sanitized, dict):
         return {}, True
     canonical = _canonical_json(sanitized)
     if len(canonical) <= max_chars:
-        return sanitized, False
+        return sanitized, original_canonical is None or canonical != original_canonical
     preview = _bounded_text(canonical, _MAX_ARGUMENT_PREVIEW_CHARS)
     return {"_truncated_arguments_preview": preview}, True
 

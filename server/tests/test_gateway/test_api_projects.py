@@ -15,6 +15,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import hive.gateway.api.projects as projects_api
+from hive.agent.run_state import RunResumeStatus
 from hive.gateway.api.projects import (
     get_current_user,
     get_db_session,
@@ -24,6 +25,7 @@ from hive.gateway.api.projects import (
     get_workspace,
     router,
 )
+from hive.pool.base import AgentResumeRunResult
 from hive.runtime.post_run_review import (
     ContinuityNoteCandidatePayload,
     DurableFactCandidatePayload,
@@ -1396,7 +1398,9 @@ def test_resume_project_run_approval_relays_decision_through_pool(tmp_path: Path
     run.agent_id = "keeper:proj1"
     run.role = "keeper"
     pool = MagicMock()
-    pool.resume_run = AsyncMock(return_value="resumed reply")
+    pool.resume_run = AsyncMock(
+        return_value=AgentResumeRunResult(status=RunResumeStatus.RESUMED, reply="resumed reply")
+    )
     config = MagicMock()
     config.agent_id = "keeper:proj1"
 

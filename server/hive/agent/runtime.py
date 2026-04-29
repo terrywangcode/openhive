@@ -11,6 +11,7 @@ Design references:
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import inspect
 import json
@@ -58,7 +59,7 @@ from hive.db.queries import get_agent_session_summary, upsert_agent_session_summ
 from hive.db.scoped import ScopedDB
 from hive.errors import HiveError
 from hive.governance.approval_results import ToolApprovalStatus
-from hive.pool.base import DelegationContext
+from hive.pool.base import AgentResumeRunResult, DelegationContext
 from hive.runtime.post_run_review import (
     DEFERRED_RUNTIME_CANDIDATE_TYPES,
     PostRunReviewCandidateStore,
@@ -206,6 +207,7 @@ class HiveAgent:
         self._active_run_state: RunState | None = None
         self._active_session_id: str | None = None
         self._active_delegation: DelegationContext | None = None
+        self._resume_lock = asyncio.Lock()
         self._post_run_review = PostRunReviewEmitter(PostRunReviewCandidateStore(self.db))
 
     async def run(
@@ -287,8 +289,22 @@ class HiveAgent:
         *,
         session_id: str | None = None,
         delegation: DelegationContext | None = None,
-    ) -> str:
+    ) -> AgentResumeRunResult:
         """Resume an approval-interrupted run from durable RunState."""
+        async with self._resume_lock:
+            return await self._resume_from_run_state_locked(
+                request,
+                session_id=session_id,
+                delegation=delegation,
+            )
+
+    async def _resume_from_run_state_locked(
+        self,
+        request: RunResumeRequest,
+        *,
+        session_id: str | None = None,
+        delegation: DelegationContext | None = None,
+    ) -> AgentResumeRunResult:
         self._last_active = time.time()
         self._report_activity()
         init_span_collector()
@@ -298,6 +314,7 @@ class HiveAgent:
         self._active_session_id = session_id
         self._active_delegation = delegation
         set_run_id(request.run_id)
+        continuation_started = False
 
         try:
             store = self._run_state_store()
@@ -308,7 +325,7 @@ class HiveAgent:
             self._active_run_state = existing
             resume_result = await store.resume_with_approval_result(request)
             if resume_result.status is RunResumeStatus.ALREADY_RECORDED:
-                return resume_result.message
+                return AgentResumeRunResult(status=resume_result.status, reply=resume_result.message)
             if resume_result.status not in {RunResumeStatus.RESUMED, RunResumeStatus.EXPIRED}:
                 raise RunStateError(resume_result.message)
             if resume_result.state is None:
@@ -319,10 +336,17 @@ class HiveAgent:
                 resume_result.approval_result is not None
                 and resume_result.approval_result.status is ToolApprovalStatus.APPROVED
             ):
+                messages = self._restore_pending_tool_call_arguments(
+                    messages=messages,
+                    pending_tool_call=resume_result.pending_tool_call,
+                )
+                continuation_started = True
                 messages = await self._append_approved_tool_result(
                     messages=messages,
                     pending_tool_call=resume_result.pending_tool_call,
                 )
+            else:
+                continuation_started = True
             await self._hydrate_session_summary()
             prompt_result = await self.prompt_assembler.assemble(
                 role_prompt=self.config.system_prompt,
@@ -339,22 +363,24 @@ class HiveAgent:
                 sender="",
                 invocation_source="approval_resume",
             ):
-                return await self._continue_loop(
+                reply = await self._continue_loop(
                     system_prompt=prompt_result.system_prompt,
                     messages=messages,
                     prompt_metadata=prompt_result.metadata,
                     input_msg=self._active_run_state.original_input_preview,
                     start_turn=self._active_run_state.current_turn + 1,
                 )
+                return AgentResumeRunResult(status=resume_result.status, reply=reply)
         except Exception as exc:
-            await self._finish_run_record(
-                status="failed",
-                usage=TokenUsage(),
-                llm_calls=0,
-                tool_calls=0,
-                duration_ms=0,
-                error_message=str(exc)[:500],
-            )
+            if continuation_started:
+                await self._finish_run_record(
+                    status="failed",
+                    usage=TokenUsage(),
+                    llm_calls=0,
+                    tool_calls=0,
+                    duration_ms=0,
+                    error_message=str(exc)[:500],
+                )
             raise
         finally:
             await self._persist_session_summary()
@@ -641,6 +667,19 @@ class HiveAgent:
                 )
             approval_required_calls = self._approval_required_plan_calls(tool_plan)
             if approval_required_calls:
+                preinterrupt_rejections = await self._preinterrupt_approval_rejections_for_unreplayable_args(
+                    turn=turn,
+                    tool_calls=resp.tool_calls,
+                    approval_required_calls=approval_required_calls,
+                )
+                if preinterrupt_rejections:
+                    messages.extend(envelope.to_message() for envelope in preinterrupt_rejections)
+                    await self._record_run_state_snapshot(
+                        current_turn=turn,
+                        messages=messages,
+                        response=resp,
+                    )
+                    continue
                 return await self._interrupt_for_tool_approval(
                     turn=turn,
                     messages=messages,
@@ -914,6 +953,70 @@ class HiveAgent:
         source = f"{run_id}:{turn}:{tool_use_id}:approval"
         return f"approval_{hashlib.sha256(source.encode('utf-8')).hexdigest()[:24]}"
 
+    async def _preinterrupt_approval_rejections_for_unreplayable_args(
+        self,
+        *,
+        turn: int,
+        tool_calls: list[ToolCall],
+        approval_required_calls: tuple[object, ...],
+    ) -> list[ToolExecutionEnvelope]:
+        """Reject approval-required calls before interruption when args are not replay-safe."""
+        call_by_id = {call.id: call for call in tool_calls}
+        approval_ids = [str(getattr(planned, "tool_use_id", "")) for planned in approval_required_calls]
+        planned_calls = [call_by_id[tool_use_id] for tool_use_id in approval_ids if tool_use_id in call_by_id]
+        if not planned_calls:
+            return []
+
+        pending_calls = [
+            build_pending_tool_call(
+                run_id=self._active_run_id,
+                turn=turn,
+                tool_use_id=call.id,
+                tool_name=call.name,
+                arguments=call.arguments,
+                approval_request_id=self._approval_request_id(
+                    run_id=self._active_run_id,
+                    turn=turn,
+                    tool_use_id=call.id,
+                ),
+            )
+            for call in planned_calls
+        ]
+        unsafe_ids = [call.tool_use_id for call in pending_calls if call.arguments_truncated]
+        if not unsafe_ids:
+            return []
+
+        await self._record_run_event(
+            "approval",
+            "tool_call_approval_rejected_preinterrupt",
+            {
+                "turn": turn,
+                "tool_use_ids": [call.tool_use_id for call in pending_calls],
+                "unsafe_tool_use_ids": unsafe_ids,
+                "reason": "arguments_not_replay_safe",
+            },
+        )
+        message = (
+            "Tool call rejected before operator approval: its arguments could not be "
+            "stored for safe replay without truncation or sanitization. Replan with "
+            "bounded, non-sensitive arguments."
+        )
+        return [
+            ToolExecutionEnvelope(
+                tool_use_id=call.tool_use_id,
+                tool_name=call.tool_name,
+                content=message,
+                is_error=True,
+                raw_size_chars=len(message),
+                metadata={
+                    "resume_status": "rejected_preinterrupt",
+                    "approval_required": True,
+                    "arguments_not_replay_safe": True,
+                },
+            )
+            for call in pending_calls
+        ]
+
     @staticmethod
     def _runtime_messages_from_snapshots(snapshots: tuple[NormalizedMessageSnapshot, ...]) -> list[dict]:
         messages: list[dict] = []
@@ -941,6 +1044,44 @@ class HiveAgent:
             messages.append(message)
         return messages
 
+    @staticmethod
+    def _restore_pending_tool_call_arguments(
+        *,
+        messages: list[dict],
+        pending_tool_call: PendingToolCall | None,
+    ) -> list[dict]:
+        """Restore approved pending-call args into replay context before provider calls."""
+        if pending_tool_call is None:
+            raise RunStateError("Approved resume has no pending tool call to restore.")
+        if pending_tool_call.arguments_truncated:
+            raise RunStateError("Approved resume cannot replay transformed pending tool-call arguments.")
+        restored: list[dict] = []
+        for message in messages:
+            updated = dict(message)
+            raw_tool_calls = updated.get("tool_calls")
+            if isinstance(raw_tool_calls, list):
+                tool_calls: list[object] = []
+                for raw_call in raw_tool_calls:
+                    if not isinstance(raw_call, dict):
+                        tool_calls.append(raw_call)
+                        continue
+                    call = dict(raw_call)
+                    call_id = str(call.get("id") or call.get("tool_use_id") or "")
+                    if call_id == pending_tool_call.tool_use_id:
+                        function = dict(call.get("function") if isinstance(call.get("function"), dict) else {})
+                        function["name"] = pending_tool_call.tool_name
+                        function["arguments"] = json.dumps(
+                            pending_tool_call.arguments,
+                            ensure_ascii=False,
+                            sort_keys=True,
+                            separators=(",", ":"),
+                        )
+                        call["function"] = function
+                    tool_calls.append(call)
+                updated["tool_calls"] = tool_calls
+            restored.append(updated)
+        return restored
+
     async def _append_approved_tool_result(
         self,
         *,
@@ -949,6 +1090,8 @@ class HiveAgent:
     ) -> list[dict]:
         if pending_tool_call is None:
             raise RunStateError("Approved resume has no pending tool call to execute.")
+        if pending_tool_call.arguments_truncated:
+            raise RunStateError("Approved resume cannot execute transformed pending tool-call arguments.")
         if self.tools is None:
             raise RunStateError("Approved resume requires a tool registry.")
         tool_call = ToolCall(

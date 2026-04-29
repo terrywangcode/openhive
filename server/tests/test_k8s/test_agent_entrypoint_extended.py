@@ -109,22 +109,27 @@ class TestAgentHealthzExtended:
 class TestAgentRunExtended:
     """Extended run endpoint tests."""
 
-    def test_run_with_delegation_payload(self):
+    def test_run_with_delegation_payload(self, monkeypatch):
+        monkeypatch.setenv("HIVE_INTERNAL_SECRET", "runtime-secret")
         runtime = _mock_runtime("delegated result")
         client = TestClient(create_app(agent_runtime=runtime))
 
-        response = client.post("/run", json={
-            "input_msg": "hello",
-            "sender": "keeper:test",
-            "session_id": "sess-1",
-            "delegation": {
-                "parent_agent_id": "keeper:test",
-                "parent_run_id": "run-abc",
-                "child_task_id": "task-123",
-                "target_kind": "worker_profile",
-                "target_ref": "general_worker",
+        response = client.post(
+            "/run",
+            headers={"X-Internal-Secret": "runtime-secret"},
+            json={
+                "input_msg": "hello",
+                "sender": "keeper:test",
+                "session_id": "sess-1",
+                "delegation": {
+                    "parent_agent_id": "keeper:test",
+                    "parent_run_id": "run-abc",
+                    "child_task_id": "task-123",
+                    "target_kind": "worker_profile",
+                    "target_ref": "general_worker",
+                },
             },
-        })
+        )
 
         assert response.status_code == 200
         assert response.json()["reply"] == "delegated result"
@@ -135,18 +140,24 @@ class TestAgentRunExtended:
         assert delegation.parent_agent_id == "keeper:test"
         assert delegation.child_task_id == "task-123"
 
-    def test_run_returns_503_when_no_runtime(self):
+    def test_run_returns_503_when_no_runtime(self, monkeypatch):
+        monkeypatch.setenv("HIVE_INTERNAL_SECRET", "runtime-secret")
         client = TestClient(create_app())
 
-        response = client.post("/run", json={
-            "input_msg": "hello",
-        })
+        response = client.post(
+            "/run",
+            headers={"X-Internal-Secret": "runtime-secret"},
+            json={
+                "input_msg": "hello",
+            },
+        )
 
         assert response.status_code == 503
 
-    def test_flush_memory_returns_503_when_no_runtime(self):
+    def test_flush_memory_returns_503_when_no_runtime(self, monkeypatch):
+        monkeypatch.setenv("HIVE_INTERNAL_SECRET", "runtime-secret")
         client = TestClient(create_app())
 
-        response = client.post("/flush-memory")
+        response = client.post("/flush-memory", headers={"X-Internal-Secret": "runtime-secret"})
 
         assert response.status_code == 503

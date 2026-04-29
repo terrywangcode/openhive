@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from hive.agent.config import AgentConfig, LLMConfig, MemoryConfig
-from hive.agent.run_state import RunResumeRequest
+from hive.agent.run_state import RunResumeRequest, RunResumeStatus
 from hive.agent.scope import AgentScope
 from hive.governance.approval_results import ToolApprovalResult, ToolApprovalStatus
 from hive.pool.container import AgentContainerRecord, AgentRuntimeClient, ContainerAgentPool
@@ -363,18 +363,20 @@ async def test_agent_runtime_client_posts_resume_run_contract() -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request)
-        return httpx.Response(200, json={"reply": "resumed"})
+        return httpx.Response(200, json={"reply": "resumed", "resume_status": "resumed"})
 
     transport = httpx.MockTransport(handler)
-    client = AgentRuntimeClient(base_url="http://agent.test", transport=transport)
+    client = AgentRuntimeClient(base_url="http://agent.test", transport=transport, internal_secret="runtime-secret")
 
-    reply = await client.resume_run(request=_resume_request(), session_id="sess-1")
+    result = await client.resume_run(request=_resume_request(), session_id="sess-1")
 
-    assert reply == "resumed"
+    assert result.reply == "resumed"
+    assert result.status is RunResumeStatus.RESUMED
     assert len(requests) == 1
     assert requests[0].method == "POST"
-    assert requests[0].url.path == "/resume-run"
+    assert requests[0].url.path == "/run"
+    assert requests[0].headers["X-Internal-Secret"] == "runtime-secret"
     body = json.loads(requests[0].content)
     assert body["session_id"] == "sess-1"
-    assert body["request"]["run_id"] == "run-123"
-    assert body["request"]["approval_result"]["status"] == "approved"
+    assert body["resume_request"]["run_id"] == "run-123"
+    assert body["resume_request"]["approval_result"]["status"] == "approved"

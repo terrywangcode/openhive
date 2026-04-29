@@ -8,11 +8,12 @@ runtime contract to target.
 from __future__ import annotations
 
 import os
+import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from fastapi import Depends, FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, Header, HTTPException, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
@@ -39,16 +40,18 @@ class AgentDelegationPayload(BaseModel):
 class AgentRunRequest(BaseModel):
     """One remote agent-turn request."""
 
-    input_msg: str
+    input_msg: str | None = None
     sender: str | None = None
     session_id: str | None = None
     delegation: AgentDelegationPayload | None = None
+    resume_request: RunResumeRequest | None = None
 
 
 class AgentRunResponse(BaseModel):
     """One remote agent-turn response."""
 
     reply: str
+    resume_status: str | None = None
 
 
 class AgentResumeRunRequest(BaseModel):
@@ -57,6 +60,26 @@ class AgentResumeRunRequest(BaseModel):
     request: RunResumeRequest
     session_id: str | None = None
     delegation: AgentDelegationPayload | None = None
+
+
+def require_runtime_auth(
+    x_internal_secret: str | None = Header(default=None, alias="X-Internal-Secret"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
+) -> None:
+    """Require the gateway/controller shared secret for state-changing runtime calls."""
+    expected = os.getenv("HIVE_INTERNAL_SECRET", "").strip()
+    if not expected:
+        raise HTTPException(status_code=503, detail="Agent runtime auth secret is not configured.")
+    supplied = x_internal_secret or _bearer_token(authorization)
+    if supplied is None or not secrets.compare_digest(supplied, expected):
+        raise HTTPException(status_code=401, detail="Invalid agent runtime credentials.")
+
+
+def _bearer_token(authorization: str | None) -> str | None:
+    if authorization is None:
+        return None
+    prefix = "Bearer "
+    return authorization[len(prefix) :].strip() if authorization.startswith(prefix) else None
 
 
 class AgentHealthResponse(BaseModel):
@@ -156,9 +179,10 @@ def create_app(*, agent_runtime: ManagedAgent | None = None) -> FastAPI:
         )
         return JSONResponse(status_code=status_code, content=payload.model_dump())
 
-    @app.post("/run", response_model=AgentRunResponse)
+    @app.post("/run", response_model=AgentRunResponse, response_model_exclude_none=True)
     async def run_agent_turn(
         request: AgentRunRequest,
+        _: None = Depends(require_runtime_auth),
         runtime: ManagedAgent | None = Depends(get_agent_runtime),
     ) -> AgentRunResponse:
         if runtime is None:
@@ -168,6 +192,15 @@ def create_app(*, agent_runtime: ManagedAgent | None = None) -> FastAPI:
             from hive.pool.base import DelegationContext
 
             delegation = DelegationContext(**request.delegation.model_dump())
+        if request.resume_request is not None:
+            result = await runtime.resume_from_run_state(
+                request.resume_request,
+                session_id=request.session_id,
+                delegation=delegation,
+            )
+            return AgentRunResponse(reply=result.reply, resume_status=result.status.value)
+        if request.input_msg is None:
+            raise HTTPException(status_code=422, detail="input_msg is required for non-resume runtime calls.")
         reply = await runtime.run(
             request.input_msg,
             sender=request.sender,
@@ -176,9 +209,10 @@ def create_app(*, agent_runtime: ManagedAgent | None = None) -> FastAPI:
         )
         return AgentRunResponse(reply=reply)
 
-    @app.post("/resume-run", response_model=AgentRunResponse)
+    @app.post("/resume-run", response_model=AgentRunResponse, response_model_exclude_none=True)
     async def resume_agent_run(
         request: AgentResumeRunRequest,
+        _: None = Depends(require_runtime_auth),
         runtime: ManagedAgent | None = Depends(get_agent_runtime),
     ) -> AgentRunResponse:
         if runtime is None:
@@ -188,15 +222,18 @@ def create_app(*, agent_runtime: ManagedAgent | None = None) -> FastAPI:
             from hive.pool.base import DelegationContext
 
             delegation = DelegationContext(**request.delegation.model_dump())
-        reply = await runtime.resume_from_run_state(
+        result = await runtime.resume_from_run_state(
             request.request,
             session_id=request.session_id,
             delegation=delegation,
         )
-        return AgentRunResponse(reply=reply)
+        return AgentRunResponse(reply=result.reply, resume_status=result.status.value)
 
     @app.post("/flush-memory", response_model=AgentFlushMemoryResponse)
-    async def flush_memory(runtime: ManagedAgent | None = Depends(get_agent_runtime)) -> AgentFlushMemoryResponse:
+    async def flush_memory(
+        _: None = Depends(require_runtime_auth),
+        runtime: ManagedAgent | None = Depends(get_agent_runtime),
+    ) -> AgentFlushMemoryResponse:
         if runtime is None:
             raise HTTPException(status_code=503, detail="Agent runtime is not configured.")
         memory = getattr(runtime, "memory", None)
