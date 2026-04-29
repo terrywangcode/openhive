@@ -54,7 +54,7 @@ export function ProjectOperationsTable({
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <Link
                     href={`/projects/${project.project_id}`}
-                    className="max-w-full text-[0.98rem] font-semibold text-[var(--text-primary)] transition hover:text-[#0f5a43]"
+                    className="inline-flex min-h-11 max-w-full items-center rounded-[0.65rem] text-[0.98rem] font-semibold text-[var(--text-primary)] transition hover:text-[#0f5a43] md:min-h-0"
                   >
                     {project.project_name}
                   </Link>

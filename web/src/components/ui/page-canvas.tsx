@@ -20,7 +20,7 @@ export function PageCanvas({
         <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-2 text-[0.78rem] text-[var(--text-tertiary)]">
           <Link
             href="/projects"
-            className="truncate transition hover:text-[var(--text-primary)] hover:underline"
+            className="inline-flex min-h-11 items-center truncate rounded-[0.6rem] px-1 transition hover:text-[var(--text-primary)] hover:underline md:min-h-0 md:px-0"
           >
             {t("app.platform")}
           </Link>
@@ -30,7 +30,7 @@ export function PageCanvas({
               {routeContext.parentHref ? (
                 <Link
                   href={routeContext.parentHref}
-                  className="truncate transition hover:text-[var(--text-primary)] hover:underline"
+                  className="inline-flex min-h-11 items-center truncate rounded-[0.6rem] px-1 transition hover:text-[var(--text-primary)] hover:underline md:min-h-0 md:px-0"
                 >
                   {routeContext.parentLabel}
                 </Link>
@@ -45,7 +45,7 @@ export function PageCanvas({
               {routeContext.projectHref ? (
                 <Link
                   href={routeContext.projectHref}
-                  className="truncate font-mono transition hover:text-[var(--text-primary)] hover:underline"
+                  className="inline-flex min-h-11 items-center truncate rounded-[0.6rem] px-1 font-mono transition hover:text-[var(--text-primary)] hover:underline md:min-h-0 md:px-0"
                 >
                   {routeContext.projectId}
                 </Link>

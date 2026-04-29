@@ -114,7 +114,7 @@ export function ChangeDiff({
 
       {queenRunHref && (
         <div className="border-t border-[var(--border-subtle)] px-4 py-2">
-          <ActionLink href={queenRunHref} variant="inline" className="text-xs font-medium">
+          <ActionLink href={queenRunHref} variant="inline" className="min-h-11 items-center rounded-[0.65rem] text-xs font-medium md:min-h-0">
             {t("projectCommon.change.openQueenRunDetail")}
           </ActionLink>
         </div>

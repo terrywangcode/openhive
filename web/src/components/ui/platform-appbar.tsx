@@ -73,7 +73,7 @@ export function PlatformAppbar({
                 </p>
                 <Link
                   href="/settings"
-                  className="mt-3 inline-flex h-8 w-full items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-[11px] text-[0.78rem] font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)] hover:bg-[var(--surface-panel-muted)]"
+                  className="mt-3 inline-flex h-11 w-full items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-[13px] text-[0.78rem] font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)] hover:bg-[var(--surface-panel-muted)] md:h-8 md:px-[11px]"
                 >
                   {t("app.account")}
                 </Link>
