@@ -12,6 +12,7 @@ from typing import Any
 import structlog
 from sqlalchemy import delete as sql_delete
 from sqlalchemy import select, text
+from sqlalchemy import update as sql_update
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -236,6 +237,27 @@ class ScopedDB:
             for col, val in data.items():
                 setattr(row, col, val)
             await session.commit()
+
+    async def compare_and_update_one(
+        self,
+        table: str,
+        row_id: Any,
+        *,
+        expected: dict[str, Any],
+        data: dict[str, Any],
+    ) -> bool:
+        """Atomically update one scoped row only when expected columns still match."""
+        model = self._resolve_model(table)
+        scoped_filters = self._apply_scope(table, {"id": row_id, **expected})
+
+        stmt = sql_update(model).values(**data)
+        for col, val in scoped_filters.items():
+            stmt = stmt.where(getattr(model, col) == val)
+
+        async with self._get_session() as session:
+            result = await session.execute(stmt)
+            await session.commit()
+            return bool(getattr(result, "rowcount", 0) == 1)
 
     async def delete(self, table: str, row_id: Any) -> None:
         """Soft-delete a row by setting ``deleted_at = now()``.

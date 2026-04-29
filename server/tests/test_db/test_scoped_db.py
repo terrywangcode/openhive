@@ -171,6 +171,46 @@ async def test_hybrid_search_memory_chunks_uses_schema_qualified_vector_cast():
 
 
 @pytest.mark.asyncio
+async def test_compare_and_update_one_commits_only_matching_scoped_row():
+    scope = AgentScope(project_id="project_alpha", agent_id="keeper:project_alpha")
+    session = MagicMock()
+    session.execute = AsyncMock(return_value=MagicMock(rowcount=1))
+    session.commit = AsyncMock()
+    db = ScopedDB(scope, session_factory=_session_factory(session))
+
+    updated = await db.compare_and_update_one(
+        "agent_run_states",
+        "run_1",
+        expected={"status": "awaiting_approval"},
+        data={"status": "running"},
+    )
+
+    assert updated is True
+    session.execute.assert_awaited_once()
+    session.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_compare_and_update_one_returns_false_when_expected_state_changed():
+    scope = AgentScope(project_id="project_alpha", agent_id="keeper:project_alpha")
+    session = MagicMock()
+    session.execute = AsyncMock(return_value=MagicMock(rowcount=0))
+    session.commit = AsyncMock()
+    db = ScopedDB(scope, session_factory=_session_factory(session))
+
+    updated = await db.compare_and_update_one(
+        "agent_run_states",
+        "run_1",
+        expected={"status": "awaiting_approval"},
+        data={"status": "running"},
+    )
+
+    assert updated is False
+    session.execute.assert_awaited_once()
+    session.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
 async def test_hybrid_search_memory_chunks_falls_back_to_bm25_when_pgvector_is_unavailable():
     scope = AgentScope(project_id="project_alpha", agent_id="keeper:project_alpha")
     session = MagicMock()

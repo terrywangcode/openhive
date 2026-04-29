@@ -29,6 +29,7 @@ class _FakeScopedDB:
     scope: AgentScope
     rows: dict[str, dict]
     events: list[dict]
+    compare_fail_after_apply_once: bool = False
 
     async def insert(self, table: str, **data: object) -> dict:
         if table == "agent_run_states":
@@ -55,6 +56,25 @@ class _FakeScopedDB:
         if table == "agent_runs":
             return
         raise AssertionError(f"unexpected update table {table}")
+
+    async def compare_and_update_one(
+        self,
+        table: str,
+        row_id: object,
+        *,
+        expected: dict[str, object],
+        data: dict[str, object],
+    ) -> bool:
+        if table != "agent_run_states":
+            raise AssertionError(f"unexpected compare/update table {table}")
+        row = self.rows[str(row_id)]
+        if any(row.get(key) != value for key, value in expected.items()):
+            return False
+        row.update(data)
+        if self.compare_fail_after_apply_once:
+            self.compare_fail_after_apply_once = False
+            return False
+        return True
 
 
 def _db() -> _FakeScopedDB:
@@ -291,6 +311,47 @@ async def test_resume_request_duplicate_same_decision_is_idempotent() -> None:
     assert loaded is not None
     assert len(loaded.approval_results) == 1
     assert [message.role for message in loaded.messages[-2:]] == ["assistant", "tool"]
+
+
+@pytest.mark.asyncio
+async def test_resume_request_losing_distributed_claim_is_idempotent_without_second_event() -> None:
+    db = _db()
+    store = RunStateStore(db)  # type: ignore[arg-type]
+    await _interrupted_store_state(store)
+    event_count = len(db.events)
+    db.compare_fail_after_apply_once = True
+
+    duplicate = await store.resume_with_approval_result(_resume_request())
+    loaded = await store.load("run_resume")
+
+    assert duplicate.status is RunResumeStatus.ALREADY_RECORDED
+    assert duplicate.approval_result is not None
+    assert duplicate.approval_result.status is ToolApprovalStatus.REJECTED
+    assert loaded is not None
+    assert loaded.status is RunStateStatus.RUNNING
+    assert len(loaded.approval_results) == 1
+    assert len(db.events) == event_count
+
+
+@pytest.mark.asyncio
+async def test_expired_resume_losing_distributed_claim_returns_expired_idempotently() -> None:
+    db = _db()
+    store = RunStateStore(db)  # type: ignore[arg-type]
+    now = datetime(2026, 4, 28, tzinfo=UTC)
+    await _interrupted_store_state(store, expires_at=now - timedelta(seconds=1))
+    event_count = len(db.events)
+    db.compare_fail_after_apply_once = True
+
+    duplicate = await store.resume_with_approval_result(_resume_request(), now=now)
+    loaded = await store.load("run_resume")
+
+    assert duplicate.status is RunResumeStatus.EXPIRED
+    assert duplicate.approval_result is not None
+    assert duplicate.approval_result.status is ToolApprovalStatus.EXPIRED
+    assert loaded is not None
+    assert loaded.status is RunStateStatus.RUNNING
+    assert loaded.approval_results[0].status is ToolApprovalStatus.EXPIRED
+    assert len(db.events) == event_count
 
 
 @pytest.mark.asyncio

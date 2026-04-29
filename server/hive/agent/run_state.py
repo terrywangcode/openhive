@@ -599,7 +599,14 @@ class RunStateStore:
                     "expired_at": pending_approval.expires_at.isoformat(),
                 },
             )
-            updated = await self.record_approval_result(state, expired_result)
+            updated = await self._claim_approval_result(state, expired_result, request=request)
+            if updated is None:
+                return await self._resolve_approval_claim_race(
+                    request,
+                    expected_result=expired_result,
+                    duplicate_status=RunResumeStatus.EXPIRED,
+                    duplicate_message="approval request expired before resume",
+                )
             return RunResumeResult(
                 status=RunResumeStatus.EXPIRED,
                 run_id=request.run_id,
@@ -610,7 +617,14 @@ class RunStateStore:
                 approval_result=expired_result,
             )
 
-        updated = await self.record_approval_result(state, request.approval_result)
+        updated = await self._claim_approval_result(state, request.approval_result, request=request)
+        if updated is None:
+            return await self._resolve_approval_claim_race(
+                request,
+                expected_result=request.approval_result,
+                duplicate_status=RunResumeStatus.ALREADY_RECORDED,
+                duplicate_message="approval decision was already recorded",
+            )
         return RunResumeResult(
             status=RunResumeStatus.RESUMED,
             run_id=request.run_id,
@@ -696,6 +710,103 @@ class RunStateStore:
         return await self.update(
             state.with_approval_result(result),
             event_type="run_state_approval_result_recorded",
+        )
+
+    async def _claim_approval_result(
+        self,
+        state: RunState,
+        result: ToolApprovalResult,
+        *,
+        request: RunResumeRequest,
+    ) -> RunState | None:
+        """Atomically claim one pending approval before runtime side effects.
+
+        Separate runtime processes do not share HiveAgent's in-memory resume
+        lock, so approval resume must win a scoped database compare-and-set
+        before the caller is allowed to continue into tool execution.
+        """
+        updated = state.with_approval_result(result)
+        claim_data = {
+            "status": updated.status.value,
+            "trace_id": updated.trace_id,
+            "agent_id": updated.agent_id,
+            "expires_at": updated.expires_at,
+            "state_jsonb": updated.to_payload(),
+        }
+        claimed = await self._compare_and_update_run_state(
+            state.run_id,
+            expected={"status": state.status.value},
+            data=claim_data,
+        )
+        if not claimed:
+            return None
+        await self._db.update_one("agent_runs", state.run_id, status=updated.status.value)
+        return await self._record_transition_event(updated, "run_state_approval_result_recorded")
+
+    async def _resolve_approval_claim_race(
+        self,
+        request: RunResumeRequest,
+        *,
+        expected_result: ToolApprovalResult,
+        duplicate_status: RunResumeStatus,
+        duplicate_message: str,
+    ) -> RunResumeResult:
+        """Reload state after a lost approval claim and return an idempotent result."""
+        state = await self.load(request.run_id)
+        if state is None:
+            return RunResumeResult(
+                status=RunResumeStatus.NOT_FOUND,
+                run_id=request.run_id,
+                message="run state was not found in the current scope",
+            )
+
+        duplicate = _find_approval_result(state, request.approval_request_id)
+        if duplicate is not None:
+            if _approval_results_equivalent(duplicate, expected_result):
+                return RunResumeResult(
+                    status=duplicate_status,
+                    run_id=request.run_id,
+                    message=duplicate_message,
+                    state=state,
+                    approval_result=duplicate,
+                )
+            raise RunResumeConflictError(
+                f"Approval request {request.approval_request_id!r} already has a different recorded decision."
+            )
+
+        if state.status in _TERMINAL_STATUSES:
+            return RunResumeResult(
+                status=RunResumeStatus.TERMINAL,
+                run_id=request.run_id,
+                message=f"terminal run state cannot resume: {state.status.value}",
+                state=state,
+            )
+
+        return RunResumeResult(
+            status=RunResumeStatus.FAILED,
+            run_id=request.run_id,
+            message="run state changed before approval decision could be recorded",
+            state=state,
+        )
+
+    async def _compare_and_update_run_state(
+        self,
+        run_id: str,
+        *,
+        expected: dict[str, object],
+        data: dict[str, object],
+    ) -> bool:
+        compare_and_update = getattr(self._db, "compare_and_update_one", None)
+        if compare_and_update is None:
+            await self._db.update_one("agent_run_states", run_id, **data)
+            return True
+        return bool(
+            await compare_and_update(
+                "agent_run_states",
+                run_id,
+                expected=expected,
+                data=data,
+            )
         )
 
     async def _persist(self, state: RunState) -> None:

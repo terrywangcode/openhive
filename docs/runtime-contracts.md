@@ -148,8 +148,10 @@ Current source-tested behavior:
   approval ref, and pending tool call before recording model-visible output
 - duplicate submissions of the same approval decision are idempotent, while
   conflicting duplicate decisions fail closed; same-runtime resume calls are
-  serialized before side effects, and expired pending approvals are converted
-  into explicit expired approval-result tool messages
+  serialized before side effects, and approval-result recording wins a scoped DB
+  compare-and-set before any approved tool execution so separate runtime
+  replicas cannot both claim the same pending approval; expired pending
+  approvals are converted into explicit expired approval-result tool messages
 - approved decisions whose pending tool-call arguments cannot be replayed
   without truncation or sanitization fail closed before the tool is executed;
   live approval-required calls with unreplayable arguments are rejected before
@@ -164,13 +166,14 @@ resume snapshots by backend tests. Store-level approval resume validation now
 covers terminal, missing, mismatched, expired, duplicate, and conflicting
 decisions. Runtime tests prove live RunState creation, snapshot updates,
 completed tool-call ledger recording, run-event sequence alignment,
-same-runtime concurrent duplicate serialization, pre-interruption rejection for
-unreplayable approval arguments, and approved/rejected continuation through the
-shared `HiveAgent` loop. Gateway tests prove the project-scoped operator relay
-path through `AgentPool`; remote container entrypoint tests prove the
-authenticated `/run` resume contract plus the `/resume-run` compatibility alias.
-Dashboard pending-approval UI rendering and cross-runtime distributed locking
-remain follow-ups.
+same-runtime concurrent duplicate serialization, cross-runtime duplicate
+serialization through the scoped RunState compare-and-set, pre-interruption
+rejection for unreplayable approval arguments, and approved/rejected
+continuation through the shared `HiveAgent` loop. Gateway tests prove the
+project-scoped operator relay path through `AgentPool`; remote container
+entrypoint tests prove the authenticated `/run` resume contract plus the
+`/resume-run` compatibility alias. Dashboard pending-approval UI rendering
+remains a follow-up.
 
 ### ToolExecutionPlan records
 
@@ -244,9 +247,10 @@ resume-visible snapshots and clear matching pending approval refs, and runtime
 tests prove rejected approval resume continues through `HiveAgent` without
 adding a plain user confirmation. Runtime tests also prove approved resume
 executes the original pending tool call once and skips duplicate approved
-submissions after the decision is already recorded. Gateway route tests prove
-the project-scoped relay path and conflict mapping; container entrypoint tests
-prove remote pool parity for authenticated `/run` resume requests and the
+submissions after the decision is already recorded, including the case where two
+runtime instances race without sharing an in-memory lock. Gateway route tests
+prove the project-scoped relay path and conflict mapping; container entrypoint
+tests prove remote pool parity for authenticated `/run` resume requests and the
 `/resume-run` compatibility alias; dashboard UI rendering remains a follow-up.
 
 ### Guardrail stage results
