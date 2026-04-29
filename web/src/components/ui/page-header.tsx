@@ -28,7 +28,6 @@ export function PageHeader({
         ) : null}
         <h1 className={cx(
           "text-[1.18rem] font-semibold tracking-[-0.03em] text-[var(--text-primary)]",
-          shellContextVisible ? "sr-only" : undefined,
           kicker && !shellContextVisible ? "mt-1.5" : undefined,
         )}>
           {title}
