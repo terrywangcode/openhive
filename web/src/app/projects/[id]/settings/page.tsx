@@ -198,21 +198,25 @@ function MobileCollapsedSettingsSection({
   description: string;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
   const { t } = useDashboardLanguage();
   const storageKey = `openhive:settings-section:${id}`;
+  const [open, setOpen] = useState(() => {
+    if (typeof window === "undefined") {
+      return false;
+    }
+    return window.localStorage.getItem(storageKey) === "open" || window.location.hash === `#${id}`;
+  });
 
   useEffect(() => {
+    if (window.location.hash === `#${id}`) {
+      window.localStorage.setItem(storageKey, "open");
+    }
     const openFromHash = () => {
       if (window.location.hash === `#${id}`) {
         setOpen(true);
         window.localStorage.setItem(storageKey, "open");
       }
     };
-    if (window.localStorage.getItem(storageKey) === "open") {
-      setOpen(true);
-    }
-    openFromHash();
     window.addEventListener("hashchange", openFromHash);
     return () => window.removeEventListener("hashchange", openFromHash);
   }, [id, storageKey]);
