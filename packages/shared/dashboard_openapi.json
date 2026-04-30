@@ -1007,6 +1007,27 @@
         "title": "AgentRunListItem",
         "type": "object"
       },
+      "AgentRunPage": {
+        "description": "Paginated runtime invocation summaries with an exact filtered total.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AgentRunListItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total_count": {
+            "title": "Total Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_count"
+        ],
+        "title": "AgentRunPage",
+        "type": "object"
+      },
       "AgentStatus": {
         "description": "Status of a single agent (Keeper/Scout).",
         "properties": {
@@ -14687,11 +14708,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/AgentRunListItem"
-                  },
-                  "title": "Response List Project Runs Api Projects  Project Id  Runs Get",
-                  "type": "array"
+                  "$ref": "#/components/schemas/AgentRunPage"
                 }
               }
             },

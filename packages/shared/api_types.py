@@ -1148,6 +1148,13 @@ class AgentRunListItem(BaseModel):
     finished_at: datetime | None = None
 
 
+class AgentRunPage(BaseModel):
+    """Paginated runtime invocation summaries with an exact filtered total."""
+
+    items: list[AgentRunListItem] = Field(default_factory=list)
+    total_count: int
+
+
 class AgentRunEventItem(BaseModel):
     """One ordered runtime event inside an agent run."""
 

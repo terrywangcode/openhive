@@ -44,6 +44,7 @@ import type {
   ActivationStatusResponse,
   AgentRunDetail,
   AgentRunListItem,
+  AgentRunPage,
   AuthorizedUser,
   ChangePasswordRequest,
   ChangeRecordPage,
@@ -1770,13 +1771,15 @@ async function resolveE2eMock<T>(
     const status = url.searchParams.get("status");
     const limit = Number(url.searchParams.get("limit") ?? "50");
     const offset = Number(url.searchParams.get("offset") ?? "0");
-    const items = mocks.mockProjectRuns
+    const filteredRuns = mocks.mockProjectRuns
       .filter((run) => run.project_id === projectId)
       .filter((run) => (agentId ? run.agent_id === agentId : true))
       .filter((run) => (status ? run.status === status : true))
-      .sort((left, right) => Date.parse(right.started_at) - Date.parse(left.started_at))
-      .slice(offset, offset + limit);
-    return cloneMock(items) as T;
+      .sort((left, right) => Date.parse(right.started_at) - Date.parse(left.started_at));
+    return cloneMock({
+      items: filteredRuns.slice(offset, offset + limit),
+      total_count: filteredRuns.length,
+    }) as T;
   }
 
   if (path.match(/^\/api\/projects\/[^/]+\/local-chat\/rooms$/) && method === "GET") {
@@ -2900,7 +2903,7 @@ export const projectsApi = {
   listRuns: (
     id: string,
     params?: { agentId?: string; status?: string; limit?: number; offset?: number },
-  ): Promise<AgentRunListItem[]> => {
+  ): Promise<AgentRunPage> => {
     return apiClient.GET("/api/projects/{project_id}/runs", {
       params: {
         path: { project_id: id },

@@ -32,7 +32,7 @@ test.describe("Project runs page", () => {
   test("can continue beyond the first 100 runs", async ({ page }) => {
     await loginAs(page, {
       overrides: {
-        mockProjectRuns: buildPagedRuns(101),
+        mockProjectRuns: buildPagedRuns(135),
       },
     });
 
@@ -41,11 +41,12 @@ test.describe("Project runs page", () => {
     await expect(page.getByRole("heading", { name: "Run history" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("button", { name: "Next page" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("button", { name: "Next page" })).toBeEnabled();
+    await expect(page.getByText("1-100 of 135 runs")).toBeVisible({ timeout: 10000 });
     await expect(page.getByText("run-101")).toBeVisible({ timeout: 10000 });
 
     await page.getByRole("button", { name: "Next page" }).click();
 
-    await expect(page.getByText("run-001")).toBeVisible({ timeout: 10000 });
-    await expect(page.getByText("101-101 of 101 runs")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("run-035")).toBeVisible({ timeout: 10000 });
+    await expect(page.getByText("101-135 of 135 runs")).toBeVisible({ timeout: 10000 });
   });
 });

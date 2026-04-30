@@ -300,9 +300,10 @@ export async function mockApi(
         .filter((run) => run.project_id === projectId)
         .filter((run) => (agentId ? run.agent_id === agentId : true))
         .filter((run) => (status ? run.status === status : true));
-      await fulfillJson(
-        filteredRuns.slice(offset, offset + limit),
-      );
+      await fulfillJson({
+        items: filteredRuns.slice(offset, offset + limit),
+        total_count: filteredRuns.length,
+      });
       return;
     }
 

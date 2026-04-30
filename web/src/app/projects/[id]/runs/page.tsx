@@ -22,7 +22,7 @@ import { getSampleRuns } from "@/lib/sample-workspace";
 import { useSampleWorkspaceState } from "@/lib/sample-workspace-state";
 import { hasRunFilters } from "@/lib/project-console-toolbar-state";
 import { SampleRunsIntro } from "../sample-workspace-sections";
-import type { AgentRunListItem } from "@/types/api";
+import type { AgentRunListItem, AgentRunPage } from "@/types/api";
 
 const PAGE_SIZE = 100;
 
@@ -49,7 +49,7 @@ export default function ProjectRunsPage() {
     enabled: !sampleWorkspace,
   });
 
-  const { data: runs, isPending: runsPending, error: runsError } = useQuery({
+  const { data: runsPage, isPending: runsPending, error: runsError } = useQuery({
     queryKey: ["project-runs", projectId, agentId, status, page],
     queryFn: () =>
       projectsApi.listRuns(projectId, {
@@ -70,14 +70,17 @@ export default function ProjectRunsPage() {
       ))
       : []
   ), [agentId, sampleWorkspace, status]);
-  const effectiveRuns = sampleWorkspace
-    ? filteredSampleRuns.slice(offset, offset + PAGE_SIZE)
-    : runs;
-  const paginationTotal = sampleWorkspace
-    ? filteredSampleRuns.length
-    : (effectiveRuns?.length ?? 0) < PAGE_SIZE
-      ? offset + (effectiveRuns?.length ?? 0)
-      : offset + PAGE_SIZE + 1;
+  const sampleRunsPage = useMemo<AgentRunPage | undefined>(() => (
+    sampleWorkspace
+      ? {
+        items: filteredSampleRuns.slice(offset, offset + PAGE_SIZE),
+        total_count: filteredSampleRuns.length,
+      }
+      : undefined
+  ), [filteredSampleRuns, offset, sampleWorkspace]);
+  const effectiveRunsPage = sampleWorkspace ? sampleRunsPage : runsPage;
+  const effectiveRuns = effectiveRunsPage?.items ?? [];
+  const paginationTotal = effectiveRunsPage?.total_count ?? 0;
 
   const runColumns = useMemo<DataTableColumn<AgentRunListItem>[]>(
     () => [
@@ -265,7 +268,7 @@ export default function ProjectRunsPage() {
             </div>
           </TableToolbar>
 
-          {!effectiveRuns || effectiveRuns.length === 0 ? (
+          {effectiveRuns.length === 0 ? (
             <EmptyState
               title={t("projectRuns.page.noRunsTitle")}
               description={t("projectRuns.page.noRunsDescription")}
@@ -300,7 +303,7 @@ export default function ProjectRunsPage() {
             />
           )}
 
-          {effectiveRuns && effectiveRuns.length > 0 ? (
+          {effectiveRuns.length > 0 ? (
             <TablePagination
               page={page}
               pageSize={PAGE_SIZE}

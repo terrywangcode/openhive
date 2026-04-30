@@ -24,6 +24,7 @@ from packages.shared.api_types import (
     AgentRunDetail,
     AgentRunEventItem,
     AgentRunListItem,
+    AgentRunPage,
     AgentStatus,
     ArchivedProjectLifecycleErrorDetail,
     ChangeDecisionRequest,
@@ -121,6 +122,7 @@ from hive.db.models import (
     AgentAIOverride,
     AgentChange,
     AgentMetric,
+    AgentRun,
     ConversationSession,
     ExtensionAssignment,
     Group,
@@ -3566,7 +3568,7 @@ async def get_project_session_messages(
     )
 
 
-@router.get("/{project_id}/runs", response_model=list[AgentRunListItem])
+@router.get("/{project_id}/runs", response_model=AgentRunPage)
 async def list_project_runs(
     project_id: str,
     agent_id: str | None = None,
@@ -3578,6 +3580,13 @@ async def list_project_runs(
 ):
     """Return persisted runtime invocations for a project."""
     await _get_project_for_user(project_id, current_user, session)
+    filters = [AgentRun.project_id == project_id]
+    if agent_id:
+        filters.append(AgentRun.agent_id == agent_id)
+    if status:
+        filters.append(AgentRun.status == status)
+    total_result = await session.execute(select(func.count()).select_from(AgentRun).where(*filters))
+    total_count = int(total_result.scalar() or 0)
     rows = await list_agent_runs(
         session,
         project_id=project_id,
@@ -3586,26 +3595,29 @@ async def list_project_runs(
         limit=limit,
         offset=offset,
     )
-    return [
-        AgentRunListItem(
-            run_id=row.id,
-            trace_id=row.trace_id or None,
-            project_id=row.project_id,
-            agent_id=row.agent_id,
-            role=row.role,
-            invocation_source=row.invocation_source,
-            sender_name=row.sender_name,
-            status=row.status,
-            llm_calls=row.llm_calls,
-            tool_calls=row.tool_calls,
-            total_input_tokens=row.total_input_tokens,
-            total_output_tokens=row.total_output_tokens,
-            duration_ms=row.duration_ms,
-            started_at=row.started_at,
-            finished_at=row.finished_at,
-        )
-        for row in rows
-    ]
+    return AgentRunPage(
+        items=[
+            AgentRunListItem(
+                run_id=row.id,
+                trace_id=row.trace_id or None,
+                project_id=row.project_id,
+                agent_id=row.agent_id,
+                role=row.role,
+                invocation_source=row.invocation_source,
+                sender_name=row.sender_name,
+                status=row.status,
+                llm_calls=row.llm_calls,
+                tool_calls=row.tool_calls,
+                total_input_tokens=row.total_input_tokens,
+                total_output_tokens=row.total_output_tokens,
+                duration_ms=row.duration_ms,
+                started_at=row.started_at,
+                finished_at=row.finished_at,
+            )
+            for row in rows
+        ],
+        total_count=total_count,
+    )
 
 
 async def _build_project_run_agent_config(

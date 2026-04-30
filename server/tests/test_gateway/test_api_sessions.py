@@ -32,6 +32,12 @@ def _scalar_result(rows: list[object]) -> MagicMock:
     return result
 
 
+def _scalar_single(value: object) -> MagicMock:
+    result = MagicMock()
+    result.scalar.return_value = value
+    return result
+
+
 def _project(project_id: str = "proj1", pm_user_id: str = "pm_user"):
     p = MagicMock()
     p.id = project_id
@@ -416,7 +422,7 @@ def test_post_project_session_message_rejects_non_web_session():
 
 def test_list_project_runs_returns_rows():
     db = AsyncMock()
-    db.execute.return_value = _scalar_result([_project()])
+    db.execute.side_effect = [_scalar_result([_project()]), _scalar_single(1)]
 
     with patch("hive.gateway.api.projects.list_agent_runs", AsyncMock(return_value=[_run_row()])):
         client = _client(db, {"user_id": "pm_user", "role": "pm"})
@@ -424,13 +430,14 @@ def test_list_project_runs_returns_rows():
 
     assert resp.status_code == 200
     body = resp.json()
-    assert body[0]["run_id"] == "run_1"
-    assert body[0]["agent_id"] == "keeper:proj1"
+    assert body["total_count"] == 1
+    assert body["items"][0]["run_id"] == "run_1"
+    assert body["items"][0]["agent_id"] == "keeper:proj1"
 
 
 def test_list_project_runs_forwards_offset():
     db = AsyncMock()
-    db.execute.return_value = _scalar_result([_project()])
+    db.execute.side_effect = [_scalar_result([_project()]), _scalar_single(35)]
     list_runs = AsyncMock(return_value=[_run_row()])
 
     with patch("hive.gateway.api.projects.list_agent_runs", list_runs):
@@ -438,6 +445,7 @@ def test_list_project_runs_forwards_offset():
         resp = client.get("/api/projects/proj1/runs?limit=100&offset=200")
 
     assert resp.status_code == 200
+    assert resp.json()["total_count"] == 35
     assert list_runs.await_args.kwargs["limit"] == 100
     assert list_runs.await_args.kwargs["offset"] == 200
 

@@ -174,6 +174,11 @@ export interface AgentRunListItem {
   trace_id?: string | null;
 }
 
+export interface AgentRunPage {
+  items?: AgentRunListItem[];
+  total_count: number;
+}
+
 export interface AgentStatus {
   agent_id: string;
   agent_type: "keeper" | "scout";
@@ -1735,6 +1740,7 @@ export interface components {
     AgentRunDetail: AgentRunDetail;
     AgentRunEventItem: AgentRunEventItem;
     AgentRunListItem: AgentRunListItem;
+    AgentRunPage: AgentRunPage;
     AgentStatus: AgentStatus;
     ArchiveOrphanedProjectsRequest: ArchiveOrphanedProjectsRequest;
     ArchiveOrphanedProjectsResponse: ArchiveOrphanedProjectsResponse;
@@ -2179,7 +2185,7 @@ export interface paths {
     post: { parameters: { path: { project_id: string; test_id: string } }; responses: { 200: { content: { "application/json": PromptTestRecord } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/runs": {
-    get: { parameters: { path: { project_id: string }; query?: { agent_id?: string | null; status?: string | null; limit?: number; offset?: number } }; responses: { 200: { content: { "application/json": AgentRunListItem[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+    get: { parameters: { path: { project_id: string }; query?: { agent_id?: string | null; status?: string | null; limit?: number; offset?: number } }; responses: { 200: { content: { "application/json": AgentRunPage } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/runs/{run_id}": {
     get: { parameters: { path: { project_id: string; run_id: string } }; responses: { 200: { content: { "application/json": AgentRunDetail } }; 422: { content: { "application/json": HTTPValidationError } } } };
