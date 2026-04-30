@@ -1553,6 +1553,7 @@ async def test_get_project_changes_returns_change_records():
     assert data["items"][0]["change_type"] == "config_update"
     assert data["items"][0]["related_run_id"] == "queen-run-1"
     assert data["items"][0]["related_trace_id"] == "trace-queen-1"
+    assert data["items"][0]["created_at"].endswith("Z") or data["items"][0]["created_at"].endswith("+00:00")
     assert data["items"][0]["applied_at"] is None
 
 

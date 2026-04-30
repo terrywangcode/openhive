@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
 from hive.gateway.api.projects import _serialize_change
@@ -35,3 +35,9 @@ def test_serialize_change_accepts_admin_triggered_by():
     record = _serialize_change(change)
 
     assert record.triggered_by == "admin"
+
+
+def test_serialize_change_marks_naive_db_timestamps_as_utc():
+    record = _serialize_change(_make_change(change_type="capability_usage"))
+
+    assert record.created_at.tzinfo is UTC

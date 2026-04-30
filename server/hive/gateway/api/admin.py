@@ -673,7 +673,7 @@ def _serialize_change(change) -> ChangeRecord:
         shadow_test_result=_serialize_optional_json_map(getattr(change, "shadow_test_result", None)),
         related_run_id=related_run_id,
         related_trace_id=related_trace_id,
-        created_at=change.created_at,
+        created_at=_as_utc_datetime(change.created_at),
         applied_at=_serialize_applied_at(proposal_metadata),
     )
 
@@ -702,9 +702,16 @@ def _serialize_applied_at(value: object) -> datetime | None:
     if not isinstance(applied_at, str) or not applied_at:
         return None
     try:
-        return datetime.fromisoformat(applied_at)
+        return _as_utc_datetime(datetime.fromisoformat(applied_at))
     except ValueError:
         return None
+
+
+def _as_utc_datetime(value: datetime) -> datetime:
+    """Serialize DB-naive UTC timestamps as explicit UTC at API boundaries."""
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
 
 
 def _next_queen_run(now: datetime) -> datetime:

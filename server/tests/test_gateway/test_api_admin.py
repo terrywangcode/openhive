@@ -1315,3 +1315,17 @@ def test_list_platform_changes_filters_queen_events():
     assert data["items"][0]["project_id"] is None
     assert data["items"][0]["agent_id"] == "queen:__platform__"
     assert data["items"][0]["related_run_id"] == "queen-run-1"
+
+
+def test_list_platform_changes_serializes_naive_db_timestamps_as_utc():
+    app, session = _build_app(role="admin")
+    session.execute.side_effect = [
+        _scalar_single(1),
+        _scalar_result([_make_change()]),
+    ]
+
+    client = TestClient(app)
+    resp = client.get("/api/admin/platform/changes")
+    assert resp.status_code == 200
+    created_at = resp.json()["items"][0]["created_at"]
+    assert created_at.endswith("Z") or created_at.endswith("+00:00")
