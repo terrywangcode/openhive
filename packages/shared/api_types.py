@@ -5,10 +5,11 @@ are generated from the OpenAPI schema rather than maintained as a parallel
 manual mirror.
 """
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel as PydanticBaseModel
+from pydantic import Field, field_serializer, field_validator, model_validator
 
 FlatScalar = str | int | float | bool | None
 FlatScalarList = list[str] | list[int] | list[float] | list[bool]
@@ -19,6 +20,21 @@ type JsonValue = (
 )
 type JsonMap = dict[str, JsonValue]
 PromptReviewValue = str | FlatMap
+
+
+class BaseModel(PydanticBaseModel):
+    """Shared API base model with explicit UTC serialization for naive DB datetimes."""
+
+    @field_serializer("*", when_used="json", check_fields=False)
+    def _serialize_datetime_fields(self, value: object) -> object:
+        if isinstance(value, datetime):
+            if value.tzinfo is None:
+                value = value.replace(tzinfo=UTC)
+            else:
+                value = value.astimezone(UTC)
+            return value.isoformat().replace("+00:00", "Z")
+        return value
+
 
 # ============================================================================
 # Project Types
