@@ -29,6 +29,7 @@ from packages.shared.api_types import (
     ChangeDecisionRequest,
     ChangeDecisionResult,
     ChangeRecord,
+    ChangeRecordPage,
     ChannelInfo,
     ContinuityNoteCandidateDetail,
     ConversationMessageItem,
@@ -1732,7 +1733,7 @@ async def get_project_metrics(
     )
 
 
-@router.get("/{project_id}/changes", response_model=list[ChangeRecord])
+@router.get("/{project_id}/changes", response_model=ChangeRecordPage)
 async def get_project_changes(
     project_id: str,
     change_type: str | None = None,
@@ -1759,25 +1760,31 @@ async def get_project_changes(
     if role != "admin" and project_row.pm_user_id != user_id:
         raise HTTPException(status_code=403, detail="Access denied")
 
-    stmt = select(AgentChange).where(AgentChange.project_id == project_id)
+    filters = [AgentChange.project_id == project_id]
 
     if change_type:
-        stmt = stmt.where(AgentChange.change_type == change_type)
+        filters.append(AgentChange.change_type == change_type)
     if agent_id:
-        stmt = stmt.where(AgentChange.agent_id == agent_id)
+        filters.append(AgentChange.agent_id == agent_id)
     if triggered_by:
-        stmt = stmt.where(AgentChange.triggered_by == triggered_by)
+        filters.append(AgentChange.triggered_by == triggered_by)
     if date_from:
-        stmt = stmt.where(AgentChange.created_at >= datetime.fromisoformat(date_from))
+        filters.append(AgentChange.created_at >= datetime.fromisoformat(date_from))
     if date_to:
-        stmt = stmt.where(AgentChange.created_at <= datetime.fromisoformat(date_to))
+        filters.append(AgentChange.created_at <= datetime.fromisoformat(date_to))
 
+    total_result = await session.execute(select(func.count()).select_from(AgentChange).where(*filters))
+    total_count = int(total_result.scalar() or 0)
+    stmt = select(AgentChange).where(*filters)
     stmt = stmt.order_by(AgentChange.created_at.desc()).limit(limit).offset(offset)
 
     changes_result = await session.execute(stmt)
     changes = changes_result.scalars().all()
 
-    return [_serialize_change(change) for change in changes]
+    return ChangeRecordPage(
+        items=[_serialize_change(change) for change in changes],
+        total_count=total_count,
+    )
 
 
 @router.get("/{project_id}/changes/{change_id}", response_model=ChangeRecord)

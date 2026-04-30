@@ -1767,6 +1767,27 @@
         "title": "ChangeRecord",
         "type": "object"
       },
+      "ChangeRecordPage": {
+        "description": "Paginated change/audit log records with an exact filtered total.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ChangeRecord"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total_count": {
+            "title": "Total Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total_count"
+        ],
+        "title": "ChangeRecordPage",
+        "type": "object"
+      },
       "ChannelInfo": {
         "description": "A configured Feishu App channel for a project (secret is never exposed).",
         "properties": {
@@ -10505,11 +10526,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ChangeRecord"
-                  },
-                  "title": "Response List Platform Changes Api Admin Platform Changes Get",
-                  "type": "array"
+                  "$ref": "#/components/schemas/ChangeRecordPage"
                 }
               }
             },
@@ -12940,11 +12957,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/ChangeRecord"
-                  },
-                  "title": "Response Get Project Changes Api Projects  Project Id  Changes Get",
-                  "type": "array"
+                  "$ref": "#/components/schemas/ChangeRecordPage"
                 }
               }
             },

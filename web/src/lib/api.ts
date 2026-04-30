@@ -46,7 +46,7 @@ import type {
   AgentRunListItem,
   AuthorizedUser,
   ChangePasswordRequest,
-  ChangeRecord,
+  ChangeRecordPage,
   ChannelInfo,
   ConversationMessagePage,
   ConversationSessionDetail,
@@ -1915,7 +1915,19 @@ async function resolveE2eMock<T>(
   }
 
   if (path.endsWith("/changes")) {
-    return mocks.mockChanges as T;
+    const projectId = path.startsWith("/api/projects/") ? path.split("/")[3] : null;
+    let scopedChanges = mocks.mockChanges;
+    if (path === "/api/admin/platform/changes") {
+      scopedChanges = mocks.mockChanges.filter((change) => change.project_id == null);
+    } else if (projectId) {
+      scopedChanges = mocks.mockChanges.filter((change) => change.project_id === projectId);
+    }
+    const limit = Number(url.searchParams.get("limit") ?? "50");
+    const offset = Number(url.searchParams.get("offset") ?? "0");
+    return cloneMock({
+      items: scopedChanges.slice(offset, offset + limit),
+      total_count: scopedChanges.length,
+    } satisfies ChangeRecordPage) as T;
   }
 
   if (path.endsWith("/signals")) {
@@ -2237,10 +2249,6 @@ async function resolveE2eMock<T>(
 
   if (path.match(/^\/api\/admin\/platform\/queen\/runs\/[^/]+$/)) {
     return mocks.mockQueenRunDetail as T;
-  }
-
-  if (path === "/api/admin/platform/changes") {
-    return mocks.mockChanges.filter((change) => change.project_id == null) as T;
   }
 
   if (path === "/api/audit") {
@@ -2700,7 +2708,7 @@ export const projectsApi = {
     triggeredBy?: string,
     dateFrom?: string,
     dateTo?: string,
-  ): Promise<ChangeRecord[]> => {
+  ): Promise<ChangeRecordPage> => {
     return apiClient.GET("/api/projects/{project_id}/changes", {
       params: {
         path: { project_id: id },
@@ -3313,7 +3321,7 @@ export const adminApi = {
     offset?: number;
     dateFrom?: string;
     dateTo?: string;
-  }): Promise<ChangeRecord[]> => {
+  }): Promise<ChangeRecordPage> => {
     return apiClient.GET("/api/admin/platform/changes", {
       params: {
         query: {

@@ -230,6 +230,12 @@ def _scalar_result_changes(items):
     return result
 
 
+def _scalar_single_change_count(value: int):
+    result = MagicMock()
+    result.scalar.return_value = value
+    return result
+
+
 def test_changes_endpoint_triggered_by_filter():
     """triggered_by query param is accepted and forwarded."""
     from fastapi import FastAPI
@@ -243,6 +249,7 @@ def test_changes_endpoint_triggered_by_filter():
     session = AsyncMock()
     session.execute.side_effect = [
         _scalar_result_changes([project]),
+        _scalar_single_change_count(1),
         _scalar_result_changes([change]),
     ]
 
@@ -254,7 +261,7 @@ def test_changes_endpoint_triggered_by_filter():
     client = TestClient(app)
     resp = client.get("/api/projects/proj1/changes?triggered_by=pm")
     assert resp.status_code == 200
-    assert resp.json()[0]["triggered_by"] == "pm"
+    assert resp.json()["items"][0]["triggered_by"] == "pm"
 
 
 def test_changes_endpoint_date_range_filter():
@@ -270,6 +277,7 @@ def test_changes_endpoint_date_range_filter():
     session = AsyncMock()
     session.execute.side_effect = [
         _scalar_result_changes([project]),
+        _scalar_single_change_count(1),
         _scalar_result_changes([change]),
     ]
 
@@ -295,6 +303,7 @@ def test_changes_endpoint_combined_filters():
     session = AsyncMock()
     session.execute.side_effect = [
         _scalar_result_changes([project]),
+        _scalar_single_change_count(0),
         _scalar_result_changes([]),
     ]
 
@@ -310,7 +319,7 @@ def test_changes_endpoint_combined_filters():
         "&date_from=2026-01-01&date_to=2026-03-31"
     )
     assert resp.status_code == 200
-    assert resp.json() == []
+    assert resp.json() == {"items": [], "total_count": 0}
 
 
 # ---------------------------------------------------------------------------

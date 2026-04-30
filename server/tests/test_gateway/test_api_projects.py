@@ -1533,6 +1533,7 @@ async def test_get_project_changes_returns_change_records():
     session = AsyncMock()
     session.execute.side_effect = [
         _scalar_result([project]),
+        _scalar_single(1),
         _scalar_result([change]),
     ]
 
@@ -1547,11 +1548,12 @@ async def test_get_project_changes_returns_change_records():
     resp = client.get("/api/projects/proj1/changes")
     assert resp.status_code == 200
     data = resp.json()
-    assert len(data) == 1
-    assert data[0]["change_type"] == "config_update"
-    assert data[0]["related_run_id"] == "queen-run-1"
-    assert data[0]["related_trace_id"] == "trace-queen-1"
-    assert data[0]["applied_at"] is None
+    assert data["total_count"] == 1
+    assert len(data["items"]) == 1
+    assert data["items"][0]["change_type"] == "config_update"
+    assert data["items"][0]["related_run_id"] == "queen-run-1"
+    assert data["items"][0]["related_trace_id"] == "trace-queen-1"
+    assert data["items"][0]["applied_at"] is None
 
 
 @pytest.mark.asyncio
@@ -1565,6 +1567,7 @@ async def test_get_project_changes_accepts_memory_promotion_change_type():
     session = AsyncMock()
     session.execute.side_effect = [
         _scalar_result([project]),
+        _scalar_single(1),
         _scalar_result([change]),
     ]
 
@@ -1579,7 +1582,7 @@ async def test_get_project_changes_accepts_memory_promotion_change_type():
     resp = client.get("/api/projects/proj1/changes")
 
     assert resp.status_code == 200
-    assert resp.json()[0]["change_type"] == "memory_promotion"
+    assert resp.json()["items"][0]["change_type"] == "memory_promotion"
 
 
 @pytest.mark.asyncio
@@ -1603,6 +1606,7 @@ async def test_get_project_changes_serializes_structured_proposal_fields():
     session = AsyncMock()
     session.execute.side_effect = [
         _scalar_result([project]),
+        _scalar_single(1),
         _scalar_result([change]),
     ]
 
@@ -1617,12 +1621,13 @@ async def test_get_project_changes_serializes_structured_proposal_fields():
     resp = client.get("/api/projects/proj1/changes")
     assert resp.status_code == 200
     data = resp.json()
-    assert data[0]["proposal_risk_level"] == "low"
-    assert data[0]["proposal_auto_apply"] is False
-    assert data[0]["proposal_application_safe"] is True
-    assert data[0]["proposal_metadata"]["trigger"] == "miss_reports"
-    assert data[0]["shadow_test_result"]["passed"] is True
-    assert data[0]["applied_at"] == "2026-04-13T10:00:00Z"
+    assert data["total_count"] == 1
+    assert data["items"][0]["proposal_risk_level"] == "low"
+    assert data["items"][0]["proposal_auto_apply"] is False
+    assert data["items"][0]["proposal_application_safe"] is True
+    assert data["items"][0]["proposal_metadata"]["trigger"] == "miss_reports"
+    assert data["items"][0]["shadow_test_result"]["passed"] is True
+    assert data["items"][0]["applied_at"] == "2026-04-13T10:00:00Z"
 
 
 @pytest.mark.asyncio
@@ -3363,6 +3368,7 @@ async def test_get_project_changes_type_filter_applied():
     session = AsyncMock()
     session.execute.side_effect = [
         _scalar_result([project]),
+        _scalar_single(1),
         _scalar_result([change]),
     ]
 
@@ -3377,8 +3383,9 @@ async def test_get_project_changes_type_filter_applied():
     resp = client.get("/api/projects/proj1/changes?change_type=skill_install")
     assert resp.status_code == 200
     data = resp.json()
-    assert len(data) == 1
-    assert data[0]["change_type"] == "skill_install"
+    assert data["total_count"] == 1
+    assert len(data["items"]) == 1
+    assert data["items"][0]["change_type"] == "skill_install"
 
 
 @pytest.mark.asyncio
@@ -3390,6 +3397,7 @@ async def test_get_project_changes_accepts_validator_triggered_rows():
     session = AsyncMock()
     session.execute.side_effect = [
         _scalar_result([project]),
+        _scalar_single(1),
         _scalar_result([change]),
     ]
 
@@ -3404,7 +3412,7 @@ async def test_get_project_changes_accepts_validator_triggered_rows():
     resp = client.get("/api/projects/proj1/changes")
     assert resp.status_code == 200
     data = resp.json()
-    assert data[0]["triggered_by"] == "validator"
+    assert data["items"][0]["triggered_by"] == "validator"
 
 
 # ---------------------------------------------------------------------------

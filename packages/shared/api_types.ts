@@ -296,6 +296,11 @@ export interface ChangeRecord {
   triggered_by: "admin" | "keeper" | "pm" | "system" | "validator";
 }
 
+export interface ChangeRecordPage {
+  items?: ChangeRecord[];
+  total_count: number;
+}
+
 export interface ChannelInfo {
   channel_id: string;
   feishu_app_id: string;
@@ -1746,6 +1751,7 @@ export interface components {
     ChangeDecisionResult: ChangeDecisionResult;
     ChangePasswordRequest: ChangePasswordRequest;
     ChangeRecord: ChangeRecord;
+    ChangeRecordPage: ChangeRecordPage;
     ChannelInfo: ChannelInfo;
     ContinuityNoteCandidateDetail: ContinuityNoteCandidateDetail;
     ConversationMessageItem: ConversationMessageItem;
@@ -1945,7 +1951,7 @@ export interface paths {
     post: { requestBody: { content: { "application/json": CreateInviteCodeRequest } }; responses: { 200: { content: { "application/json": InviteCodeInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/admin/platform/changes": {
-    get: { parameters: { query?: { change_type?: string | null; agent_id?: string | null; limit?: number; offset?: number; date_from?: string | null; date_to?: string | null } }; responses: { 200: { content: { "application/json": ChangeRecord[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+    get: { parameters: { query?: { change_type?: string | null; agent_id?: string | null; limit?: number; offset?: number; date_from?: string | null; date_to?: string | null } }; responses: { 200: { content: { "application/json": ChangeRecordPage } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/admin/platform/orphaned-projects": {
     get: { responses: { 200: { content: { "application/json": OrphanedProjectInfo[] } } } };
@@ -2091,7 +2097,7 @@ export interface paths {
     put: { parameters: { path: { project_id: string } }; requestBody: { content: { "application/json": ProjectAISettings_Input } }; responses: { 200: { content: { "application/json": ProjectAISettingsResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/changes": {
-    get: { parameters: { path: { project_id: string }; query?: { change_type?: string | null; agent_id?: string | null; triggered_by?: string | null; date_from?: string | null; date_to?: string | null; limit?: number; offset?: number } }; responses: { 200: { content: { "application/json": ChangeRecord[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+    get: { parameters: { path: { project_id: string }; query?: { change_type?: string | null; agent_id?: string | null; triggered_by?: string | null; date_from?: string | null; date_to?: string | null; limit?: number; offset?: number } }; responses: { 200: { content: { "application/json": ChangeRecordPage } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/changes/{change_id}": {
     get: { parameters: { path: { project_id: string; change_id: number } }; responses: { 200: { content: { "application/json": ChangeRecord } }; 422: { content: { "application/json": HTTPValidationError } } } };

@@ -248,4 +248,5 @@ describe("audit page normalization", () => {
       projects,
     })).toBe("");
   });
+
 });

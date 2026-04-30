@@ -222,6 +222,13 @@ class ChangeRecord(BaseModel):
     applied_at: datetime | None = None
 
 
+class ChangeRecordPage(BaseModel):
+    """Paginated change/audit log records with an exact filtered total."""
+
+    items: list[ChangeRecord] = Field(default_factory=list)
+    total_count: int
+
+
 class ChangeDecisionRequest(BaseModel):
     """Approve or reject one governed project change from the dashboard."""
 

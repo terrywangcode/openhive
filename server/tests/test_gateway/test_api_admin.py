@@ -126,6 +126,12 @@ def _scalar_result(items: list):
     return result
 
 
+def _scalar_single(value):
+    result = MagicMock()
+    result.scalar.return_value = value
+    return result
+
+
 def _async_gen(session):
     async def dep():
         yield session
@@ -1295,13 +1301,17 @@ def test_get_queen_run_detail_returns_events_and_spans():
 
 def test_list_platform_changes_filters_queen_events():
     app, session = _build_app(role="admin")
-    session.execute.return_value = _scalar_result([_make_change()])
+    session.execute.side_effect = [
+        _scalar_single(1),
+        _scalar_result([_make_change()]),
+    ]
 
     client = TestClient(app)
     resp = client.get("/api/admin/platform/changes?agent_id=queen:__platform__")
     assert resp.status_code == 200
     data = resp.json()
-    assert len(data) == 1
-    assert data[0]["project_id"] is None
-    assert data[0]["agent_id"] == "queen:__platform__"
-    assert data[0]["related_run_id"] == "queen-run-1"
+    assert data["total_count"] == 1
+    assert len(data["items"]) == 1
+    assert data["items"][0]["project_id"] is None
+    assert data["items"][0]["agent_id"] == "queen:__platform__"
+    assert data["items"][0]["related_run_id"] == "queen-run-1"

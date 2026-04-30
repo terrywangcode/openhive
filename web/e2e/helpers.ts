@@ -259,7 +259,19 @@ export async function mockApi(
     }
 
     if (path.endsWith("/changes")) {
-      await fulfillJson(mockPayload.mockChanges);
+      const projectId = path.startsWith("/api/projects/") ? path.split("/")[3] : null;
+      let scopedChanges = mockPayload.mockChanges;
+      if (path === "/api/admin/platform/changes") {
+        scopedChanges = mockPayload.mockChanges.filter((change) => change.project_id == null);
+      } else if (projectId) {
+        scopedChanges = mockPayload.mockChanges.filter((change) => change.project_id === projectId);
+      }
+      const limit = Number(url.searchParams.get("limit") ?? "50");
+      const offset = Number(url.searchParams.get("offset") ?? "0");
+      await fulfillJson({
+        items: scopedChanges.slice(offset, offset + limit),
+        total_count: scopedChanges.length,
+      });
       return;
     }
 
@@ -497,11 +509,6 @@ export async function mockApi(
 
     if (path.match(/^\/api\/admin\/platform\/queen\/runs\/[^/]+$/)) {
       await fulfillJson(mockPayload.mockQueenRunDetail);
-      return;
-    }
-
-    if (path === "/api/admin/platform/changes") {
-      await fulfillJson(mockPayload.mockChanges.filter((change) => change.project_id == null));
       return;
     }
 

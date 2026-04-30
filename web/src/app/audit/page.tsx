@@ -163,7 +163,7 @@ function AuditPageStateful({
         });
       }
       if (!effectiveProjectId) {
-        return Promise.resolve([] as ChangeRecord[]);
+        return Promise.resolve({ items: [], total_count: 0 });
       }
       return projectsApi.getChanges(
         effectiveProjectId,
@@ -179,7 +179,13 @@ function AuditPageStateful({
     enabled: canQuery && !sampleWorkspace,
   });
 
-  const changes = sampleWorkspace?.auditEntries ?? changesQuery.data ?? [];
+  const changesPage = sampleWorkspace
+    ? {
+        items: sampleWorkspace.auditEntries.slice(offset, offset + PAGE_SIZE),
+        total_count: sampleWorkspace.auditEntries.length,
+      }
+    : changesQuery.data;
+  const changes = changesPage?.items ?? [];
   const selectedChange = changes.find((change) => change.change_id === selectedChangeId) ?? changes[0] ?? null;
   const inspectorChange = (
     selectedChange
@@ -189,7 +195,6 @@ function AuditPageStateful({
   );
   const inspectorProjectId = inspectorChange?.project_id ?? null;
   const activeChangeId = selectedChange?.change_id ?? null;
-  const paginationTotal = changes.length < PAGE_SIZE ? offset + changes.length : offset + PAGE_SIZE + 1;
 
   const reviewChangeMutation = useMutation({
     mutationFn: ({ projectId, changeId, approved }: { projectId: string; changeId: string; approved: boolean }) =>
@@ -602,7 +607,7 @@ function AuditPageStateful({
                 <TablePagination
                   page={page}
                   pageSize={PAGE_SIZE}
-                  total={paginationTotal}
+                  total={changesPage?.total_count ?? 0}
                   itemLabel={t("audit.page.paginationItemLabel")}
                   onPageChange={(nextPage) => {
                     setSelectedChangeId(null);

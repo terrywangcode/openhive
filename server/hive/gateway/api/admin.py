@@ -30,6 +30,7 @@ from packages.shared.api_types import (
     ArchiveOrphanedProjectsResponse,
     AuthorizedUser,
     ChangeRecord,
+    ChangeRecordPage,
     CreateInviteCodeRequest,
     FlatMap,
     FlatMapValue,
@@ -48,7 +49,7 @@ from packages.shared.api_types import (
     UpdateUserStatusRequest,
     UpdateUserStatusResponse,
 )
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from hive.agent.ai_settings import (
     get_platform_ai_settings,
@@ -1458,7 +1459,7 @@ async def archive_orphaned_projects(
     )
 
 
-@router.get("/platform/changes", response_model=list[ChangeRecord])
+@router.get("/platform/changes", response_model=ChangeRecordPage)
 async def list_platform_changes(
     change_type: str | None = None,
     agent_id: str | None = None,
@@ -1470,15 +1471,21 @@ async def list_platform_changes(
     session: AsyncSession = Depends(get_db_session),
 ):
     """Return platform-level audit rows, including Queen events."""
-    stmt = select(AgentChange).where(AgentChange.project_id.is_(None))
+    filters = [AgentChange.project_id.is_(None)]
     if change_type:
-        stmt = stmt.where(AgentChange.change_type == change_type)
+        filters.append(AgentChange.change_type == change_type)
     if agent_id:
-        stmt = stmt.where(AgentChange.agent_id == agent_id)
+        filters.append(AgentChange.agent_id == agent_id)
     if date_from:
-        stmt = stmt.where(AgentChange.created_at >= datetime.fromisoformat(date_from))
+        filters.append(AgentChange.created_at >= datetime.fromisoformat(date_from))
     if date_to:
-        stmt = stmt.where(AgentChange.created_at <= datetime.fromisoformat(date_to))
+        filters.append(AgentChange.created_at <= datetime.fromisoformat(date_to))
+    total_result = await session.execute(select(func.count()).select_from(AgentChange).where(*filters))
+    total_count = int(total_result.scalar() or 0)
+    stmt = select(AgentChange).where(*filters)
     stmt = stmt.order_by(AgentChange.created_at.desc()).limit(limit).offset(offset)
     result = await session.execute(stmt)
-    return [_serialize_change(change) for change in result.scalars().all()]
+    return ChangeRecordPage(
+        items=[_serialize_change(change) for change in result.scalars().all()],
+        total_count=total_count,
+    )

@@ -66,6 +66,12 @@ def _scalar_result(items: list[object]) -> MagicMock:
     return result
 
 
+def _scalar_single(value: int) -> MagicMock:
+    result = MagicMock()
+    result.scalar.return_value = value
+    return result
+
+
 def _async_gen(session: AsyncMock):
     async def dep():
         yield session
@@ -79,6 +85,7 @@ async def test_get_project_changes_stringifies_numeric_change_ids() -> None:
     session = AsyncMock()
     session.execute.side_effect = [
         _scalar_result([_make_project()]),
+        _scalar_single(1),
         _scalar_result([_make_change(change_id=7)]),
     ]
 
@@ -91,7 +98,7 @@ async def test_get_project_changes_stringifies_numeric_change_ids() -> None:
     response = client.get("/api/projects/proj1/changes")
 
     assert response.status_code == 200
-    assert response.json()[0]["change_id"] == "7"
+    assert response.json()["items"][0]["change_id"] == "7"
 
 
 @pytest.mark.asyncio
