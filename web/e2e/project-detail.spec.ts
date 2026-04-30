@@ -60,6 +60,7 @@ test.describe("Project detail page", () => {
     await page.goto("/projects/proj-001");
     await expect(page.getByText("Loading project…")).not.toBeVisible({ timeout: 15000 });
 
+    await page.getByRole("button", { name: "Show setup details" }).click();
     await expect(page.getByText(/separate from platform-level account activation/i)).toBeVisible({
       timeout: 10000,
     });

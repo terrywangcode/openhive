@@ -70,12 +70,13 @@ test.describe("Project workspace routes", () => {
       await page.goto(route.path);
       const canvas = page.getByTestId("page-canvas");
       const scope = getAssertionScope(canvas, route);
+      const projectNavigation = canvas.getByRole("navigation", { name: "Project console navigation" });
 
-      await expect(canvas.getByRole("link", { name: route.tab })).toHaveAttribute("aria-current", "page", {
+      await expect(projectNavigation.getByRole("link", { name: route.tab, exact: true })).toHaveAttribute("aria-current", "page", {
         timeout: 10000,
       });
       await expect(canvas.getByRole("heading", { name: "Project Atlas", exact: true })).toBeVisible({ timeout: 10000 });
-      await expect(canvas.getByRole("navigation", { name: "Project console navigation" })).toBeVisible({
+      await expect(projectNavigation).toBeVisible({
         timeout: 10000,
       });
       await expect(canvas.getByText("Recent changes", { exact: true })).toBeVisible({ timeout: 10000 });
