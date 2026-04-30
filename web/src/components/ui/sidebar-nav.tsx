@@ -1,9 +1,11 @@
 "use client";
 
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import type { DashboardNavItem, DashboardNavSection, DashboardRouteContext } from "@/components/navbar";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import type { CurrentUser } from "@/types/api";
+import { Button } from "./button";
 
 function flattenSections(sections: DashboardNavSection[]): DashboardNavItem[] {
   return sections.flatMap((section) => section.items);
@@ -19,6 +21,33 @@ function SidebarCount({ count }: { count?: string }) {
       {count}
     </span>
   );
+}
+
+function roleLabel(role: CurrentUser["role"] | undefined, accountLabel: string, adminLabel: string, pmLabel: string): string {
+  if (role === "admin") {
+    return adminLabel;
+  }
+  if (role === "pm") {
+    return pmLabel;
+  }
+  return accountLabel;
+}
+
+function getInitials(username: string): string {
+  const parts = username
+    .split(/[\s._-]+/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+  if (parts.length === 0) {
+    return "OH";
+  }
+
+  if (parts.length === 1) {
+    return parts[0].slice(0, 2).toUpperCase();
+  }
+
+  return `${parts[0][0] ?? ""}${parts[1][0] ?? ""}`.toUpperCase();
 }
 
 function DesktopNavLink({
@@ -89,22 +118,132 @@ function MobileNavLink({ item, pathname }: { item: DashboardNavItem; pathname: s
 
 const MOBILE_PRIMARY_HREFS = new Set(["/projects", "/usage", "/audit"]);
 
+function SidebarAccountFooter({
+  user,
+  isCollapsed,
+  isLoading,
+  onLogout,
+}: {
+  user: CurrentUser | null;
+  isCollapsed: boolean;
+  isLoading: boolean;
+  onLogout: () => Promise<void>;
+}) {
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const { t } = useDashboardLanguage();
+  const initials = useMemo(() => (user ? getInitials(user.username) : "OH"), [user]);
+  const role = roleLabel(user?.role, t("app.account"), t("app.admin"), t("app.pm"));
+
+  async function handleLogout() {
+    setIsLoggingOut(true);
+    try {
+      await onLogout();
+    } finally {
+      setIsLoggingOut(false);
+    }
+  }
+
+  if (!user) {
+    return null;
+  }
+
+  const compactMenu = (
+    <details
+      className={[
+        "group relative mt-3 justify-center [&_summary::-webkit-details-marker]:hidden",
+        isCollapsed ? "flex" : "flex lg:hidden",
+      ].join(" ")}
+    >
+      <summary
+        aria-label={t("app.account")}
+        className="grid h-11 w-11 cursor-pointer list-none place-items-center rounded-full bg-[#141816] text-[0.74rem] font-bold tracking-[0.08em] text-white transition hover:-translate-y-px"
+      >
+        {initials}
+      </summary>
+      <div className="absolute bottom-0 left-[calc(100%+10px)] z-20 w-56 rounded-[14px] border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-3 shadow-[var(--dashboard-shadow-raised)]">
+        <p className="truncate text-sm font-semibold text-[var(--text-primary)]">{user.username}</p>
+        <p className="mt-1 text-[0.68rem] uppercase tracking-[0.08em] text-[var(--text-tertiary)]">{role}</p>
+        <Link
+          href="/settings"
+          className="mt-3 inline-flex h-8 w-full items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-[11px] text-[0.78rem] font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)] hover:bg-[var(--surface-panel-muted)]"
+        >
+          {t("app.account")}
+        </Link>
+        <Button
+          onClick={() => {
+            void handleLogout();
+          }}
+          disabled={isLoggingOut || isLoading}
+          variant="secondary"
+          size="sm"
+          className="mt-3 w-full"
+        >
+          {isLoggingOut ? t("app.signingOut") : t("app.signOut")}
+        </Button>
+      </div>
+    </details>
+  );
+
+  if (isCollapsed) {
+    return compactMenu;
+  }
+
+  return (
+    <>
+      {compactMenu}
+      <div className="mt-3 hidden rounded-[1rem] border border-[var(--border-subtle)] bg-[color:color-mix(in_srgb,var(--surface-panel)_68%,white_32%)] p-3 lg:block">
+        <div className="flex items-center gap-3">
+          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#141816] text-[0.7rem] font-bold tracking-[0.08em] text-white">
+            {initials}
+          </div>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold text-[var(--text-primary)]">{user.username}</p>
+            <p className="mt-0.5 text-[0.68rem] uppercase tracking-[0.08em] text-[var(--text-tertiary)]">{role}</p>
+          </div>
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <Link
+            href="/settings"
+            className="inline-flex h-8 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-[11px] text-[0.78rem] font-medium text-[var(--text-primary)] transition hover:border-[var(--border-strong)] hover:bg-[var(--surface-panel-muted)]"
+          >
+            {t("app.account")}
+          </Link>
+          <Button
+            onClick={() => {
+              void handleLogout();
+            }}
+            disabled={isLoggingOut || isLoading}
+            variant="secondary"
+            size="sm"
+            className="w-full"
+          >
+            {isLoggingOut ? t("app.signingOut") : t("app.signOut")}
+          </Button>
+        </div>
+      </div>
+    </>
+  );
+}
+
 export function SidebarNav({
   sections,
   pathname,
   user,
   routeContext,
   isCollapsed,
+  isLoading,
   onToggleCollapsed,
+  onLogout,
 }: {
   sections: DashboardNavSection[];
   pathname: string;
   user: CurrentUser | null;
   routeContext: DashboardRouteContext;
   isCollapsed: boolean;
+  isLoading: boolean;
   onToggleCollapsed: () => void;
+  onLogout: () => Promise<void>;
 }) {
-  void user;
   const { t } = useDashboardLanguage();
 
   const mobileItems = flattenSections(sections);
@@ -244,6 +383,12 @@ export function SidebarNav({
           ))}
         </nav>
 
+        <SidebarAccountFooter
+          user={user}
+          isCollapsed={isCollapsed}
+          isLoading={isLoading}
+          onLogout={onLogout}
+        />
       </aside>
     </>
   );

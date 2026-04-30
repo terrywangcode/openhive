@@ -12,10 +12,12 @@ test.describe("Dashboard shell", () => {
     const appbar = page.getByTestId("platform-appbar");
 
     await expect(shell).toBeVisible({ timeout: 10000 });
-    await expect(appbar).toBeVisible({ timeout: 10000 });
+    await expect(appbar).toBeHidden({ timeout: 10000 });
     await expect(appbar.getByText("Personal")).toHaveCount(0);
     await expect(appbar.getByText("OpenHive Platform")).toHaveCount(0);
     await expect(sidebar).toHaveAttribute("data-sidebar-collapsed", "false");
+    await expect(sidebar.getByText(/^admin$/).last()).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible({ timeout: 10000 });
 
     await page.getByRole("button", { name: "Collapse sidebar" }).click();
     await expect(sidebar).toHaveAttribute("data-sidebar-collapsed", "true");

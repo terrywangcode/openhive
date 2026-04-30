@@ -54,8 +54,6 @@ export function PageCanvas({
               )}
             </>
           ) : null}
-          <span>/</span>
-          <span className="truncate text-[var(--text-secondary)]">{routeContext.label}</span>
         </nav>
         {children}
       </div>

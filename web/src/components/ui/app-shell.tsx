@@ -63,7 +63,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           user={user}
           routeContext={routeContext}
           isCollapsed={isCollapsed}
+          isLoading={isLoading}
           onToggleCollapsed={() => setIsCollapsed((currentValue) => !currentValue)}
+          onLogout={logout}
         />
 
         <div className="flex min-h-screen min-w-0 flex-1 flex-col">

@@ -25,6 +25,7 @@ describe("PlatformAppbar", () => {
       />,
     );
 
+    expect(screen.getByTestId("platform-appbar")).toHaveClass("md:hidden");
     expect(screen.queryByText("Personal")).not.toBeInTheDocument();
     expect(screen.queryByText("OpenHive Platform")).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Dashboard" })).not.toBeInTheDocument();

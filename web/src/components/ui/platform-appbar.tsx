@@ -58,7 +58,7 @@ export function PlatformAppbar({
   }
 
   return (
-    <header data-testid="platform-appbar" className="bg-[var(--surface-app)]">
+    <header data-testid="platform-appbar" className="bg-[var(--surface-app)] md:hidden">
       <div className="flex items-center justify-end gap-4 px-4 py-2 sm:px-5 lg:px-6 xl:px-8">
         <div className="flex shrink-0 items-center gap-4">
           {user ? (
