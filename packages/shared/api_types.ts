@@ -53,19 +53,30 @@ export interface AIProviderEntry {
 
 export interface AIProviderModelEntry {
   base_url?: string | null;
+  cache_read_price_usd_per_million?: number | null;
+  cache_write_price_usd_per_million?: number | null;
   context_window?: number | null;
   display_name?: string | null;
   enabled?: boolean;
+  input_price_usd_per_million?: number | null;
   max_output?: number | null;
   model_id: string;
+  output_price_usd_per_million?: number | null;
+  pricing_source?: "admin" | "default" | "unconfigured";
+  pricing_updated_at?: string | null;
+  pricing_updated_by?: string | null;
   updated_at?: string | null;
   updated_by?: string | null;
 }
 
 export interface AIProviderModelUpdate {
+  cache_read_price_usd_per_million?: number | null;
+  cache_write_price_usd_per_million?: number | null;
   display_name?: string | null;
   enabled?: boolean;
+  input_price_usd_per_million?: number | null;
   model_id: string;
+  output_price_usd_per_million?: number | null;
 }
 
 export interface AIProviderSecretWriteRequest {
@@ -756,15 +767,7 @@ export interface OrphanedProjectInfo {
   project_name: string;
 }
 
-export interface PlatformAISettings_Input {
-  default_profile: string;
-  profiles?: Record<string, AIProfileDefinition>;
-  role_defaults?: AIRoleProfileMap;
-  updated_at?: string | null;
-  updated_by?: string | null;
-}
-
-export interface PlatformAISettings_Output {
+export interface PlatformAISettings {
   default_profile: string;
   profiles?: Record<string, AIProfileDefinition>;
   role_defaults?: AIRoleProfileMap;
@@ -890,13 +893,7 @@ export interface PostSessionMessageRequest {
   content_text: string;
 }
 
-export interface ProjectAISettings_Input {
-  allowed_profiles?: string[];
-  default_profile: string;
-  role_overrides?: AIRoleProfileMap;
-}
-
-export interface ProjectAISettings_Output {
+export interface ProjectAISettings {
   allowed_profiles?: string[];
   default_profile: string;
   role_overrides?: AIRoleProfileMap;
@@ -907,7 +904,7 @@ export interface ProjectAISettingsResponse {
   platform_default_profile: string;
   platform_role_defaults?: AIRoleProfileMap;
   project_id: string;
-  settings: ProjectAISettings_Output;
+  settings: ProjectAISettings;
 }
 
 export interface ProjectCapabilityBundleAssignment {
@@ -1065,13 +1062,7 @@ export interface ProjectSkillInstallGrantInfo {
   allowed_skills?: string[];
 }
 
-export interface ProjectSkillInstallGrantMatrix_Input {
-  admin: ProjectSkillActorGrantInfo;
-  pm: ProjectSkillActorGrantInfo;
-  system: ProjectSkillActorGrantInfo;
-}
-
-export interface ProjectSkillInstallGrantMatrix_Output {
+export interface ProjectSkillInstallGrantMatrix {
   admin: ProjectSkillActorGrantInfo;
   pm: ProjectSkillActorGrantInfo;
   system: ProjectSkillActorGrantInfo;
@@ -1106,11 +1097,11 @@ export interface ProjectSkillInstallResponse {
 }
 
 export interface ProjectSkillPolicyInfo {
-  install_grants: ProjectSkillInstallGrantMatrix_Output;
+  install_grants: ProjectSkillInstallGrantMatrix;
 }
 
 export interface ProjectSkillPolicyUpdateRequest {
-  install_grants: ProjectSkillInstallGrantMatrix_Input;
+  install_grants: ProjectSkillInstallGrantMatrix;
 }
 
 export interface ProjectSkillPromotionInfo {
@@ -1820,8 +1811,7 @@ export interface components {
     MetricsData: MetricsData;
     MetricsDataPoint: MetricsDataPoint;
     OrphanedProjectInfo: OrphanedProjectInfo;
-    "PlatformAISettings-Input": PlatformAISettings_Input;
-    "PlatformAISettings-Output": PlatformAISettings_Output;
+    PlatformAISettings: PlatformAISettings;
     PlatformExtensionEntitlementRecord: PlatformExtensionEntitlementRecord;
     PlatformExtensionEntitlementRights: PlatformExtensionEntitlementRights;
     PlatformExtensionGovernanceRecord: PlatformExtensionGovernanceRecord;
@@ -1836,8 +1826,7 @@ export interface components {
     PostRunReviewQueueSummary: PostRunReviewQueueSummary;
     PostRunReviewQueueTypeStats: PostRunReviewQueueTypeStats;
     PostSessionMessageRequest: PostSessionMessageRequest;
-    "ProjectAISettings-Input": ProjectAISettings_Input;
-    "ProjectAISettings-Output": ProjectAISettings_Output;
+    ProjectAISettings: ProjectAISettings;
     ProjectAISettingsResponse: ProjectAISettingsResponse;
     ProjectCapabilityBundleAssignment: ProjectCapabilityBundleAssignment;
     ProjectDetail: ProjectDetail;
@@ -1857,8 +1846,7 @@ export interface components {
     ProjectSkillEvaluationInfo: ProjectSkillEvaluationInfo;
     ProjectSkillFindingInfo: ProjectSkillFindingInfo;
     ProjectSkillInstallGrantInfo: ProjectSkillInstallGrantInfo;
-    "ProjectSkillInstallGrantMatrix-Input": ProjectSkillInstallGrantMatrix_Input;
-    "ProjectSkillInstallGrantMatrix-Output": ProjectSkillInstallGrantMatrix_Output;
+    ProjectSkillInstallGrantMatrix: ProjectSkillInstallGrantMatrix;
     ProjectSkillInstallRequest: ProjectSkillInstallRequest;
     ProjectSkillInstallResponse: ProjectSkillInstallResponse;
     ProjectSkillPolicyInfo: ProjectSkillPolicyInfo;
@@ -1949,8 +1937,8 @@ export interface paths {
     put: { parameters: { path: { provider_id: string } }; requestBody: { content: { "application/json": AIProviderSecretWriteRequest } }; responses: { 200: { content: { "application/json": AIProviderEntry } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/admin/ai/settings": {
-    get: { responses: { 200: { content: { "application/json": PlatformAISettings_Output } } } };
-    put: { requestBody: { content: { "application/json": PlatformAISettings_Input } }; responses: { 200: { content: { "application/json": PlatformAISettings_Output } }; 422: { content: { "application/json": HTTPValidationError } } } };
+    get: { responses: { 200: { content: { "application/json": PlatformAISettings } } } };
+    put: { requestBody: { content: { "application/json": PlatformAISettings } }; responses: { 200: { content: { "application/json": PlatformAISettings } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/admin/invite-codes": {
     get: { responses: { 200: { content: { "application/json": InviteCodeInfo[] } } } };
@@ -2100,7 +2088,7 @@ export interface paths {
   };
   "/api/projects/{project_id}/ai-settings": {
     get: { parameters: { path: { project_id: string } }; responses: { 200: { content: { "application/json": ProjectAISettingsResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
-    put: { parameters: { path: { project_id: string } }; requestBody: { content: { "application/json": ProjectAISettings_Input } }; responses: { 200: { content: { "application/json": ProjectAISettingsResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+    put: { parameters: { path: { project_id: string } }; requestBody: { content: { "application/json": ProjectAISettings } }; responses: { 200: { content: { "application/json": ProjectAISettingsResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/changes": {
     get: { parameters: { path: { project_id: string }; query?: { change_type?: string | null; agent_id?: string | null; triggered_by?: string | null; date_from?: string | null; date_to?: string | null; limit?: number; offset?: number } }; responses: { 200: { content: { "application/json": ChangeRecordPage } }; 422: { content: { "application/json": HTTPValidationError } } } };

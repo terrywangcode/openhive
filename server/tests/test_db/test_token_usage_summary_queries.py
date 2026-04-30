@@ -46,6 +46,18 @@ def _scalar_result(value: str | None) -> MagicMock:
     return result
 
 
+def _model_pricing_result(*, input_price="3.00", output_price="15.00") -> MagicMock:
+    row = MagicMock()
+    row.pricing_source = "default"
+    row.input_price_usd_per_million = input_price
+    row.output_price_usd_per_million = output_price
+    row.cache_read_price_usd_per_million = None
+    row.cache_write_price_usd_per_million = None
+    result = MagicMock()
+    result.scalars.return_value.first.return_value = row
+    return result
+
+
 @pytest.mark.asyncio
 async def test_get_agent_token_usage_summary_returns_rows():
     session = _make_summary_session([
@@ -163,6 +175,7 @@ async def test_record_llm_usage_adds_project_agent_session_and_account_rollups()
     session.execute = AsyncMock(
         side_effect=[
             _scalar_result("pm_user"),
+            _model_pricing_result(),
             MagicMock(),
             MagicMock(),
             MagicMock(),
@@ -187,7 +200,7 @@ async def test_record_llm_usage_adds_project_agent_session_and_account_rollups()
     )
 
     assert session.add.call_count == 1
-    assert session.execute.await_count == 5
+    assert session.execute.await_count == 6
 
 
 @pytest.mark.asyncio
@@ -208,7 +221,7 @@ async def test_bind_trace_llm_usage_to_session_updates_unbound_rows():
     select_result.scalars.return_value.all.return_value = [usage]
 
     session = AsyncMock()
-    session.execute = AsyncMock(side_effect=[select_result, MagicMock(), MagicMock()])
+    session.execute = AsyncMock(side_effect=[select_result, _model_pricing_result(), MagicMock(), MagicMock()])
     session.commit = AsyncMock()
 
     bound_count = await bind_trace_llm_usage_to_session(

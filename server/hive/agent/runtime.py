@@ -1538,6 +1538,7 @@ class HiveAgent:
                 trace_id=get_trace_id(),
                 agent_id=self.config.agent_id,
                 model=self.config.llm.model,
+                provider_id=self.config.llm.provider,
                 input_tokens=usage.input_tokens,
                 output_tokens=usage.output_tokens,
                 cache_read_tokens=usage.cache_read_tokens,

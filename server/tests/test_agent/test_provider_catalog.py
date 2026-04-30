@@ -26,6 +26,10 @@ def test_build_default_provider_catalog_includes_builtin_adapters() -> None:
     assert openai_entry.models == []
     qwen_entry = next(entry for entry in catalog if entry.provider_id == "qwen")
     assert {model.model_id for model in qwen_entry.models} >= {"qwen-plus", "qwen3-max"}
+    qwen_max = next(model for model in qwen_entry.models if model.model_id == "qwen3-max")
+    assert qwen_max.input_price_usd_per_million == 1.6
+    assert qwen_max.output_price_usd_per_million == 6.4
+    assert qwen_max.pricing_source == "default"
 
 
 @pytest.mark.asyncio
@@ -83,6 +87,13 @@ def test_provider_catalog_from_rows_preserves_db_values() -> None:
             model_id="qwen3-max",
             enabled=True,
             display_name="Qwen 3 Max",
+            input_price_usd_per_million=2.0,
+            output_price_usd_per_million=8.0,
+            cache_read_price_usd_per_million=None,
+            cache_write_price_usd_per_million=None,
+            pricing_source="admin",
+            pricing_updated_at=datetime(2026, 4, 15, 12, 2, 30),
+            pricing_updated_by="ou_admin",
             updated_at=datetime(2026, 4, 15, 12, 2, 0),
             updated_by="ou_admin",
         )
@@ -100,6 +111,9 @@ def test_provider_catalog_from_rows_preserves_db_values() -> None:
     assert entry.secret_last_rotated_by == "ou_admin"
     assert entry.models[0].display_name == "Qwen 3 Max"
     assert entry.models[0].context_window == 131072
+    assert entry.models[0].input_price_usd_per_million == 2.0
+    assert entry.models[0].output_price_usd_per_million == 8.0
+    assert entry.models[0].pricing_source == "admin"
 
 
 def test_is_provider_model_enabled_requires_provider_and_model_to_be_enabled() -> None:

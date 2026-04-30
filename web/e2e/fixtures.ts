@@ -22,7 +22,7 @@ import type {
   MarketplaceSourceRecord,
   MetricsData,
   OrphanedProjectInfo,
-  PlatformAISettings_Output,
+  PlatformAISettings,
   PlatformExtensionEntitlementRecord,
   PlatformExtensionGovernanceRecord,
   ProjectDetail,
@@ -426,7 +426,7 @@ export const mockAiProviders: AIProviderEntry[] = [
   },
 ];
 
-export const mockPlatformAiSettings: PlatformAISettings_Output = {
+export const mockPlatformAiSettings: PlatformAISettings = {
   default_profile: "balanced",
   role_defaults: {
     keeper: { profile: "premium" },

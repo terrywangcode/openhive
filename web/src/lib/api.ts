@@ -18,9 +18,8 @@ import type {
   EffectiveAgentAISettings,
   ProjectEffectiveAISettingsSummary,
   InstalledSkillAssignmentInfo,
-  PlatformAISettings_Input,
-  PlatformAISettings_Output,
-  ProjectAISettings_Input,
+  PlatformAISettings,
+  ProjectAISettings,
   ProjectAISettingsResponse,
   ProjectInstalledSkillContentInfo,
   ProjectInstalledSkillContentUpdateRequest,
@@ -273,6 +272,13 @@ function applyProviderCatalogUpdate(
             context_window: currentModel?.context_window ?? null,
             max_output: currentModel?.max_output ?? null,
             base_url: currentModel?.base_url ?? null,
+            input_price_usd_per_million: modelUpdate.input_price_usd_per_million ?? null,
+            output_price_usd_per_million: modelUpdate.output_price_usd_per_million ?? null,
+            cache_read_price_usd_per_million: modelUpdate.cache_read_price_usd_per_million ?? null,
+            cache_write_price_usd_per_million: modelUpdate.cache_write_price_usd_per_million ?? null,
+            pricing_source: deriveMockPricingSource(modelUpdate),
+            pricing_updated_at: updatedAt,
+            pricing_updated_by: "admin",
             updated_at: updatedAt,
             updated_by: "admin",
           };
@@ -280,6 +286,23 @@ function applyProviderCatalogUpdate(
       } satisfies AIProviderEntry;
     })
     .sort((left, right) => left.provider_id.localeCompare(right.provider_id));
+}
+
+function deriveMockPricingSource(modelUpdate: {
+  input_price_usd_per_million?: number | null;
+  output_price_usd_per_million?: number | null;
+  cache_read_price_usd_per_million?: number | null;
+  cache_write_price_usd_per_million?: number | null;
+}): "admin" | "unconfigured" {
+  if (
+    modelUpdate.input_price_usd_per_million == null
+    && modelUpdate.output_price_usd_per_million == null
+    && modelUpdate.cache_read_price_usd_per_million == null
+    && modelUpdate.cache_write_price_usd_per_million == null
+  ) {
+    return "unconfigured";
+  }
+  return "admin";
 }
 
 function applyProviderSecretStateUpdate(
@@ -1186,7 +1209,7 @@ async function resolveE2eMock<T>(
     }
 
     const body = options?.body && typeof options.body === "string"
-      ? JSON.parse(options.body) as ProjectAISettings_Input
+      ? JSON.parse(options.body) as ProjectAISettings
       : mocks.mockProjectAiSettings.settings;
     mocks.mockProjectAiSettings = {
       ...mocks.mockProjectAiSettings,
@@ -2176,6 +2199,10 @@ async function resolveE2eMock<T>(
           model_id: model.model_id,
           enabled: model.enabled ?? true,
           display_name: model.display_name ?? null,
+          input_price_usd_per_million: model.input_price_usd_per_million ?? null,
+          output_price_usd_per_million: model.output_price_usd_per_million ?? null,
+          cache_read_price_usd_per_million: model.cache_read_price_usd_per_million ?? null,
+          cache_write_price_usd_per_million: model.cache_write_price_usd_per_million ?? null,
         })),
       })) } satisfies AIProviderCatalogUpdateRequest;
 
@@ -2232,7 +2259,7 @@ async function resolveE2eMock<T>(
     }
 
     const body = options?.body && typeof options.body === "string"
-      ? JSON.parse(options.body) as PlatformAISettings_Input
+      ? JSON.parse(options.body) as PlatformAISettings
       : mocks.mockPlatformAiSettings;
     mocks.mockPlatformAiSettings = {
       ...mocks.mockPlatformAiSettings,
@@ -2609,7 +2636,7 @@ export const projectsApi = {
       params: { path: { project_id: id } },
     }),
 
-  updateAiSettings: (id: string, data: ProjectAISettings_Input): Promise<ProjectAISettingsResponse> =>
+  updateAiSettings: (id: string, data: ProjectAISettings): Promise<ProjectAISettingsResponse> =>
     apiClient.PUT("/api/projects/{project_id}/ai-settings", {
       params: { path: { project_id: id } },
       body: data,
@@ -3254,10 +3281,10 @@ export const adminApi = {
       params: { path: { provider_id: providerId } },
     }),
 
-  getAiSettings: (): Promise<PlatformAISettings_Output> =>
+  getAiSettings: (): Promise<PlatformAISettings> =>
     apiClient.GET("/api/admin/ai/settings"),
 
-  updateAiSettings: (data: PlatformAISettings_Input): Promise<PlatformAISettings_Output> =>
+  updateAiSettings: (data: PlatformAISettings): Promise<PlatformAISettings> =>
     apiClient.PUT("/api/admin/ai/settings", { body: data }),
 
   listUsers: (): Promise<AuthorizedUser[]> =>

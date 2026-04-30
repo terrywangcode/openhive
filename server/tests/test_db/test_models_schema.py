@@ -285,6 +285,13 @@ def test_llm_provider_model_has_required_fields():
         "model_id",
         "enabled",
         "display_name",
+        "input_price_usd_per_million",
+        "output_price_usd_per_million",
+        "cache_read_price_usd_per_million",
+        "cache_write_price_usd_per_million",
+        "pricing_source",
+        "pricing_updated_at",
+        "pricing_updated_by",
         "updated_by",
         "updated_at",
     ]:

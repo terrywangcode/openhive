@@ -20,7 +20,7 @@ import type {
   AuthorizedUser,
   InviteCodeInfo,
   OrphanedProjectInfo,
-  PlatformAISettings_Output,
+  PlatformAISettings,
 } from "@/types/api";
 
 const baseRun: AgentRunListItem = {
@@ -91,6 +91,13 @@ const baseProviderCatalog: AIProviderEntry[] = [
         context_window: 131072,
         max_output: 8192,
         base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        input_price_usd_per_million: null,
+        output_price_usd_per_million: null,
+        cache_read_price_usd_per_million: null,
+        cache_write_price_usd_per_million: null,
+        pricing_source: "unconfigured",
+        pricing_updated_at: null,
+        pricing_updated_by: null,
         updated_at: "2026-04-10T09:00:00Z",
         updated_by: "admin",
       },
@@ -101,6 +108,13 @@ const baseProviderCatalog: AIProviderEntry[] = [
         context_window: 131072,
         max_output: 8192,
         base_url: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        input_price_usd_per_million: 1.6,
+        output_price_usd_per_million: 6.4,
+        cache_read_price_usd_per_million: null,
+        cache_write_price_usd_per_million: null,
+        pricing_source: "default",
+        pricing_updated_at: "2026-04-10T09:00:00Z",
+        pricing_updated_by: "system",
         updated_at: "2026-04-10T09:00:00Z",
         updated_by: "admin",
       },
@@ -108,7 +122,7 @@ const baseProviderCatalog: AIProviderEntry[] = [
   },
 ];
 
-const basePlatformSettings: PlatformAISettings_Output = {
+const basePlatformSettings: PlatformAISettings = {
   default_profile: "balanced",
   role_defaults: {
     keeper: { profile: "balanced" },
@@ -238,11 +252,19 @@ describe("provider catalog helpers", () => {
               model_id: "qwen-plus",
               enabled: true,
               display_name: "Qwen Plus",
+              input_price_usd_per_million: null,
+              output_price_usd_per_million: null,
+              cache_read_price_usd_per_million: null,
+              cache_write_price_usd_per_million: null,
             },
             {
               model_id: "qwen3-max",
               enabled: false,
               display_name: "Qwen3 Max",
+              input_price_usd_per_million: 1.6,
+              output_price_usd_per_million: 6.4,
+              cache_read_price_usd_per_million: null,
+              cache_write_price_usd_per_million: null,
             },
           ],
         },

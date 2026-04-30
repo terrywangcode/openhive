@@ -341,7 +341,7 @@ def test_list_ai_providers_masks_gateway_managed_secret_metadata():
     assert provider["secret_binding_mode"] == "gateway_managed"
     assert provider["secret_binding_status"] == "configured"
     assert provider["secret_masked_value"] == "********"
-    assert provider["secret_last_rotated_at"] == "2026-04-15T11:45:00"
+    assert provider["secret_last_rotated_at"] == "2026-04-15T11:45:00Z"
     assert provider["secret_last_rotated_by"] == "ou_admin"
     assert "qwen-secret-value" not in resp.text
     assert "secret_binding_error" not in provider
@@ -580,7 +580,7 @@ def test_list_orphaned_projects_returns_only_missing_runtime_configs(tmp_path: P
         "project_name": "Orphaned Proj",
         "pm_user_id": "ou_pm",
         "config_path": "projects/orphaned_proj/config.yaml",
-        "created_at": "2026-04-08T09:07:00",
+        "created_at": "2026-04-08T09:07:00Z",
     }]
 
 
@@ -678,7 +678,7 @@ def test_list_users_includes_activation_expiry_for_pending_users():
     client = TestClient(app)
     resp = client.get("/api/admin/users")
     assert resp.status_code == 200
-    assert resp.json()[0]["activation_expires_at"] == "2026-01-02T10:00:00"
+    assert resp.json()[0]["activation_expires_at"] == "2026-01-02T10:00:00Z"
 
 
 def test_list_users_empty_when_no_users():
@@ -1210,8 +1210,8 @@ def test_get_queen_monitor_status_returns_summary():
     assert data["latest_trace_id"] == "trace-queen-1"
     assert data["failed_runs_last_12"] == 1
     assert data["consecutive_healthy_runs"] == 1
-    assert data["last_non_healthy_at"] == failed_run.started_at.isoformat()
-    assert data["last_failed_at"] == failed_run.started_at.isoformat()
+    assert data["last_non_healthy_at"] == f"{failed_run.started_at.isoformat()}Z"
+    assert data["last_failed_at"] == f"{failed_run.started_at.isoformat()}Z"
     assert data["last_delayed_by_minutes"] is None
     assert data["missed_runs_last_24h"] == 22
 

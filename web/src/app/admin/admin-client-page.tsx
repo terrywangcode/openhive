@@ -44,7 +44,7 @@ import type {
   OrphanedProjectInfo,
   AuthorizedUser,
   InviteCodeInfo,
-  PlatformAISettings_Output,
+  PlatformAISettings,
   QueenMonitorStatus,
   ReissueActivationResponse,
   UpdateUserStatusRequest,
@@ -847,7 +847,7 @@ function PlatformAiSettingsSection() {
   const e2eMocks = useE2eMocks();
   const queryClient = useQueryClient();
   const [isExpanded, setIsExpanded] = useState(false);
-  const [draft, setDraft] = useState<PlatformAISettings_Output | null>(null);
+  const [draft, setDraft] = useState<PlatformAISettings | null>(null);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
 
   const settingsQuery = useQuery({
@@ -868,7 +868,7 @@ function PlatformAiSettingsSection() {
   const isDirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(settings ?? null);
 
   const saveMutation = useMutation({
-    mutationFn: (data: PlatformAISettings_Output) => adminApi.updateAiSettings(data),
+    mutationFn: (data: PlatformAISettings) => adminApi.updateAiSettings(data),
     onSuccess: async (data) => {
       setDraft(data);
       setSaveNotice(t("admin.ai.saveNotice"));
@@ -883,7 +883,7 @@ function PlatformAiSettingsSection() {
   const modelOptions = buildModelOptions(models, t);
   const shouldShowDetails = isExpanded || saveNotice != null || saveMutation.error instanceof ApiError;
 
-  const updateRoleDefault = (role: keyof NonNullable<PlatformAISettings_Output["role_defaults"]>, value: string) => {
+  const updateRoleDefault = (role: keyof NonNullable<PlatformAISettings["role_defaults"]>, value: string) => {
     setDraft((current) => {
       const base = current ?? form;
       if (!base) {
@@ -901,7 +901,7 @@ function PlatformAiSettingsSection() {
 
   const updateProfile = (
     profileName: string,
-    field: keyof NonNullable<PlatformAISettings_Output["profiles"]>[string],
+    field: keyof NonNullable<PlatformAISettings["profiles"]>[string],
     value: string | number | null,
   ) => {
     setDraft((current) => {
@@ -1626,10 +1626,16 @@ function ProviderCatalogSection() {
                                           {model.model_id}
                                         </div>
                                       </div>
-                                      <StatusBadge
-                                        label={model.enabled ? t("admin.providers.models.approved") : t("admin.shared.disabled")}
-                                        tone={model.enabled ? "success" : "warning"}
-                                      />
+                                      <div className="flex flex-wrap justify-end gap-2">
+                                        <StatusBadge
+                                          label={model.enabled ? t("admin.providers.models.approved") : t("admin.shared.disabled")}
+                                          tone={model.enabled ? "success" : "warning"}
+                                        />
+                                        <StatusBadge
+                                          label={formatPricingSource(model.pricing_source, t)}
+                                          tone={pricingSourceTone(model.pricing_source)}
+                                        />
+                                      </div>
                                     </div>
 
                                     {modelWarning ? (
@@ -1674,10 +1680,89 @@ function ProviderCatalogSection() {
                                       />
                                     </div>
 
+                                    <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+                                      <TextField
+                                        label={t("admin.providers.fields.inputPrice", { id: model.model_id })}
+                                        controlSize="sm"
+                                        type="number"
+                                        min="0"
+                                        step="0.000001"
+                                        value={formatPriceInput(model.input_price_usd_per_million)}
+                                        onChange={(event) => updateProvider(provider.provider_id, (current) => ({
+                                          ...current,
+                                          models: (current.models ?? []).map((currentModel) => (
+                                            currentModel.model_id === model.model_id
+                                              ? { ...currentModel, input_price_usd_per_million: parseOptionalPriceInput(event.target.value) }
+                                              : currentModel
+                                          )),
+                                        }))}
+                                        placeholder={t("admin.providers.fields.pricePlaceholder")}
+                                        helperText={t("admin.providers.fields.priceHelper")}
+                                      />
+                                      <TextField
+                                        label={t("admin.providers.fields.outputPrice", { id: model.model_id })}
+                                        controlSize="sm"
+                                        type="number"
+                                        min="0"
+                                        step="0.000001"
+                                        value={formatPriceInput(model.output_price_usd_per_million)}
+                                        onChange={(event) => updateProvider(provider.provider_id, (current) => ({
+                                          ...current,
+                                          models: (current.models ?? []).map((currentModel) => (
+                                            currentModel.model_id === model.model_id
+                                              ? { ...currentModel, output_price_usd_per_million: parseOptionalPriceInput(event.target.value) }
+                                              : currentModel
+                                          )),
+                                        }))}
+                                        placeholder={t("admin.providers.fields.pricePlaceholder")}
+                                        helperText={t("admin.providers.fields.priceHelper")}
+                                      />
+                                      <TextField
+                                        label={t("admin.providers.fields.cacheReadPrice", { id: model.model_id })}
+                                        controlSize="sm"
+                                        type="number"
+                                        min="0"
+                                        step="0.000001"
+                                        value={formatPriceInput(model.cache_read_price_usd_per_million)}
+                                        onChange={(event) => updateProvider(provider.provider_id, (current) => ({
+                                          ...current,
+                                          models: (current.models ?? []).map((currentModel) => (
+                                            currentModel.model_id === model.model_id
+                                              ? { ...currentModel, cache_read_price_usd_per_million: parseOptionalPriceInput(event.target.value) }
+                                              : currentModel
+                                          )),
+                                        }))}
+                                        placeholder={t("admin.providers.fields.pricePlaceholder")}
+                                      />
+                                      <TextField
+                                        label={t("admin.providers.fields.cacheWritePrice", { id: model.model_id })}
+                                        controlSize="sm"
+                                        type="number"
+                                        min="0"
+                                        step="0.000001"
+                                        value={formatPriceInput(model.cache_write_price_usd_per_million)}
+                                        onChange={(event) => updateProvider(provider.provider_id, (current) => ({
+                                          ...current,
+                                          models: (current.models ?? []).map((currentModel) => (
+                                            currentModel.model_id === model.model_id
+                                              ? { ...currentModel, cache_write_price_usd_per_million: parseOptionalPriceInput(event.target.value) }
+                                              : currentModel
+                                          )),
+                                        }))}
+                                        placeholder={t("admin.providers.fields.pricePlaceholder")}
+                                      />
+                                    </div>
+
                                     <div className="mt-4 flex flex-wrap items-center gap-2">
                                       <Chip tone="neutral">{t("admin.providers.models.context", { value: formatNumericValue(language, model.context_window) })}</Chip>
                                       <Chip tone="neutral">{t("admin.providers.models.maxOutput", { value: formatNumericValue(language, model.max_output) })}</Chip>
                                       <Chip tone="neutral">{provider.base_url_override ? t("admin.providers.models.usesProviderOverride") : t("admin.providers.models.endpoint", { value: model.base_url ?? t("admin.shared.default") })}</Chip>
+                                      <Chip tone={model.pricing_source === "unconfigured" ? "warning" : "neutral"}>
+                                        {t("admin.providers.models.pricing", {
+                                          input: formatPriceLabel(model.input_price_usd_per_million),
+                                          output: formatPriceLabel(model.output_price_usd_per_million),
+                                        })}
+                                      </Chip>
                                     </div>
                                   </div>
                                 );
@@ -3073,6 +3158,10 @@ export function buildProviderCatalogUpdateRequest(providers: AIProviderEntry[]):
         model_id: model.model_id,
         enabled: model.enabled ?? true,
         display_name: model.display_name ?? null,
+        input_price_usd_per_million: model.input_price_usd_per_million ?? null,
+        output_price_usd_per_million: model.output_price_usd_per_million ?? null,
+        cache_read_price_usd_per_million: model.cache_read_price_usd_per_million ?? null,
+        cache_write_price_usd_per_million: model.cache_write_price_usd_per_million ?? null,
       })),
     })),
   };
@@ -3080,7 +3169,7 @@ export function buildProviderCatalogUpdateRequest(providers: AIProviderEntry[]):
 
 export function buildProviderUsageWarnings(
   providers: AIProviderEntry[],
-  settings: PlatformAISettings_Output | null,
+  settings: PlatformAISettings | null,
 ): ProviderUsageWarning[] {
   if (!settings) {
     return [];
@@ -3188,6 +3277,48 @@ function formatNumericValue(language: ReturnType<typeof useDashboardLanguage>["l
     return "--";
   }
   return formatDashboardNumber(language, value);
+}
+
+function formatPriceInput(value: number | null | undefined): string {
+  return value == null ? "" : String(value);
+}
+
+function parseOptionalPriceInput(value: string): number | null {
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
+function formatPriceLabel(value: number | null | undefined): string {
+  return value == null ? "--" : `$${value}/M`;
+}
+
+function formatPricingSource(
+  source: string | null | undefined,
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+): string {
+  if (source === "default") {
+    return t("admin.providers.pricing.default");
+  }
+  if (source === "admin") {
+    return t("admin.providers.pricing.configured");
+  }
+  return t("admin.providers.pricing.required");
+}
+
+function pricingSourceTone(
+  source: string | null | undefined,
+): "success" | "warning" | "danger" | "neutral" {
+  if (source === "admin") {
+    return "success";
+  }
+  if (source === "unconfigured") {
+    return "warning";
+  }
+  return "neutral";
 }
 
 function isSecretBindingReady(status: string): boolean {

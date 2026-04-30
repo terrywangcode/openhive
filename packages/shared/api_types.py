@@ -533,6 +533,9 @@ class AIModelCatalogEntry(BaseModel):
     provider_enabled: bool = True
 
 
+PricingSource = Literal["default", "admin", "unconfigured"]
+
+
 class AIProviderModelEntry(BaseModel):
     """One provider-scoped model option exposed in the admin provider catalog."""
 
@@ -542,6 +545,13 @@ class AIProviderModelEntry(BaseModel):
     context_window: int | None = None
     max_output: int | None = None
     base_url: str | None = None
+    input_price_usd_per_million: float | None = Field(default=None, ge=0)
+    output_price_usd_per_million: float | None = Field(default=None, ge=0)
+    cache_read_price_usd_per_million: float | None = Field(default=None, ge=0)
+    cache_write_price_usd_per_million: float | None = Field(default=None, ge=0)
+    pricing_source: PricingSource = "unconfigured"
+    pricing_updated_at: datetime | None = None
+    pricing_updated_by: str | None = None
     updated_at: datetime | None = None
     updated_by: str | None = None
 
@@ -583,6 +593,10 @@ class AIProviderModelUpdate(BaseModel):
     model_id: str = Field(min_length=1, max_length=128)
     enabled: bool = True
     display_name: str | None = Field(default=None, max_length=128)
+    input_price_usd_per_million: float | None = Field(default=None, ge=0)
+    output_price_usd_per_million: float | None = Field(default=None, ge=0)
+    cache_read_price_usd_per_million: float | None = Field(default=None, ge=0)
+    cache_write_price_usd_per_million: float | None = Field(default=None, ge=0)
 
 
 class AIProviderUpdate(BaseModel):

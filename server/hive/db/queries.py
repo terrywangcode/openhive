@@ -21,6 +21,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from hive.agent.model_pricing import default_pricing_for_model, infer_provider_id_for_model
 from hive.db.models import (
     AgentMemoryEntry,
     AgentRun,
@@ -36,6 +37,7 @@ from hive.db.models import (
     Group,
     InviteCode,
     KeeperPairingCode,
+    LLMProviderModel,
     LlmUsage,
     MessageInbox,
     PlatformAuthorizedUser,
@@ -50,13 +52,6 @@ from hive.db.models import (
 logger = structlog.get_logger("hive.db.queries")
 
 _ACCOUNT_ROLLUP_PROJECT_SENTINEL = "__account__"
-
-_MODEL_PRICING_USD_PER_MILLION: dict[str, tuple[Decimal, Decimal]] = {
-    "claude-sonnet-4-6": (Decimal("3.00"), Decimal("15.00")),
-    "claude-haiku-4-5-20251001": (Decimal("1.00"), Decimal("5.00")),
-    "qwen3-max": (Decimal("1.60"), Decimal("6.40")),
-}
-
 
 class ExternalIdentityConflictError(RuntimeError):
     """Raised when one external identity is already bound to another account."""
@@ -355,17 +350,32 @@ async def _get_project_account_scope_id(
 
 def estimate_usage_cost_usd(
     *,
-    model: str,
     input_tokens: int,
     output_tokens: int,
+    input_price_usd_per_million: Decimal | None,
+    output_price_usd_per_million: Decimal | None,
+    cache_read_tokens: int = 0,
+    cache_write_tokens: int = 0,
+    cache_read_price_usd_per_million: Decimal | None = None,
+    cache_write_price_usd_per_million: Decimal | None = None,
 ) -> Decimal | None:
-    pricing = _MODEL_PRICING_USD_PER_MILLION.get(model)
-    if pricing is None:
+    if input_price_usd_per_million is None or output_price_usd_per_million is None:
         return None
-    input_rate, output_rate = pricing
-    input_cost = (Decimal(input_tokens) / Decimal(1_000_000)) * input_rate
-    output_cost = (Decimal(output_tokens) / Decimal(1_000_000)) * output_rate
-    return input_cost + output_cost
+    cost = (Decimal(input_tokens) / Decimal(1_000_000)) * input_price_usd_per_million
+    cost += (Decimal(output_tokens) / Decimal(1_000_000)) * output_price_usd_per_million
+    if cache_read_price_usd_per_million is not None:
+        cost += (Decimal(cache_read_tokens) / Decimal(1_000_000)) * cache_read_price_usd_per_million
+    if cache_write_price_usd_per_million is not None:
+        cost += (Decimal(cache_write_tokens) / Decimal(1_000_000)) * cache_write_price_usd_per_million
+    return cost
+
+
+def _optional_decimal(value: object) -> Decimal | None:
+    if isinstance(value, Decimal):
+        return value
+    if isinstance(value, int | float | str):
+        return Decimal(str(value))
+    return None
 
 
 async def get_project_by_pm_external_identity(
@@ -1842,6 +1852,35 @@ async def _increment_token_usage_rollup(
     await session.execute(stmt)
 
 
+async def _resolve_model_pricing_usd_per_million(
+    session: AsyncSession,
+    *,
+    provider_id: str | None,
+    model: str,
+) -> tuple[Decimal | None, Decimal | None, Decimal | None, Decimal | None]:
+    resolved_provider_id = provider_id or infer_provider_id_for_model(model)
+    stmt = select(LLMProviderModel).where(LLMProviderModel.model_id == model)
+    if resolved_provider_id is not None:
+        stmt = stmt.where(LLMProviderModel.provider_id == resolved_provider_id)
+    result = await session.execute(stmt)
+    row = result.scalars().first()
+    if row is not None:
+        row_model = cast(LLMProviderModel, row)
+        if row_model.pricing_source == "unconfigured":
+            return (None, None, None, None)
+        return (
+            _optional_decimal(row_model.input_price_usd_per_million),
+            _optional_decimal(row_model.output_price_usd_per_million),
+            _optional_decimal(row_model.cache_read_price_usd_per_million),
+            _optional_decimal(row_model.cache_write_price_usd_per_million),
+        )
+
+    default_pricing = default_pricing_for_model(provider_id=resolved_provider_id, model_id=model)
+    if default_pricing is None:
+        return (None, None, None, None)
+    return default_pricing
+
+
 async def record_llm_usage(
     session: AsyncSession,
     *,
@@ -1852,6 +1891,7 @@ async def record_llm_usage(
     model: str,
     input_tokens: int,
     output_tokens: int,
+    provider_id: str | None = None,
     run_id: str | None = None,
     session_id: str | None = None,
     cache_read_tokens: int = 0,
@@ -1881,10 +1921,25 @@ async def record_llm_usage(
         await session.flush()
 
     bucket_start = _token_bucket_start(usage_row.created_at)
-    estimated_cost = estimate_usage_cost_usd(
+    (
+        input_price_usd_per_million,
+        output_price_usd_per_million,
+        cache_read_price_usd_per_million,
+        cache_write_price_usd_per_million,
+    ) = await _resolve_model_pricing_usd_per_million(
+        session,
+        provider_id=provider_id,
         model=model,
+    )
+    estimated_cost = estimate_usage_cost_usd(
         input_tokens=input_tokens,
         output_tokens=output_tokens,
+        cache_read_tokens=cache_read_tokens,
+        cache_write_tokens=cache_write_tokens,
+        input_price_usd_per_million=input_price_usd_per_million,
+        output_price_usd_per_million=output_price_usd_per_million,
+        cache_read_price_usd_per_million=cache_read_price_usd_per_million,
+        cache_write_price_usd_per_million=cache_write_price_usd_per_million,
     )
     await _increment_token_usage_rollup(
         session,
@@ -1981,6 +2036,16 @@ async def bind_trace_llm_usage_to_session(
     for row in rows:
         usage_row = _as_llm_usage_row(row)
         usage_row.session_id = session_id
+        (
+            input_price_usd_per_million,
+            output_price_usd_per_million,
+            cache_read_price_usd_per_million,
+            cache_write_price_usd_per_million,
+        ) = await _resolve_model_pricing_usd_per_million(
+            session,
+            provider_id=None,
+            model=usage_row.model,
+        )
         await _increment_token_usage_rollup(
             session,
             bucket_start=_token_bucket_start(usage_row.created_at),
@@ -1997,9 +2062,14 @@ async def bind_trace_llm_usage_to_session(
             request_count=1,
             error_count=0,
             estimated_cost_usd=estimate_usage_cost_usd(
-                model=usage_row.model,
                 input_tokens=usage_row.input_tokens,
                 output_tokens=usage_row.output_tokens,
+                cache_read_tokens=usage_row.cache_read_tokens,
+                cache_write_tokens=usage_row.cache_write_tokens,
+                input_price_usd_per_million=input_price_usd_per_million,
+                output_price_usd_per_million=output_price_usd_per_million,
+                cache_read_price_usd_per_million=cache_read_price_usd_per_million,
+                cache_write_price_usd_per_million=cache_write_price_usd_per_million,
             ),
         )
 

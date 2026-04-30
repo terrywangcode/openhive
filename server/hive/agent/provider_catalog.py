@@ -5,7 +5,8 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
+from decimal import Decimal
 from inspect import isawaitable
 from typing import Any, Protocol, TypeGuard, cast
 
@@ -20,6 +21,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from hive.agent.model_pricing import default_pricing_for_model
 from hive.agent.providers import MODEL_REGISTRY
 from hive.db.models import LLMProviderCatalog, LLMProviderModel
 from hive.errors import ConfigError
@@ -65,6 +67,13 @@ class _ProviderModelRow(Protocol):
     model_id: str
     enabled: bool
     display_name: str | None
+    input_price_usd_per_million: Decimal | None
+    output_price_usd_per_million: Decimal | None
+    cache_read_price_usd_per_million: Decimal | None
+    cache_write_price_usd_per_million: Decimal | None
+    pricing_source: str
+    pricing_updated_at: datetime | None
+    pricing_updated_by: str | None
     updated_at: datetime | None
     updated_by: str | None
 
@@ -79,6 +88,13 @@ class ProviderModelAvailability(BaseModel):
     context_window: int | None = None
     max_output: int | None = None
     base_url: str | None = None
+    input_price_usd_per_million: float | None = None
+    output_price_usd_per_million: float | None = None
+    cache_read_price_usd_per_million: float | None = None
+    cache_write_price_usd_per_million: float | None = None
+    pricing_source: str = "unconfigured"
+    pricing_updated_at: datetime | None = None
+    pricing_updated_by: str | None = None
     updated_at: datetime | None = None
     updated_by: str | None = None
 
@@ -116,6 +132,7 @@ def build_default_provider_catalog() -> list[ProviderCatalogEntry]:
     models_by_provider: dict[str, list[ProviderModelAvailability]] = defaultdict(list)
     for model_id, info in sorted(MODEL_REGISTRY.items()):
         provider_id = str(info["provider"])
+        pricing = default_pricing_for_model(provider_id=provider_id, model_id=model_id)
         models_by_provider[provider_id].append(
             ProviderModelAvailability(
                 provider_id=provider_id,
@@ -125,6 +142,11 @@ def build_default_provider_catalog() -> list[ProviderCatalogEntry]:
                 context_window=int(info["context_window"]),
                 max_output=int(info["max_output"]),
                 base_url=info.get("base_url"),
+                input_price_usd_per_million=_optional_decimal_to_float(pricing[0] if pricing else None),
+                output_price_usd_per_million=_optional_decimal_to_float(pricing[1] if pricing else None),
+                cache_read_price_usd_per_million=_optional_decimal_to_float(pricing[2] if pricing else None),
+                cache_write_price_usd_per_million=_optional_decimal_to_float(pricing[3] if pricing else None),
+                pricing_source="default" if pricing else "unconfigured",
             )
         )
 
@@ -159,6 +181,7 @@ def provider_catalog_from_rows(
     models_by_provider: dict[str, list[ProviderModelAvailability]] = defaultdict(list)
     for row in model_rows:
         registry_info = MODEL_REGISTRY.get(row.model_id, {})
+        pricing = _pricing_fields_from_row(row)
         models_by_provider[row.provider_id].append(
             ProviderModelAvailability(
                 provider_id=row.provider_id,
@@ -168,6 +191,13 @@ def provider_catalog_from_rows(
                 context_window=int(registry_info["context_window"]) if "context_window" in registry_info else None,
                 max_output=int(registry_info["max_output"]) if "max_output" in registry_info else None,
                 base_url=registry_info.get("base_url"),
+                input_price_usd_per_million=pricing["input_price_usd_per_million"],
+                output_price_usd_per_million=pricing["output_price_usd_per_million"],
+                cache_read_price_usd_per_million=pricing["cache_read_price_usd_per_million"],
+                cache_write_price_usd_per_million=pricing["cache_write_price_usd_per_million"],
+                pricing_source=pricing["pricing_source"],
+                pricing_updated_at=_optional_datetime(getattr(row, "pricing_updated_at", None)),
+                pricing_updated_by=_optional_str(getattr(row, "pricing_updated_by", None)),
                 updated_at=row.updated_at,
                 updated_by=row.updated_by,
             )
@@ -250,6 +280,13 @@ def provider_catalog_to_response(catalog: Sequence[ProviderCatalogEntry]) -> AIP
                         context_window=model.context_window,
                         max_output=model.max_output,
                         base_url=model.base_url,
+                        input_price_usd_per_million=model.input_price_usd_per_million,
+                        output_price_usd_per_million=model.output_price_usd_per_million,
+                        cache_read_price_usd_per_million=model.cache_read_price_usd_per_million,
+                        cache_write_price_usd_per_million=model.cache_write_price_usd_per_million,
+                        pricing_source=model.pricing_source,
+                        pricing_updated_at=model.pricing_updated_at,
+                        pricing_updated_by=model.pricing_updated_by,
                         updated_at=model.updated_at,
                         updated_by=model.updated_by,
                     )
@@ -373,6 +410,48 @@ async def upsert_platform_provider_catalog(
 
             model_row.enabled = model_update.enabled
             model_row.display_name = model_update.display_name or default_model.display_name or default_model.model_id
+            previous_pricing = _pricing_tuple_from_model_row(model_row)
+            previous_pricing_source = getattr(model_row, "pricing_source", None)
+            if _model_update_includes_pricing(model_update):
+                model_row.input_price_usd_per_million = _optional_float_to_decimal(
+                    model_update.input_price_usd_per_million
+                )
+                model_row.output_price_usd_per_million = _optional_float_to_decimal(
+                    model_update.output_price_usd_per_million
+                )
+                model_row.cache_read_price_usd_per_million = _optional_float_to_decimal(
+                    model_update.cache_read_price_usd_per_million
+                )
+                model_row.cache_write_price_usd_per_million = _optional_float_to_decimal(
+                    model_update.cache_write_price_usd_per_million
+                )
+            elif not isinstance(getattr(model_row, "pricing_source", None), str):
+                model_row.input_price_usd_per_million = _optional_float_to_decimal(
+                    default_model.input_price_usd_per_million
+                )
+                model_row.output_price_usd_per_million = _optional_float_to_decimal(
+                    default_model.output_price_usd_per_million
+                )
+                model_row.cache_read_price_usd_per_million = _optional_float_to_decimal(
+                    default_model.cache_read_price_usd_per_million
+                )
+                model_row.cache_write_price_usd_per_million = _optional_float_to_decimal(
+                    default_model.cache_write_price_usd_per_million
+                )
+            model_row.pricing_source = _derive_pricing_source(
+                provider_id=provider_update.provider_id,
+                model_id=default_model.model_id,
+                input_price=model_row.input_price_usd_per_million,
+                output_price=model_row.output_price_usd_per_million,
+                cache_read_price=model_row.cache_read_price_usd_per_million,
+                cache_write_price=model_row.cache_write_price_usd_per_million,
+            )
+            if (
+                _pricing_tuple_from_model_row(model_row) != previous_pricing
+                or model_row.pricing_source != previous_pricing_source
+            ):
+                model_row.pricing_updated_at = datetime.now(UTC).replace(tzinfo=None)
+                model_row.pricing_updated_by = updated_by
             model_row.updated_by = updated_by
             updated_model_rows.append(model_row)
 
@@ -431,6 +510,101 @@ def _optional_str(value: object) -> str | None:
 
 def _optional_datetime(value: object) -> datetime | None:
     return value if isinstance(value, datetime) else None
+
+
+def _optional_decimal_to_float(value: object) -> float | None:
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, int | float):
+        return float(value)
+    return None
+
+
+def _optional_float_to_decimal(value: float | None) -> Decimal | None:
+    if value is None:
+        return None
+    return Decimal(str(value))
+
+
+def _pricing_fields_from_row(row: _ProviderModelRow) -> dict[str, float | str | None]:
+    source = getattr(row, "pricing_source", None)
+    if not isinstance(source, str):
+        default_pricing = default_pricing_for_model(provider_id=row.provider_id, model_id=row.model_id)
+        if default_pricing is None:
+            return {
+                "input_price_usd_per_million": None,
+                "output_price_usd_per_million": None,
+                "cache_read_price_usd_per_million": None,
+                "cache_write_price_usd_per_million": None,
+                "pricing_source": "unconfigured",
+            }
+        return {
+            "input_price_usd_per_million": _optional_decimal_to_float(default_pricing[0]),
+            "output_price_usd_per_million": _optional_decimal_to_float(default_pricing[1]),
+            "cache_read_price_usd_per_million": _optional_decimal_to_float(default_pricing[2]),
+            "cache_write_price_usd_per_million": _optional_decimal_to_float(default_pricing[3]),
+            "pricing_source": "default",
+        }
+    return {
+        "input_price_usd_per_million": _optional_decimal_to_float(getattr(row, "input_price_usd_per_million", None)),
+        "output_price_usd_per_million": _optional_decimal_to_float(getattr(row, "output_price_usd_per_million", None)),
+        "cache_read_price_usd_per_million": _optional_decimal_to_float(
+            getattr(row, "cache_read_price_usd_per_million", None)
+        ),
+        "cache_write_price_usd_per_million": _optional_decimal_to_float(
+            getattr(row, "cache_write_price_usd_per_million", None)
+        ),
+        "pricing_source": source if source in {"default", "admin", "unconfigured"} else "unconfigured",
+    }
+
+
+def _derive_pricing_source(
+    *,
+    provider_id: str,
+    model_id: str,
+    input_price: Decimal | None,
+    output_price: Decimal | None,
+    cache_read_price: Decimal | None,
+    cache_write_price: Decimal | None,
+) -> str:
+    if input_price is None and output_price is None and cache_read_price is None and cache_write_price is None:
+        return "unconfigured"
+    default_pricing = default_pricing_for_model(provider_id=provider_id, model_id=model_id)
+    if default_pricing == (input_price, output_price, cache_read_price, cache_write_price):
+        return "default"
+    return "admin"
+
+
+def _pricing_tuple_from_model_row(
+    row: _ProviderModelRow,
+) -> tuple[Decimal | None, Decimal | None, Decimal | None, Decimal | None]:
+    return (
+        _optional_decimal(getattr(row, "input_price_usd_per_million", None)),
+        _optional_decimal(getattr(row, "output_price_usd_per_million", None)),
+        _optional_decimal(getattr(row, "cache_read_price_usd_per_million", None)),
+        _optional_decimal(getattr(row, "cache_write_price_usd_per_million", None)),
+    )
+
+
+def _optional_decimal(value: object) -> Decimal | None:
+    if isinstance(value, Decimal):
+        return value
+    if isinstance(value, int | float | str):
+        return Decimal(str(value))
+    return None
+
+
+def _model_update_includes_pricing(model_update: object) -> bool:
+    fields_set = getattr(model_update, "model_fields_set", set())
+    return bool(
+        {
+            "input_price_usd_per_million",
+            "output_price_usd_per_million",
+            "cache_read_price_usd_per_million",
+            "cache_write_price_usd_per_million",
+        }
+        & set(fields_set)
+    )
 
 
 def _as_provider_row(row: LLMProviderCatalog) -> _ProviderCatalogRow:

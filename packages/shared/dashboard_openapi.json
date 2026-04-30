@@ -302,6 +302,30 @@
             ],
             "title": "Base Url"
           },
+          "cache_read_price_usd_per_million": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Read Price Usd Per Million"
+          },
+          "cache_write_price_usd_per_million": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Write Price Usd Per Million"
+          },
           "context_window": {
             "anyOf": [
               {
@@ -329,6 +353,18 @@
             "title": "Enabled",
             "type": "boolean"
           },
+          "input_price_usd_per_million": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Price Usd Per Million"
+          },
           "max_output": {
             "anyOf": [
               {
@@ -343,6 +379,51 @@
           "model_id": {
             "title": "Model Id",
             "type": "string"
+          },
+          "output_price_usd_per_million": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Price Usd Per Million"
+          },
+          "pricing_source": {
+            "default": "unconfigured",
+            "enum": [
+              "admin",
+              "default",
+              "unconfigured"
+            ],
+            "title": "Pricing Source",
+            "type": "string"
+          },
+          "pricing_updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pricing Updated At"
+          },
+          "pricing_updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pricing Updated By"
           },
           "updated_at": {
             "anyOf": [
@@ -377,6 +458,30 @@
       "AIProviderModelUpdate": {
         "description": "One admin-submitted provider model update.",
         "properties": {
+          "cache_read_price_usd_per_million": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Read Price Usd Per Million"
+          },
+          "cache_write_price_usd_per_million": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cache Write Price Usd Per Million"
+          },
           "display_name": {
             "anyOf": [
               {
@@ -394,11 +499,35 @@
             "title": "Enabled",
             "type": "boolean"
           },
+          "input_price_usd_per_million": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Price Usd Per Million"
+          },
           "model_id": {
             "maxLength": 128,
             "minLength": 1,
             "title": "Model Id",
             "type": "string"
+          },
+          "output_price_usd_per_million": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Price Usd Per Million"
           }
         },
         "required": [
@@ -4354,56 +4483,7 @@
         "title": "OrphanedProjectInfo",
         "type": "object"
       },
-      "PlatformAISettings-Input": {
-        "description": "Admin-managed platform AI settings and profile catalog.",
-        "properties": {
-          "default_profile": {
-            "maxLength": 64,
-            "minLength": 1,
-            "title": "Default Profile",
-            "type": "string"
-          },
-          "profiles": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/AIProfileDefinition"
-            },
-            "title": "Profiles",
-            "type": "object"
-          },
-          "role_defaults": {
-            "$ref": "#/components/schemas/AIRoleProfileMap"
-          },
-          "updated_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Updated At"
-          },
-          "updated_by": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Updated By"
-          }
-        },
-        "required": [
-          "default_profile"
-        ],
-        "title": "PlatformAISettings",
-        "type": "object"
-      },
-      "PlatformAISettings-Output": {
+      "PlatformAISettings": {
         "description": "Admin-managed platform AI settings and profile catalog.",
         "properties": {
           "default_profile": {
@@ -5158,33 +5238,7 @@
         "title": "PostSessionMessageRequest",
         "type": "object"
       },
-      "ProjectAISettings-Input": {
-        "description": "Project-managed AI profile selection and role overrides.",
-        "properties": {
-          "allowed_profiles": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Allowed Profiles",
-            "type": "array"
-          },
-          "default_profile": {
-            "maxLength": 64,
-            "minLength": 1,
-            "title": "Default Profile",
-            "type": "string"
-          },
-          "role_overrides": {
-            "$ref": "#/components/schemas/AIRoleProfileMap"
-          }
-        },
-        "required": [
-          "default_profile"
-        ],
-        "title": "ProjectAISettings",
-        "type": "object"
-      },
-      "ProjectAISettings-Output": {
+      "ProjectAISettings": {
         "description": "Project-managed AI profile selection and role overrides.",
         "properties": {
           "allowed_profiles": {
@@ -5232,7 +5286,7 @@
             "type": "string"
           },
           "settings": {
-            "$ref": "#/components/schemas/ProjectAISettings-Output"
+            "$ref": "#/components/schemas/ProjectAISettings"
           }
         },
         "required": [
@@ -6040,28 +6094,7 @@
         "title": "ProjectSkillInstallGrantInfo",
         "type": "object"
       },
-      "ProjectSkillInstallGrantMatrix-Input": {
-        "description": "Full actor-role grant matrix for project skill installs.",
-        "properties": {
-          "admin": {
-            "$ref": "#/components/schemas/ProjectSkillActorGrantInfo"
-          },
-          "pm": {
-            "$ref": "#/components/schemas/ProjectSkillActorGrantInfo"
-          },
-          "system": {
-            "$ref": "#/components/schemas/ProjectSkillActorGrantInfo"
-          }
-        },
-        "required": [
-          "admin",
-          "pm",
-          "system"
-        ],
-        "title": "ProjectSkillInstallGrantMatrix",
-        "type": "object"
-      },
-      "ProjectSkillInstallGrantMatrix-Output": {
+      "ProjectSkillInstallGrantMatrix": {
         "description": "Full actor-role grant matrix for project skill installs.",
         "properties": {
           "admin": {
@@ -6323,7 +6356,7 @@
         "description": "Resolved project skill install policy.",
         "properties": {
           "install_grants": {
-            "$ref": "#/components/schemas/ProjectSkillInstallGrantMatrix-Output"
+            "$ref": "#/components/schemas/ProjectSkillInstallGrantMatrix"
           }
         },
         "required": [
@@ -6336,7 +6369,7 @@
         "description": "Full replacement payload for project skill install policy.",
         "properties": {
           "install_grants": {
-            "$ref": "#/components/schemas/ProjectSkillInstallGrantMatrix-Input"
+            "$ref": "#/components/schemas/ProjectSkillInstallGrantMatrix"
           }
         },
         "required": [
@@ -10333,7 +10366,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PlatformAISettings-Output"
+                  "$ref": "#/components/schemas/PlatformAISettings"
                 }
               }
             },
@@ -10352,7 +10385,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PlatformAISettings-Input"
+                "$ref": "#/components/schemas/PlatformAISettings"
               }
             }
           },
@@ -10363,7 +10396,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PlatformAISettings-Output"
+                  "$ref": "#/components/schemas/PlatformAISettings"
                 }
               }
             },
@@ -12824,7 +12857,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ProjectAISettings-Input"
+                "$ref": "#/components/schemas/ProjectAISettings"
               }
             }
           },
