@@ -322,6 +322,18 @@ Before considering a dashboard UI task done, verify:
   product surface?
 - If a new responsive pattern was introduced, was it tested or codified as a
   shared primitive?
+- Has the design regression gate passed when the change affects authenticated
+  dashboard layout, density, mobile interaction targets, or page copy?
+
+Design regression gate:
+
+- Run `npm run test:design` from `web/`.
+- The gate captures mobile dashboard metrics and screenshots under
+  `.artifacts/design-regression/`.
+- It fails if captured mobile dashboard routes introduce horizontal overflow,
+  sub-44px tap targets, or default-state copy above the route threshold.
+- Desktop admin density intentionally remains compact; this gate protects the
+  mobile accessibility and scannability baseline.
 
 ## 13. Escalation Rule
 

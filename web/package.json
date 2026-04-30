@@ -12,7 +12,8 @@
     "lint": "./scripts/with-node.sh eslint",
     "test": "./scripts/with-node.sh vitest run",
     "test:watch": "./scripts/with-node.sh vitest",
-    "test:e2e": "./scripts/with-node.sh playwright test"
+    "test:e2e": "./scripts/with-node.sh playwright test",
+    "test:design": "./scripts/with-node.sh playwright test e2e/design-regression.spec.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.96.1",

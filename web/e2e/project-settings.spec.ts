@@ -12,7 +12,7 @@ test.describe("Project settings page", () => {
 
     await expect(pageCanvas.getByRole("heading", { name: "Configuration", exact: true })).toBeVisible({ timeout: 10000 });
     await expect(channelsSection.getByRole("heading", { name: "Feishu Channels" })).toBeVisible({ timeout: 10000 });
-    await expect(channelsSection.getByText(/These project bots stay separate from the platform GatewayBot/i)).toBeVisible({
+    await expect(channelsSection.getByText(/Project bots stay separate from the onboarding GatewayBot/i)).toBeVisible({
       timeout: 10000,
     });
   });
@@ -28,10 +28,10 @@ test.describe("Project settings page", () => {
     await expect(projectAiSection.getByRole("heading", { name: "Project AI Settings" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("heading", { name: "Project defaults" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("heading", { name: "Allowed profiles" })).toBeVisible({ timeout: 10000 });
-    await expect(projectAiSection.getByText(/Effective runtime settings/i)).toBeVisible({ timeout: 10000 });
+    await expect(projectAiSection.getByRole("heading", { name: "Effective runtime settings" })).toBeVisible({ timeout: 10000 });
     await expect(projectAiSection.getByText("Project role override: premium")).toBeVisible({ timeout: 10000 });
     await expect(projectAiSection.getByText("Project role override: economy")).toBeVisible({ timeout: 10000 });
-    await expect(configurationStatusSection.getByText(/Finish channel setup here, then return to the project console to complete Keeper pairing/i)).toBeVisible({
+    await expect(configurationStatusSection.getByText(/Finish channels here, then return for Keeper pairing/i)).toBeVisible({
       timeout: 10000,
     });
     await expect(configurationStatusSection.getByText("1. Project channel")).toBeVisible({ timeout: 10000 });
