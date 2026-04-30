@@ -23,7 +23,9 @@ import { useSampleWorkspaceState } from "@/lib/sample-workspace-state";
 import { SampleProjectOverview } from "./sample-workspace-sections";
 import type {
   AgentStatus,
+  ChangeRecord,
   ChangeDecisionResult,
+  ChangeRecordPage,
   InstalledSkillAssignmentInfo,
   KeeperPairingCodeInfo,
   PostRunReviewCandidate,
@@ -181,7 +183,8 @@ export default function ProjectDetailPage() {
   const project = sampleWorkspace?.project ?? (e2eMocks ? e2eMocks.mockProjectDetail : projectQuery.data);
   const projectPending = e2eMocks ? false : projectQuery.isPending;
   const projectError = e2eMocks ? null : projectQuery.error;
-  const changes = sampleWorkspace?.auditEntries ?? (e2eMocks ? e2eMocks.mockChanges : changesQuery.data);
+  const changesResponse = sampleWorkspace?.auditEntries ?? (e2eMocks ? e2eMocks.mockChanges : changesQuery.data);
+  const changes: ChangeRecord[] = normalizeChangeRecords(changesResponse);
   const reviewCandidates = sampleWorkspace ? [] : (e2eMocks ? [] : reviewQueueQuery.data ?? []);
   const reviewSummary = sampleWorkspace ? null : (e2eMocks ? null : reviewSummaryQuery.data);
   const channels = sampleWorkspace ? [] : (e2eMocks ? e2eMocks.mockChannels : channelsQuery.data ?? []);
@@ -673,6 +676,13 @@ function SectionHeading({
       <p className="mt-1 text-sm text-[var(--text-secondary)]">{description}</p>
     </div>
   );
+}
+
+function normalizeChangeRecords(changes: ChangeRecord[] | ChangeRecordPage | undefined): ChangeRecord[] {
+  if (!changes) {
+    return [];
+  }
+  return Array.isArray(changes) ? changes : changes.items ?? [];
 }
 
 function ProjectCreatedNotice({
