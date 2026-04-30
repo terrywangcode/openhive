@@ -821,7 +821,7 @@ def test_sync_marketplace_source_imports_remote_catalog(tmp_path: Path) -> None:
         "accepted": True,
         "status": "synced",
         "imported_count": 1,
-        "synced_at": "2026-04-11T09:15:00",
+        "synced_at": "2026-04-11T09:15:00Z",
     }
 
     catalog_response = client.get("/api/extensions/catalog")

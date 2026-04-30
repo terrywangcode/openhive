@@ -2156,7 +2156,7 @@ async def test_list_projects_admin_can_filter_to_archived_only():
         "pipeline_status": None,
         "today_signal_count": 0,
         "pending_signal_count": 0,
-        "created_at": "2026-01-01T00:00:00",
+        "created_at": "2026-01-01T00:00:00Z",
     }]
 
 
@@ -2352,7 +2352,7 @@ async def test_get_project_detail_includes_enabled_extension_assignments(tmp_pat
             "assignment_type": "project",
             "agent_id": None,
             "enabled": True,
-            "assigned_at": "2026-01-02T03:04:05",
+            "assigned_at": "2026-01-02T03:04:05Z",
             "assigned_by": "ou_pm1",
         }
     ]
@@ -2364,7 +2364,7 @@ async def test_get_project_detail_includes_enabled_extension_assignments(tmp_pat
             "assignment_type": "agent",
             "agent_id": "scout:proj1:uuid_gc_group1",
             "enabled": True,
-            "assigned_at": "2026-01-02T03:04:05",
+            "assigned_at": "2026-01-02T03:04:05Z",
             "assigned_by": "ou_pm1",
         }
     ]
