@@ -200,17 +200,30 @@ function MobileCollapsedSettingsSection({
 }) {
   const [open, setOpen] = useState(false);
   const { t } = useDashboardLanguage();
+  const storageKey = `openhive:settings-section:${id}`;
 
   useEffect(() => {
     const openFromHash = () => {
       if (window.location.hash === `#${id}`) {
         setOpen(true);
+        window.localStorage.setItem(storageKey, "open");
       }
     };
+    if (window.localStorage.getItem(storageKey) === "open") {
+      setOpen(true);
+    }
     openFromHash();
     window.addEventListener("hashchange", openFromHash);
     return () => window.removeEventListener("hashchange", openFromHash);
-  }, [id]);
+  }, [id, storageKey]);
+
+  function toggleOpen() {
+    setOpen((current) => {
+      const next = !current;
+      window.localStorage.setItem(storageKey, next ? "open" : "closed");
+      return next;
+    });
+  }
 
   return (
     <section id={id} className="space-y-3 scroll-mt-4 md:contents">
@@ -219,7 +232,7 @@ function MobileCollapsedSettingsSection({
           type="button"
           aria-expanded={open}
           aria-controls={`${id}-body`}
-          onClick={() => setOpen((current) => !current)}
+          onClick={toggleOpen}
           className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 text-left"
         >
           <span className="min-w-0">

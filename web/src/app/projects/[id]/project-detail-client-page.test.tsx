@@ -504,4 +504,59 @@ describe("ProjectDetailPage", () => {
     expect(continuityButtons[0]).toHaveClass("bg-[var(--surface-panel)]");
     expect(continuityButtons[1]).toHaveClass("bg-[var(--text-primary)]");
   });
+
+  it("collapses setup guidance once the project has runtime activity", async () => {
+    const user = userEvent.setup();
+    const projectDetail: ProjectDetail = {
+      agents: [keeper],
+      created_at: "2026-04-10T00:00:00Z",
+      keeper_extension_assignments: [],
+      keeper_installed_skills: ["project-planner"],
+      keeper_skill_assignments: keeperAssignments,
+      pm_user_id: "pm-001",
+      project_id: "proj-001",
+      project_name: "Active project",
+      recent_changes: [],
+      scouts: [],
+      status: "active",
+    };
+
+    reactQueryMocks.useQuery.mockImplementation(({ queryKey }: { queryKey: unknown[] }) => {
+      if (queryKey[0] === "project") {
+        return { data: projectDetail, isPending: false, error: null };
+      }
+      if (queryKey[0] === "changes") {
+        return { data: [] satisfies ChangeRecord[], isPending: false, error: null };
+      }
+      if (queryKey[0] === "post-run-review" && queryKey[2] === "candidates") {
+        return { data: [], isPending: false, error: null };
+      }
+      if (queryKey[0] === "post-run-review" && queryKey[2] === "summary") {
+        return { data: null, isPending: false, error: null };
+      }
+      if (queryKey[0] === "project-channels") {
+        return { data: [], isPending: false, error: null };
+      }
+      if (queryKey[0] === "project-sessions") {
+        return {
+          data: [{ project_id: "proj-001", agent_role: "keeper", source: "web_direct" }],
+          isPending: false,
+          error: null,
+        };
+      }
+      if (queryKey[0] === "project-local-chat-rooms") {
+        return { data: [], isPending: false, error: null };
+      }
+      throw new Error(`Unexpected query key: ${JSON.stringify(queryKey)}`);
+    });
+
+    renderWithDashboardLanguage(<ProjectDetailPage />);
+
+    expect(screen.getByText(/Runtime activity is present/i)).toBeInTheDocument();
+    expect(screen.queryByText("1. Local validation")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Show setup details" }));
+
+    expect(screen.getAllByText("1. Local validation").length).toBeGreaterThan(0);
+  });
 });

@@ -207,6 +207,9 @@ export default function ProjectDetailPage() {
   });
   const setupSteps = getProjectSetupStepViewModels(projectId, setupProgress, t);
   const [setupDetailsExpanded, setSetupDetailsExpanded] = useState(false);
+  const hasRuntimeActivity = setupProgress.metrics.keeperSessionCount > 0
+    || setupProgress.metrics.localRoomCount > 0
+    || (changes?.length ?? 0) > 0;
   const { actionable: actionableReviewCandidates, continuity: continuityReviewCandidates } = partitionReviewCandidates(reviewCandidates);
   const actionableReviewStats = (reviewSummary?.type_stats ?? []).filter((stat) => stat.candidate_type !== "continuity_note");
   const actionablePendingCount = actionableReviewStats.reduce((sum, stat) => sum + (stat.pending_count ?? 0), 0);
@@ -412,6 +415,7 @@ export default function ProjectDetailPage() {
           projectId={projectId}
           setupProgress={setupProgress}
           setupSteps={setupSteps}
+          compact={hasRuntimeActivity && !isNewlyCreated}
           showDetails={showSetupDetails}
           onToggleDetails={() => setSetupDetailsExpanded((current) => !current)}
           pairingCode={pairingCode}
@@ -745,6 +749,7 @@ function ProjectSetupPanel({
   projectId,
   setupProgress,
   setupSteps,
+  compact,
   showDetails,
   onToggleDetails,
   pairingCode,
@@ -758,6 +763,7 @@ function ProjectSetupPanel({
   projectId: string;
   setupProgress: ProjectSetupProgress;
   setupSteps: ProjectSetupStepViewModel[];
+  compact: boolean;
   showDetails: boolean;
   onToggleDetails: () => void;
   pairingCode: KeeperPairingCodeInfo | null;
@@ -771,6 +777,51 @@ function ProjectSetupPanel({
   const { language, t } = useDashboardLanguage();
   const hasChannels = setupProgress.metrics.channelCount > 0;
   const canGeneratePairing = setupProgress.metrics.hasKeeperChannel;
+  const showCompactGuide = compact && !showDetails && !pairingCode && !pairingError;
+
+  if (showCompactGuide) {
+    return (
+      <Surface id="keeper-pairing" padding="compact" className="space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="max-w-3xl">
+            <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("projectOverview.setupChecklist.title")}</h2>
+            <p className="mt-1 text-sm text-[var(--text-secondary)]">
+              {t("projectOverview.setupChecklist.collapsedDescription")}
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <ActionLink href={`/projects/${projectId}/local-chat`} variant="subtle">{t("projectOverview.setupChecklist.openLocalChat")}</ActionLink>
+            <ActionLink href={`/projects/${projectId}/settings`} variant="subtle">{t("projectOverview.setupChecklist.openSettings")}</ActionLink>
+            {canGeneratePairing ? (
+              <Button
+                type="button"
+                variant="primary"
+                onClick={onGeneratePairing}
+                disabled={generatingPairing}
+              >
+                {generatingPairing ? t("projectOverview.shared.generating") : t("projectOverview.pairing.generate")}
+              </Button>
+            ) : null}
+            <Button type="button" variant="ghost" onClick={onToggleDetails}>
+              {t("projectOverview.setupChecklist.showDetails")}
+            </Button>
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Chip tone="neutral">{t("projectOverview.setupChecklist.metricsSessions", { count: setupProgress.metrics.keeperSessionCount })}</Chip>
+          <Chip tone="neutral">{t("projectOverview.setupChecklist.metricsRooms", { count: setupProgress.metrics.localRoomCount })}</Chip>
+          <Chip tone={hasChannels ? "info" : "neutral"}>
+            {t("projectOverview.setupChecklist.metricsChannels", { count: setupProgress.metrics.channelCount })}
+          </Chip>
+          <Chip tone={canGeneratePairing ? "success" : "warning"}>
+            {canGeneratePairing
+              ? t("projectOverview.setupChecklist.keeperChannelReady")
+              : t("projectOverview.setupChecklist.keeperChannelNeeded")}
+          </Chip>
+        </div>
+      </Surface>
+    );
+  }
 
   return (
     <Surface id="keeper-pairing" className="space-y-5">
