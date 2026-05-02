@@ -33,6 +33,9 @@ For clarity:
 - the matching local operator entrypoint for sandbox workflows is
   `make run-sandbox` / `uv run uvicorn hive.container.sandbox_entrypoint:app --port 8091`
   with `HIVE_SANDBOX_URL=http://127.0.0.1:8091`
+- local image-parity checks can instead use `make run-sandbox-container`, which
+  starts the profiled Docker Compose `sandbox` service built from
+  `Dockerfile.sandbox` on the same local port
 - sandbox-backed dev-task workflows now have a real operator-facing surface
   through the authenticated Gateway and dashboard dev-task review APIs, but
   this remains an optional local operator workflow rather than a required

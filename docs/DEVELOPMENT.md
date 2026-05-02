@@ -62,21 +62,34 @@ an older system Node.
 ### Optional Sandbox
 
 If you want the Keeper dev-task workflow locally, start the sandbox API in a
-second terminal:
+second terminal. The fastest source-local loop is:
 
 ```bash
 make run-sandbox
 ```
 
-Equivalent sandbox command:
+Equivalent source-local command:
 
 ```bash
 cd server && uv run uvicorn hive.container.sandbox_entrypoint:app --reload --port 8091
 ```
 
+For a local run that is closer to the production sandbox image, use the Docker
+Compose sandbox profile instead:
+
+```bash
+make run-sandbox-container
+```
+
 Notes:
 
 - set `HIVE_SANDBOX_URL=http://127.0.0.1:8091` in your local env or `.env`
+- `make run-sandbox` is the recommended source-local developer loop because it
+  can directly use local paths and the source checkout
+- `make run-sandbox-container` builds `Dockerfile.sandbox` and starts the
+  profiled `sandbox` service from `docker-compose.yml`; this is better for
+  image-parity checks, but host workspace paths may require archive seeding or
+  an apply relay when the container cannot see the same filesystem path
 - source-local sandbox startup falls back to `.runtime/sandbox/` for task and
   command state when container-only `/sandbox` storage is not writable
 - the canonical current sandbox coding path is the default

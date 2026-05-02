@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import ProjectDevTasksPage from "./page";
+import ProjectDevTasksPage, { shouldRetryDevTasksQuery } from "./page";
 import type {
   DevTaskRuntimeEventPage,
   ProjectDetail,
@@ -279,8 +279,20 @@ describe("ProjectDevTasksPage", () => {
 
     expect(await screen.findByRole("heading", { name: "Sandbox API is offline" })).toBeInTheDocument();
     expect(screen.getByText("make run-sandbox")).toBeInTheDocument();
+    expect(screen.getByText("make run-sandbox-container")).toBeInTheDocument();
     expect(screen.getByText("curl http://localhost:8091/healthz")).toBeInTheDocument();
     expect(screen.getByText(/Sandbox unavailable: All connection attempts failed/)).toBeInTheDocument();
+  });
+
+  it("does not automatically retry sandbox-unavailable list failures", () => {
+    expect(
+      shouldRetryDevTasksQuery(
+        0,
+        new MockApiError(503, "Sandbox unavailable: All connection attempts failed"),
+      ),
+    ).toBe(false);
+    expect(shouldRetryDevTasksQuery(0, new Error("temporary gateway failure"))).toBe(true);
+    expect(shouldRetryDevTasksQuery(1, new Error("temporary gateway failure"))).toBe(false);
   });
 
   it("submits a rejection decision through the project API", async () => {

@@ -37,7 +37,9 @@ export default function ProjectDevTasksPage() {
     queryKey: ["project-dev-tasks", projectId],
     queryFn: () => projectsApi.listDevTasks(projectId, { limit: 100 }),
     enabled: !!project && project.status !== "archived",
-    refetchInterval: 5_000,
+    refetchInterval: (query) => query.state.error ? false : 5_000,
+    refetchOnWindowFocus: false,
+    retry: shouldRetryDevTasksQuery,
   });
 
   const preferredTaskId = useMemo(
@@ -166,9 +168,22 @@ export default function ProjectDevTasksPage() {
                 {t("devTasks.page.sandboxSetupTitle")}
               </div>
               <div className="mt-3 grid gap-2">
-                <code className="block overflow-x-auto rounded-[0.75rem] bg-[var(--surface-panel)] px-3 py-2 font-mono text-xs text-[var(--text-primary)]">
-                  {t("devTasks.page.sandboxRunCommand")}
-                </code>
+                <div>
+                  <p className="mb-1 text-xs font-medium text-[var(--text-tertiary)]">
+                    {t("devTasks.page.sandboxSourceLocalLabel")}
+                  </p>
+                  <code className="block overflow-x-auto rounded-[0.75rem] bg-[var(--surface-panel)] px-3 py-2 font-mono text-xs text-[var(--text-primary)]">
+                    {t("devTasks.page.sandboxRunCommand")}
+                  </code>
+                </div>
+                <div>
+                  <p className="mb-1 text-xs font-medium text-[var(--text-tertiary)]">
+                    {t("devTasks.page.sandboxContainerLabel")}
+                  </p>
+                  <code className="block overflow-x-auto rounded-[0.75rem] bg-[var(--surface-panel)] px-3 py-2 font-mono text-xs text-[var(--text-primary)]">
+                    {t("devTasks.page.sandboxContainerCommand")}
+                  </code>
+                </div>
                 <code className="block overflow-x-auto rounded-[0.75rem] bg-[var(--surface-panel)] px-3 py-2 font-mono text-xs text-[var(--text-primary)]">
                   {t("devTasks.page.sandboxHealthCommand")}
                 </code>
@@ -315,6 +330,10 @@ export function isSandboxUnavailableError(error: unknown): boolean {
     && error.status === 503
     && formatErrorMessage(error).toLowerCase().includes("sandbox unavailable")
   );
+}
+
+export function shouldRetryDevTasksQuery(failureCount: number, error: unknown): boolean {
+  return !isSandboxUnavailableError(error) && failureCount < 1;
 }
 
 function formatErrorMessage(error: unknown): string {

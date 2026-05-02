@@ -219,17 +219,23 @@ Expected response:
 ## Optional: run the sandbox
 
 If you want Keeper-driven dev-task workflows locally, start the sandbox API in a
-second terminal:
+second terminal. For the fastest source-local loop:
 
 ```bash
 make run-sandbox
 ```
 
-Or directly:
+Or directly from the backend directory:
 
 ```bash
 cd server
 uv run uvicorn hive.container.sandbox_entrypoint:app --reload --port 8091
+```
+
+For a containerized local run that matches the sandbox image more closely:
+
+```bash
+make run-sandbox-container
 ```
 
 Verify the sandbox:
@@ -250,6 +256,11 @@ Notes:
   baseline backend + dashboard setup.
 - If you do not need Keeper dev-task workflows, you can skip this step.
 - `HIVE_SANDBOX_URL` should point at the sandbox API address shown above.
+- `make run-sandbox` is best for source-local dogfooding because the sandbox can
+  directly see local paths and the checkout.
+- `make run-sandbox-container` is better for container image parity. When the
+  container cannot see an operator host path, dev tasks must use workspace
+  archive seeding or a configured apply relay to apply changes back safely.
 - source-local sandbox startup stores task and command runtime state under
   `.runtime/sandbox/` when container-only `/sandbox` storage is not writable.
 - the canonical current coding path is the default
@@ -421,4 +432,4 @@ See [`docs/operations.md`](operations.md) for restore steps and health-check com
 | `401 Not authenticated` on the dashboard | Clear stale cookies, then log in again |
 | `next/font` or Google Fonts build failures | The current dashboard build is offline-safe; ensure you are on the updated code and rerun `npm run build` |
 | `asyncpg.exceptions.ConnectionDoesNotExistError` | PostgreSQL is not running — use `docker compose up -d postgres` |
-| Keeper dev tasks cannot reach the sandbox | Confirm `make run-sandbox` is running on port `8091` and `HIVE_SANDBOX_URL=http://127.0.0.1:8091` in `.env` |
+| Keeper dev tasks cannot reach the sandbox | Confirm `make run-sandbox` or `make run-sandbox-container` is running on port `8091` and `HIVE_SANDBOX_URL=http://127.0.0.1:8091` in `.env` |

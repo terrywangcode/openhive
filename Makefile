@@ -1,4 +1,4 @@
-.PHONY: run run-sandbox test lint format migrate migrate-new dev-web build-web sync-types dev install db db-stop stop restart k8s-validate k8s-preview-plan k8s-preview-install validate validate-full validate-ci validate-release validate-release-live-backend validate-release-scan verify-api eval-core eval-smoke eval-live eval-agent-scenarios eval-dogfooding-core eval-report eval-generate-benchmark eval-live-benchmark eval-sample-workspaces eval-benchmark-samples eval-benchmark-sample-report eval-benchmark-trends eval-benchmark-suite kb-check kb-check-strict kb-check-all kb-snapshot kb-new-answer kb-new-audit
+.PHONY: run run-sandbox run-sandbox-container test lint format migrate migrate-new dev-web build-web sync-types dev install db db-stop stop restart k8s-validate k8s-preview-plan k8s-preview-install validate validate-full validate-ci validate-release validate-release-live-backend validate-release-scan verify-api eval-core eval-smoke eval-live eval-agent-scenarios eval-dogfooding-core eval-report eval-generate-benchmark eval-live-benchmark eval-sample-workspaces eval-benchmark-samples eval-benchmark-sample-report eval-benchmark-trends eval-benchmark-suite kb-check kb-check-strict kb-check-all kb-snapshot kb-new-answer kb-new-audit
 
 # === Backend ===
 run:
@@ -6,6 +6,9 @@ run:
 
 run-sandbox:
 	cd server && uv run uvicorn hive.container.sandbox_entrypoint:app --reload --port 8091
+
+run-sandbox-container:
+	docker compose --profile sandbox up -d sandbox
 
 test:
 	cd server && uv run pytest tests/ -v --tb=short -m "not integration"
