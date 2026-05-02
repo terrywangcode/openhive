@@ -17,19 +17,34 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/projects/proj-123/dev-tasks",
 }));
 
-const { projectsApi } = vi.hoisted(() => ({
-  projectsApi: {
-    get: vi.fn(),
-    listDevTasks: vi.fn(),
-    getDevTask: vi.fn(),
-    listDevTaskArtifacts: vi.fn(),
-    getDevTaskArtifactContent: vi.fn(),
-    listDevTaskRuntimeEvents: vi.fn(),
-    approveDevTask: vi.fn(),
-  },
-}));
+const { MockApiError, projectsApi } = vi.hoisted(() => {
+  class MockApiError extends Error {
+    constructor(
+      public readonly status: number,
+      message: string,
+      public readonly detail?: unknown,
+    ) {
+      super(message);
+      this.name = "ApiError";
+    }
+  }
+
+  return {
+    MockApiError,
+    projectsApi: {
+      get: vi.fn(),
+      listDevTasks: vi.fn(),
+      getDevTask: vi.fn(),
+      listDevTaskArtifacts: vi.fn(),
+      getDevTaskArtifactContent: vi.fn(),
+      listDevTaskRuntimeEvents: vi.fn(),
+      approveDevTask: vi.fn(),
+    },
+  };
+});
 
 vi.mock("@/lib/api", () => ({
+  ApiError: MockApiError,
   projectsApi,
 }));
 
@@ -255,6 +270,17 @@ describe("ProjectDevTasksPage", () => {
     expect(screen.getByText("Patch is waiting for PM review.")).toBeInTheDocument();
     expect(await screen.findByText("Implemented a project review surface and approval controls.")).toBeInTheDocument();
     expect(await screen.findByText(/diff --git a\/web\/src\/components\/project-workspace-tabs\.tsx/i)).toBeInTheDocument();
+  });
+
+  it("explains how to recover when the sandbox API is unavailable", async () => {
+    projectsApi.listDevTasks.mockRejectedValue(new MockApiError(503, "Sandbox unavailable: All connection attempts failed"));
+
+    renderWithClient(<ProjectDevTasksPage />);
+
+    expect(await screen.findByRole("heading", { name: "Sandbox API is offline" })).toBeInTheDocument();
+    expect(screen.getByText("make run-sandbox")).toBeInTheDocument();
+    expect(screen.getByText("curl http://localhost:8091/healthz")).toBeInTheDocument();
+    expect(screen.getByText(/Sandbox unavailable: All connection attempts failed/)).toBeInTheDocument();
   });
 
   it("submits a rejection decision through the project API", async () => {

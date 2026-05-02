@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { DevTaskReviewPanel } from "./dev-task-review-panel";
@@ -118,5 +118,35 @@ describe("DevTaskReviewPanel", () => {
 
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(onReject).not.toHaveBeenCalled();
+  });
+
+  it("keeps the confirmation open and shows the API error when approval fails", async () => {
+    const user = userEvent.setup();
+    const onApprove = vi.fn(async () => {
+      throw new Error("Sandbox unavailable: All connection attempts failed");
+    });
+
+    render(
+      <DevTaskReviewPanel
+        tasks={tasks}
+        selectedTaskId="task-002"
+        onSelectTask={vi.fn()}
+        artifacts={[] satisfies DevTaskArtifactInfo[]}
+        summaryArtifact={null as DevTaskArtifactContent | null}
+        patchArtifact={null as DevTaskArtifactContent | null}
+        runtimeEvents={[]}
+        busy={false}
+        onApprove={onApprove}
+        onReject={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Approve patch" }));
+    const dialog = screen.getByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Approve patch" }));
+
+    await waitFor(() => expect(onApprove).toHaveBeenCalledWith("task-002"));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Sandbox unavailable: All connection attempts failed");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 });

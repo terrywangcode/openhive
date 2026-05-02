@@ -7,12 +7,13 @@ import { DevTaskReviewPanel } from "@/components/dev-task-review-panel";
 import { ProjectReadOnlyBanner } from "@/components/project-read-only-banner";
 import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
 import { ActionLink } from "@/components/ui/action-link";
+import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageLoader } from "@/components/ui/page-loader";
 import { Surface } from "@/components/ui/surface";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
-import { projectsApi } from "@/lib/api";
+import { ApiError, projectsApi } from "@/lib/api";
 
 export default function ProjectDevTasksPage() {
   const params = useParams();
@@ -26,7 +27,13 @@ export default function ProjectDevTasksPage() {
     queryFn: () => projectsApi.get(projectId),
   });
 
-  const { data: tasks, isPending: tasksPending, error: tasksError } = useQuery({
+  const {
+    data: tasks,
+    isPending: tasksPending,
+    isFetching: tasksFetching,
+    error: tasksError,
+    refetch: refetchTasks,
+  } = useQuery({
     queryKey: ["project-dev-tasks", projectId],
     queryFn: () => projectsApi.listDevTasks(projectId, { limit: 100 }),
     enabled: !!project && project.status !== "archived",
@@ -106,13 +113,76 @@ export default function ProjectDevTasksPage() {
     );
   }
 
-  if (projectError || tasksError || !project) {
+  if (projectError || !project) {
     return (
       <EmptyState
         title={t("devTasks.page.failedTitle")}
         description={t("devTasks.page.failedDescription")}
         tone="danger"
       />
+    );
+  }
+
+  if (tasksError && project.status !== "archived") {
+    const sandboxUnavailable = isSandboxUnavailableError(tasksError);
+    return (
+      <ProjectWorkspaceShell
+        project={project}
+        projectId={projectId}
+        title={project.project_name}
+        subtitle={t("devTasks.page.subtitle")}
+        actions={(
+          <>
+            <ActionLink href={`/projects/${projectId}/prompts`} variant="subtle" className="flex-1 justify-center sm:flex-none">
+              {t("devTasks.page.openPrompts")}
+            </ActionLink>
+            <ActionLink href={`/projects/${projectId}/runs`} variant="subtle" className="flex-1 justify-center sm:flex-none">
+              {t("devTasks.page.openRuns")}
+            </ActionLink>
+          </>
+        )}
+      >
+        <Surface className="space-y-4">
+          <EmptyState
+            title={sandboxUnavailable ? t("devTasks.page.sandboxUnavailableTitle") : t("devTasks.page.failedTitle")}
+            description={sandboxUnavailable ? t("devTasks.page.sandboxUnavailableDescription") : t("devTasks.page.failedDescription")}
+            tone="danger"
+            actions={(
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={tasksFetching}
+                onClick={() => {
+                  void refetchTasks();
+                }}
+              >
+                {tasksFetching ? t("devTasks.page.retrying") : t("devTasks.page.retry")}
+              </Button>
+            )}
+          />
+          {sandboxUnavailable ? (
+            <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-4 py-4 text-left">
+              <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+                {t("devTasks.page.sandboxSetupTitle")}
+              </div>
+              <div className="mt-3 grid gap-2">
+                <code className="block overflow-x-auto rounded-[0.75rem] bg-[var(--surface-panel)] px-3 py-2 font-mono text-xs text-[var(--text-primary)]">
+                  {t("devTasks.page.sandboxRunCommand")}
+                </code>
+                <code className="block overflow-x-auto rounded-[0.75rem] bg-[var(--surface-panel)] px-3 py-2 font-mono text-xs text-[var(--text-primary)]">
+                  {t("devTasks.page.sandboxHealthCommand")}
+                </code>
+              </div>
+              <p className="mt-3 text-sm leading-6 text-[var(--text-secondary)]">
+                {t("devTasks.page.sandboxConfigHint")}
+              </p>
+              <p className="mt-3 break-words text-xs text-[var(--danger-primary)]">
+                {t("devTasks.page.gatewayErrorLabel")}: {formatErrorMessage(tasksError)}
+              </p>
+            </div>
+          ) : null}
+        </Surface>
+      </ProjectWorkspaceShell>
     );
   }
 
@@ -226,11 +296,30 @@ export default function ProjectDevTasksPage() {
             patchArtifact={patchArtifact ?? null}
             runtimeEvents={runtimeEvents?.items ?? []}
             busy={approvalMutation.isPending}
-            onApprove={(taskId) => approvalMutation.mutate({ taskId, approved: true })}
-            onReject={(taskId) => approvalMutation.mutate({ taskId, approved: false })}
+            onApprove={async (taskId) => {
+              await approvalMutation.mutateAsync({ taskId, approved: true });
+            }}
+            onReject={async (taskId) => {
+              await approvalMutation.mutateAsync({ taskId, approved: false });
+            }}
           />
         )}
       </Surface>
     </ProjectWorkspaceShell>
   );
+}
+
+export function isSandboxUnavailableError(error: unknown): boolean {
+  return (
+    error instanceof ApiError
+    && error.status === 503
+    && formatErrorMessage(error).toLowerCase().includes("sandbox unavailable")
+  );
+}
+
+function formatErrorMessage(error: unknown): string {
+  if (error instanceof Error && error.message.length > 0) {
+    return error.message;
+  }
+  return "Unknown error";
 }

@@ -27,8 +27,8 @@ type DevTaskReviewPanelProps = {
   patchArtifact: DevTaskArtifactContent | null;
   runtimeEvents: DevTaskRuntimeEventInfo[];
   busy: boolean;
-  onApprove: (taskId: string) => void;
-  onReject: (taskId: string) => void;
+  onApprove: (taskId: string) => Promise<void> | void;
+  onReject: (taskId: string) => Promise<void> | void;
 };
 
 export function DevTaskReviewPanel({
@@ -350,11 +350,12 @@ export function DevTaskReviewPanel({
             : t("devTasks.panel.dialog.rejecting")}
           cancelLabel={t("devTasks.panel.dialog.cancel")}
           onClose={() => setDecisionDialog(null)}
-          onConfirm={() => {
+          errorFallbackMessage={t("devTasks.panel.dialog.decisionFailed")}
+          onConfirm={async () => {
             if (decisionDialog === "approve") {
-              onApprove(selectedTask.id);
+              await onApprove(selectedTask.id);
             } else {
-              onReject(selectedTask.id);
+              await onReject(selectedTask.id);
             }
           }}
         />
