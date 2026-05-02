@@ -3268,6 +3268,36 @@ async def _get_project_for_user(
     return project
 
 
+def _minimal_project_config_from_row(project: Project) -> dict[str, object]:
+    """Build the smallest config-shaped payload needed by config-backed read APIs."""
+    project_row = _as_project_row(project)
+    return {
+        "project": {
+            "id": project_row.id,
+            "name": project_row.name,
+            "status": project_row.status,
+        },
+        "pm_user_id": project_row.pm_user_id,
+    }
+
+
+def _load_project_config_or_defaults(
+    project_id: str,
+    *,
+    workspace: Path,
+    project: Project,
+) -> dict[str, object]:
+    """Load config.yaml, falling back to DB-backed defaults for legacy partial projects."""
+    try:
+        return cast(dict[str, object], load_project_config(project_id, workspace=workspace))
+    except NotFoundError:
+        logger.info(
+            "projects.project_config_missing_using_defaults",
+            project_id=project_id,
+        )
+        return _minimal_project_config_from_row(project)
+
+
 @dataclass(frozen=True)
 class _ProjectPostRunReviewServices:
     """Scoped post-run review services bound to one project request."""
@@ -3497,9 +3527,18 @@ async def _resolve_project_agent_ai_settings(
     project_id: str,
     agent: Agent,
     workspace: Path,
+    project: Project | None = None,
 ) -> EffectiveAgentAISettings:
     platform_settings = await get_platform_ai_settings(session)
-    project_config = load_project_config(project_id, workspace=workspace)
+    project_config = (
+        _load_project_config_or_defaults(
+            project_id,
+            workspace=workspace,
+            project=project,
+        )
+        if project is not None
+        else load_project_config(project_id, workspace=workspace)
+    )
     project_settings = project_ai_settings_from_config(
         project_config,
         platform_settings=platform_settings,
@@ -3760,10 +3799,14 @@ async def get_project_ai_settings(
     workspace: Path = Depends(get_workspace),
 ):
     """Return the canonical project AI settings plus platform profile options."""
-    await _get_project_for_user(project_id, current_user, session)
+    project = await _get_project_for_user(project_id, current_user, session)
 
     try:
-        project_config = load_project_config(project_id, workspace=workspace)
+        project_config = _load_project_config_or_defaults(
+            project_id,
+            workspace=workspace,
+            project=project,
+        )
         platform_settings = await get_platform_ai_settings(session)
         return build_project_ai_settings_response(
             project_id,
@@ -3785,7 +3828,7 @@ async def update_project_ai_settings(
     """Persist the project's canonical AI settings block into config.yaml."""
     import yaml
 
-    await _get_project_for_user(
+    project = await _get_project_for_user(
         project_id,
         current_user,
         session,
@@ -3796,12 +3839,17 @@ async def update_project_ai_settings(
     try:
         platform_settings = await get_platform_ai_settings(session)
         validated_settings = validate_project_ai_settings(request, platform_settings)
-        project_config = load_project_config(project_id, workspace=workspace)
+        project_config = _load_project_config_or_defaults(
+            project_id,
+            workspace=workspace,
+            project=project,
+        )
         updated_config = apply_project_ai_settings_to_config(project_config, validated_settings)
     except ConfigError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     config_path = workspace / project_id / "config.yaml"
+    config_path.parent.mkdir(parents=True, exist_ok=True)
     config_path.write_text(
         yaml.dump(updated_config, allow_unicode=True, sort_keys=False),
         encoding="utf-8",
@@ -3843,11 +3891,15 @@ async def get_project_effective_ai_settings_summary(
     workspace: Path = Depends(get_workspace),
 ):
     """Return a grouped effective AI settings preview for a project."""
-    await _get_project_for_user(project_id, current_user, session)
+    project = await _get_project_for_user(project_id, current_user, session)
 
     try:
         platform_settings = await get_platform_ai_settings(session)
-        project_config = load_project_config(project_id, workspace=workspace)
+        project_config = _load_project_config_or_defaults(
+            project_id,
+            workspace=workspace,
+            project=project,
+        )
         project_settings = project_ai_settings_from_config(
             project_config,
             platform_settings=platform_settings,
@@ -3928,7 +3980,7 @@ async def get_effective_agent_ai_settings(
     workspace: Path = Depends(get_workspace),
 ):
     """Return the fully resolved AI settings for one Keeper or Scout agent."""
-    await _get_project_for_user(project_id, current_user, session)
+    project = await _get_project_for_user(project_id, current_user, session)
 
     try:
         agent = await _get_agent_for_project(session, project_id=project_id, agent_id=agent_id)
@@ -3937,6 +3989,7 @@ async def get_effective_agent_ai_settings(
             project_id=project_id,
             agent=agent,
             workspace=workspace,
+            project=project,
         )
     except ConfigError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -5897,9 +5950,16 @@ async def list_project_skill_catalog(
     from hive.skills.assignment_policy import list_installable_skills
     from hive.skills.registry import SkillRegistry
 
-    await _get_project_for_user(project_id, current_user, session)
+    project = await _get_project_for_user(project_id, current_user, session)
     actor_role = cast(Literal["pm", "admin", "system"], current_user.get("role") or "pm")
-    project_config = load_project_config(project_id, workspace=workspace)
+    try:
+        project_config = _load_project_config_or_defaults(
+            project_id,
+            workspace=workspace,
+            project=project,
+        )
+    except ConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     project_root = workspace / project_id
     registry = SkillRegistry.for_project(project_root)
 
@@ -5947,10 +6007,17 @@ async def get_project_skill_policy(
     workspace: Path = Depends(get_workspace),
 ):
     """Return the resolved actor-aware Keeper/Scout install grant policy. Admin-only compatibility lane."""
-    await _get_project_for_user(project_id, current_user, session)
+    project = await _get_project_for_user(project_id, current_user, session)
     if current_user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Only admins may inspect project skill policy")
-    project_config = load_project_config(project_id, workspace=workspace)
+    try:
+        project_config = _load_project_config_or_defaults(
+            project_id,
+            workspace=workspace,
+            project=project,
+        )
+    except ConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return _build_skill_policy_response(project_config)
 
 
@@ -5973,10 +6040,18 @@ async def update_project_skill_policy(
     if current_user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Only admins may update project skill policy")
 
-    project_config = load_project_config(project_id, workspace=workspace)
+    try:
+        project_config = _load_project_config_or_defaults(
+            project_id,
+            workspace=workspace,
+            project=project,
+        )
+    except ConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     project_config.setdefault("skill_policy", {})["install_grants"] = _serialize_skill_policy_update(request)
 
     project_dir = workspace / project_id
+    project_dir.mkdir(parents=True, exist_ok=True)
     (project_dir / "config.yaml").write_text(
         yaml.dump(project_config, allow_unicode=True, sort_keys=False),
         encoding="utf-8",

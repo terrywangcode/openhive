@@ -2449,6 +2449,39 @@ skill_policy:
     assert [item["skill_name"] for item in spoof_body["items"]] == ["keeper-planner"]
 
 
+def test_project_skill_catalog_uses_defaults_when_config_missing(tmp_path: Path):
+    project_dir = tmp_path / "proj1"
+    keeper_skill = project_dir / "skills" / "promoted" / "keeper-planner"
+    (keeper_skill / "scripts").mkdir(parents=True)
+    (keeper_skill / "SKILL.md").write_text(
+        "---\nname: keeper-planner\nversion: 1.0.0\ndescription: keeper\nskill_type: handler\n"
+        "compatible_agent_roles:\n  - keeper\n---\n",
+        encoding="utf-8",
+    )
+    (keeper_skill / "scripts" / "run.py").write_text("print('ok')\n", encoding="utf-8")
+
+    session = AsyncMock()
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_admin", "role": "admin"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: tmp_path
+
+    with patch.object(
+        projects_api,
+        "_get_project_for_user",
+        AsyncMock(return_value=_make_project(id="proj1", pm_user_id="pm_bob")),
+    ):
+        client = TestClient(app)
+        resp = client.get("/api/projects/proj1/skills/catalog", params={"target_agent_role": "keeper"})
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["actor_role"] == "admin"
+    assert body["total"] == 1
+    assert body["items"][0]["skill_name"] == "keeper-planner"
+
+
 def test_get_project_skill_policy_returns_resolved_matrix(tmp_path: Path):
     import yaml
 
@@ -2499,6 +2532,32 @@ def test_get_project_skill_policy_returns_resolved_matrix(tmp_path: Path):
     }
     assert body["install_grants"]["admin"]["keeper"]["allow_override"] is True
     assert body["install_grants"]["admin"]["scout"]["allow_any"] is True
+
+
+def test_get_project_skill_policy_uses_defaults_when_config_missing(tmp_path: Path):
+    session = AsyncMock()
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_admin", "role": "admin"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: tmp_path
+
+    with patch.object(
+        projects_api,
+        "_get_project_for_user",
+        AsyncMock(return_value=_make_project(id="proj1", pm_user_id="pm_bob")),
+    ):
+        client = TestClient(app)
+        resp = client.get("/api/projects/proj1/skill-policy")
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["install_grants"]["pm"]["keeper"] == {
+        "allow_any": False,
+        "allow_override": False,
+        "allowed_skills": [],
+    }
+    assert body["install_grants"]["admin"]["keeper"]["allow_any"] is True
 
 
 def test_get_project_skill_policy_requires_admin(tmp_path: Path):
@@ -3542,6 +3601,32 @@ def test_get_project_ai_settings_returns_platform_profiles(tmp_path):
     assert "premium" in data["available_profiles"]
 
 
+def test_get_project_ai_settings_uses_defaults_when_config_missing(tmp_path):
+    session = AsyncMock()
+    session.get = AsyncMock(return_value=None)
+    session.execute.return_value = _scalar_result([])
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "pm_bob", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: tmp_path
+
+    with patch.object(
+        projects_api,
+        "_get_project_for_user",
+        AsyncMock(return_value=_make_project(id="proj1", pm_user_id="pm_bob")),
+    ):
+        client = TestClient(app)
+        resp = client.get("/api/projects/proj1/ai-settings")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["project_id"] == "proj1"
+    assert data["settings"]["default_profile"] == "balanced"
+    assert all(value is None for value in data["settings"]["role_overrides"].values())
+
+
 def test_update_project_ai_settings_writes_canonical_llm_block(tmp_path):
     import yaml
 
@@ -3728,6 +3813,38 @@ def test_get_project_effective_ai_settings_summary_groups_scouts(tmp_path):
         "project_default",
     }
     assert [item["agent_id"] for item in data["scout_exceptions"]] == ["scout:proj1:override"]
+
+
+def test_get_project_effective_ai_settings_summary_uses_defaults_when_config_missing(tmp_path):
+    keeper = _make_agent(id="keeper:proj1", role="keeper", project_id="proj1")
+
+    session = AsyncMock()
+    session.get = AsyncMock(return_value=None)
+    session.execute.side_effect = [
+        _scalar_result([]),
+        _scalar_result([]),
+        _scalar_result([keeper]),
+    ]
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "pm_bob", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: tmp_path
+
+    with patch.object(
+        projects_api,
+        "_get_project_for_user",
+        AsyncMock(return_value=_make_project(id="proj1", pm_user_id="pm_bob")),
+    ):
+        client = TestClient(app)
+        resp = client.get("/api/projects/proj1/agents/ai-settings/effective-summary")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["project_id"] == "proj1"
+    assert data["keeper"]["effective_profile"] == "balanced"
+    assert data["scout_total"] == 0
 
 
 # ---------------------------------------------------------------------------
