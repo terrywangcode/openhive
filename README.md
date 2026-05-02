@@ -516,24 +516,6 @@ make build-web    # Production build of the Dashboard
 
 ---
 
-## Roadmap
-
-| Phase | Status | Description |
-|-------|--------|-------------|
-| Week 1–4 | Done | Core runtime, Gateway, DB, Security, Keeper/Scout tools, pipeline |
-| Week 5–6 | Done | Web Dashboard, Feishu interactive cards, audit log, e2e test suite |
-| W14 | Done | Multi-channel Feishu support, Dashboard channel config UI |
-| W15 | Done | Soft delete, rate limiting, Dashboard auth hardening |
-| W16 | Done | Prompt shadow testing (Pipeline + Dashboard review) |
-| W17 | Done | Scout management UI, channel-scout linking |
-| W18 | Done | Queen heartbeat, platform health endpoint |
-| W19 | Done | Multilingual injection detection, memory sanitization |
-| W20 | Done | Skill version isolation, prompt shadow test review in Dashboard |
-| W21 | Done | Project template mechanism — 5-minute onboarding (#50), lint clean |
-| v2.0 | In Progress | Queen agent, K8s NetworkPolicy, and follow-on platform work after shipped OPA policy runtime and PgVector hybrid memory search |
-
----
-
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).

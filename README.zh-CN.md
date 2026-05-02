@@ -510,24 +510,6 @@ make build-web    # Dashboard 生产构建
 
 ---
 
-## 路线图
-
-| 阶段 | 状态 | 描述 |
-|------|------|------|
-| Week 1–4 | 完成 | 核心运行时、Gateway、DB、Security、Keeper / Scout tools、pipeline |
-| Week 5–6 | 完成 | Web Dashboard、Feishu 交互卡片、审计日志、e2e 测试套件 |
-| W14 | 完成 | 多 Feishu Channel 支持、Dashboard channel 配置 UI |
-| W15 | 完成 | 软删除、限流、Dashboard auth 加固 |
-| W16 | 完成 | Prompt shadow testing（Pipeline + Dashboard review） |
-| W17 | 完成 | Scout 管理 UI、channel-scout 关联 |
-| W18 | 完成 | Queen heartbeat、平台健康检查端点 |
-| W19 | 完成 | 多语言注入检测、记忆脱敏 |
-| W20 | 完成 | Skill 版本隔离、Dashboard 中的 prompt shadow test 审核 |
-| W21 | 完成 | 项目模板机制 —— 5 分钟 onboarding（#50），lint clean |
-| v2.0 | 进行中 | Queen agent、K8s NetworkPolicy，以及在已落地 OPA policy runtime 和 PgVector hybrid memory search 之后的后续平台工作 |
-
----
-
 ## 贡献
 
 参见 [CONTRIBUTING.md](CONTRIBUTING.md)。
