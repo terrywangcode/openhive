@@ -91,6 +91,10 @@ import type {
   ProjectExtensionAssignment,
   PlatformExtensionGovernanceRecord,
   ProjectDetail,
+  PromptCandidateUpdateRequest,
+  PromptCandidateUpdateResponse,
+  PromptReviewConfig,
+  PromptShadowRunResponse,
   PromptTestRecord,
   ResetPasswordRequest,
   ReissueActivationResponse,
@@ -1975,6 +1979,10 @@ async function resolveE2eMock<T>(
     ) as T;
   }
 
+  if (path.match(/^\/api\/projects\/[^/]+\/prompt-review\/config$/) && method === "GET") {
+    return cloneMock(mocks.mockPromptReviewConfig) as T;
+  }
+
   if (path.match(/^\/api\/projects\/[^/]+\/dev-tasks$/) && method === "GET") {
     const projectId = path.split("/")[3] ?? "";
     const status = url.searchParams.get("status");
@@ -2058,6 +2066,30 @@ async function resolveE2eMock<T>(
       return reject(404, "Prompt test not found");
     }
     test.status = "approved";
+    for (const candidate of mocks.mockPromptTests) {
+      if (
+        candidate.project_id === projectId
+        && candidate.test_id !== testId
+        && candidate.status === "pending"
+        && candidate.shadow_prompt === test.shadow_prompt
+      ) {
+        candidate.status = "superseded";
+      }
+    }
+    const steps = mocks.mockPromptReviewConfig.steps ?? [];
+    mocks.mockPromptReviewConfig = {
+      ...mocks.mockPromptReviewConfig,
+      steps: steps.map((step) => (
+        step.shadow_prompt === test.shadow_prompt
+          ? {
+              ...step,
+              prompt: test.shadow_prompt,
+              production_prompt: test.shadow_prompt,
+              shadow_prompt: null,
+            }
+          : step
+      )),
+    };
     return cloneMock(test) as T;
   }
 
@@ -2071,6 +2103,69 @@ async function resolveE2eMock<T>(
     }
     test.status = "rejected";
     return cloneMock(test) as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/prompt-review\/candidate$/) && method === "PUT") {
+    const body = options?.body && typeof options.body === "string"
+      ? JSON.parse(options.body) as PromptCandidateUpdateRequest
+      : null;
+    if (!body) {
+      return reject(422, "Prompt candidate request is required");
+    }
+    const steps = mocks.mockPromptReviewConfig.steps ?? [];
+    if (!steps.some((step) => step.step_id === body.step_id)) {
+      return reject(404, "Pipeline step not found");
+    }
+    mocks.mockPromptReviewConfig = {
+      ...mocks.mockPromptReviewConfig,
+      steps: steps.map((step) => (
+        step.step_id === body.step_id
+          ? {
+              ...step,
+              production_prompt: step.production_prompt ?? step.prompt ?? null,
+              shadow_prompt: body.shadow_prompt,
+            }
+          : step
+      )),
+    };
+    return cloneMock({
+      config: mocks.mockPromptReviewConfig,
+      updated_step_id: body.step_id,
+    } satisfies PromptCandidateUpdateResponse) as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/prompt-review\/run$/) && method === "POST") {
+    const projectId = path.split("/")[3] ?? "";
+    const steps = mocks.mockPromptReviewConfig.steps ?? [];
+    const step = steps.find((candidate) => candidate.shadow_prompt?.trim());
+    if (!step?.shadow_prompt) {
+      return reject(409, "Add a shadow prompt candidate before running a prompt test.");
+    }
+    const now = new Date().toISOString();
+    const created: PromptTestRecord = {
+      test_id: `prompt-test-${mocks.mockPromptTests.length + 1}`,
+      project_id: projectId,
+      pipeline_id: mocks.mockPromptReviewConfig.pipeline_id,
+      run_at: now,
+      production_prompt: step.production_prompt ?? step.prompt ?? "",
+      shadow_prompt: step.shadow_prompt,
+      input_sample: [],
+      production_output: [],
+      shadow_output: [],
+      diff_count: 0,
+      total_count: 0,
+      status: "pending",
+      created_at: now,
+    };
+    mocks.mockPromptTests = [created, ...mocks.mockPromptTests];
+    return cloneMock({
+      project_id: projectId,
+      pipeline_name: mocks.mockPromptReviewConfig.pipeline_name,
+      success: true,
+      prompt_tests_created: 1,
+      latest_prompt_tests: [created],
+      error: null,
+    } satisfies PromptShadowRunResponse) as T;
   }
 
   if (path.endsWith("/traces")) {
@@ -2821,6 +2916,25 @@ export const projectsApi = {
         path: { project_id: id },
         query: { limit },
       },
+    }),
+
+  getPromptReviewConfig: (id: string): Promise<PromptReviewConfig> =>
+    apiClient.GET("/api/projects/{project_id}/prompt-review/config", {
+      params: { path: { project_id: id } },
+    }),
+
+  updatePromptCandidate: (
+    id: string,
+    data: PromptCandidateUpdateRequest,
+  ): Promise<PromptCandidateUpdateResponse> =>
+    apiClient.PUT("/api/projects/{project_id}/prompt-review/candidate", {
+      params: { path: { project_id: id } },
+      body: data,
+    }),
+
+  runPromptShadowTest: (id: string): Promise<PromptShadowRunResponse> =>
+    apiClient.POST("/api/projects/{project_id}/prompt-review/run", {
+      params: { path: { project_id: id } },
     }),
 
   listDevTasks: (

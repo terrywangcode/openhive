@@ -15,8 +15,8 @@ type PromptReviewPanelProps = {
   tests: PromptTestRecord[];
   selectedTestId: string | null;
   onSelectTest: (testId: string) => void;
-  onApprove: (testId: string) => void;
-  onReject: (testId: string) => void;
+  onApprove: (testId: string) => Promise<unknown> | void;
+  onReject: (testId: string) => Promise<unknown> | void;
   busy: boolean;
 };
 
@@ -28,13 +28,14 @@ type PromptSampleComparison = {
   changed: boolean;
 };
 
-const STATUS_TONES: Record<PromptTestRecord["status"], "warning" | "success" | "danger"> = {
+const STATUS_TONES: Record<PromptTestRecord["status"], "warning" | "success" | "danger" | "neutral"> = {
   pending: "warning",
   approved: "success",
   rejected: "danger",
+  superseded: "neutral",
 };
 
-const COUNT_TONES: Record<PromptTestRecord["status"], "warning" | "success" | "danger"> = {
+const COUNT_TONES: Record<"pending" | "approved" | "rejected", "warning" | "success" | "danger"> = {
   pending: "warning",
   approved: "success",
   rejected: "danger",
@@ -295,12 +296,12 @@ export function PromptReviewPanel({
             : t("promptReview.panel.dialog.rejecting")}
           cancelLabel={t("promptReview.panel.dialog.cancel")}
           onClose={() => setDecisionDialog(null)}
-          onConfirm={() => {
+          onConfirm={async () => {
             if (decisionDialog === "approve") {
-              onApprove(selectedTest.test_id);
-            } else {
-              onReject(selectedTest.test_id);
+              await onApprove(selectedTest.test_id);
+              return;
             }
+            await onReject(selectedTest.test_id);
           }}
         />
       ) : null}
@@ -511,6 +512,9 @@ function formatStatusLabel(
   }
   if (status === "approved") {
     return t("promptReview.status.approved");
+  }
+  if (status === "superseded") {
+    return t("promptReview.status.superseded");
   }
   return t("promptReview.status.rejected");
 }

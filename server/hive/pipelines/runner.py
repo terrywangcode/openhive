@@ -95,7 +95,8 @@ class PipelineRunner:
         skills_root: Path | None = None,
     ):
         self._workspace = workspace or default_projects_root()
-        self._registry = SkillRegistry(skills_root=skills_root)
+        self._builtin_skills_root = skills_root or SkillRegistry._default_builtin_root()
+        self._registry = SkillRegistry(skills_root=self._builtin_skills_root)
         self._pipeline = SkillPipeline(registry=self._registry)
         self._running: dict[str, asyncio.Task] = {}  # pipeline_name → active task
         self._draining: set[str] = set()
@@ -191,8 +192,9 @@ class PipelineRunner:
             steps=config.steps,
         )
 
+        pipeline = self._pipeline_for_project(config.project_id)
         task = asyncio.create_task(
-            self._execute(config, started_at, notification_plugin=notification_plugin)
+            self._execute(config, started_at, pipeline, notification_plugin=notification_plugin)
         )
         self._running[pipeline_key] = task
 
@@ -280,17 +282,30 @@ class PipelineRunner:
         """Return the latest drain observation for one project, if any."""
         return self._drain_results.get(project_id)
 
+    def _pipeline_for_project(self, project_id: str):
+        """Build a project-scoped pipeline while preserving test-injected pipeline doubles."""
+        if not isinstance(self._pipeline, SkillPipeline):
+            return self._pipeline
+        project_root = self._workspace / project_id
+        return SkillPipeline(
+            registry=SkillRegistry.for_project(
+                project_root,
+                builtin_root=self._builtin_skills_root,
+            )
+        )
+
     async def _execute(
         self,
         config: PipelineConfig,
         started_at: str,
+        pipeline,
         notification_plugin: Any = None,
     ) -> PipelineRunResult:
         """Internal: run all steps in serial, accumulating stage_results."""
         context = {**config.context, "project_id": config.project_id}
 
         try:
-            result = await self._pipeline.run(
+            result = await pipeline.run(
                 skill_names=config.steps,
                 message="",  # pipeline skills don't use the message field
                 context=context,
@@ -308,7 +323,7 @@ class PipelineRunner:
             )
 
             # Shadow prompt testing: run again with shadow configs, compare, persist
-            await self._maybe_run_shadow(config, result)
+            await self._maybe_run_shadow(config, result, pipeline)
 
             return PipelineRunResult(
                 pipeline_name=config.pipeline_name,
@@ -341,6 +356,7 @@ class PipelineRunner:
         self,
         config: PipelineConfig,
         production_result: dict[str, Any],
+        pipeline,
     ) -> None:
         """If any step config has a ``shadow_prompt``, run the shadow pipeline
         and persist the diff as a ``PromptTestResult``.
@@ -370,7 +386,7 @@ class PipelineRunner:
         merged_shadow_configs = {**config.step_configs, **shadow_configs}
 
         try:
-            shadow_result = await self._pipeline.run(
+            shadow_result = await pipeline.run(
                 skill_names=config.steps,
                 message="",
                 context={**config.context, "project_id": config.project_id},
@@ -404,7 +420,7 @@ class PipelineRunner:
                 id=str(uuid.uuid4()),
                 project_id=config.project_id,
                 pipeline_id=f"pipeline:{config.project_id}",
-                run_at=datetime.now(UTC),
+                run_at=datetime.now(UTC).replace(tzinfo=None),
                 production_prompt=(
                     json.dumps(production_prompts) if len(production_prompts) > 1
                     else next(iter(production_prompts.values()), "")

@@ -18,6 +18,43 @@ def _write_pipeline_yaml(tmp_path: Path, project_id: str, data: dict) -> None:
     )
 
 
+def _write_project_skill(tmp_path: Path, project_id: str, skill_name: str) -> None:
+    skill_dir = tmp_path / project_id / "skills" / "promoted" / "handlers" / skill_name
+    script_dir = skill_dir / "scripts"
+    script_dir.mkdir(parents=True)
+    (skill_dir / "SKILL.md").write_text(
+        f"""---
+name: {skill_name}
+version: 1.0.0
+description: Project-local pipeline test skill.
+skill_type: handler
+compatible_agent_roles:
+  - scout
+---
+
+# {skill_name}
+""",
+        encoding="utf-8",
+    )
+    (script_dir / "run.py").write_text(
+        """#!/usr/bin/env python3
+import json
+import sys
+
+payload = json.load(sys.stdin)
+result = {
+    "result": {
+        "project_id": payload["context"]["project_id"],
+        "source": "project-local",
+    },
+    "error": None,
+}
+json.dump(result, sys.stdout)
+""",
+        encoding="utf-8",
+    )
+
+
 # ---------------------------------------------------------------------------
 # load_pipeline_config
 # ---------------------------------------------------------------------------
@@ -96,6 +133,29 @@ async def test_run_executes_pipeline_steps(tmp_path):
     assert result.project_id == "proj_b"
     assert result.started_at
     assert result.completed_at
+
+
+@pytest.mark.asyncio
+async def test_run_resolves_project_local_pipeline_skills(tmp_path):
+    """Pipeline runs should use project-local promoted skills before builtin skills."""
+    _write_pipeline_yaml(tmp_path, "proj_local", {
+        "project_id": "proj_local",
+        "pipeline_name": "project-local-pipeline",
+        "schedule": "",
+        "steps": ["local-stage"],
+    })
+    _write_project_skill(tmp_path, "proj_local", "local-stage")
+    builtin_root = tmp_path / "builtin-skills"
+    builtin_root.mkdir()
+
+    runner = PipelineRunner(workspace=tmp_path, skills_root=builtin_root)
+    result = await runner.run("proj_local")
+
+    assert result.success is True
+    assert result.stage_results["local-stage"]["result"] == {
+        "project_id": "proj_local",
+        "source": "project-local",
+    }
 
 
 @pytest.mark.asyncio

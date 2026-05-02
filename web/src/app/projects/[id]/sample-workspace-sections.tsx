@@ -506,6 +506,7 @@ function formatSampleChangeTypeLabel(
     SampleWorkspaceFixture["auditEntries"][number]["change_type"],
     | "projectCommon.change.type.configUpdate"
     | "projectCommon.change.type.promptUpdate"
+    | "projectCommon.change.type.promptTestReview"
     | "projectCommon.change.type.memoryPromotion"
     | "projectCommon.change.type.skillUpdate"
     | "projectCommon.change.type.skillInstall"
@@ -515,6 +516,7 @@ function formatSampleChangeTypeLabel(
   > = {
     config_update: "projectCommon.change.type.configUpdate",
     prompt_update: "projectCommon.change.type.promptUpdate",
+    prompt_test_review: "projectCommon.change.type.promptTestReview",
     memory_promotion: "projectCommon.change.type.memoryPromotion",
     skill_update: "projectCommon.change.type.skillUpdate",
     skill_install: "projectCommon.change.type.skillInstall",

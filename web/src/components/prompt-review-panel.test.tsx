@@ -100,6 +100,29 @@ describe("PromptReviewPanel", () => {
     expect(onApprove).toHaveBeenCalledWith("test-1");
   });
 
+  it("keeps the confirmation open and surfaces approval failures", async () => {
+    const user = userEvent.setup();
+    const onApprove = vi.fn().mockRejectedValue(new Error("Pipeline config is missing."));
+
+    render(
+      <PromptReviewPanel
+        tests={tests}
+        selectedTestId="test-1"
+        onSelectTest={vi.fn()}
+        onApprove={onApprove}
+        onReject={vi.fn()}
+        busy={false}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Approve and promote" }));
+    const dialog = screen.getByRole("dialog");
+    await user.click(within(dialog).getAllByRole("button", { name: "Approve and promote" })[0]!);
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Pipeline config is missing.");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
   it("opens a rejection confirmation before calling onReject", async () => {
     const user = userEvent.setup();
     const onReject = vi.fn();

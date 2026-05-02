@@ -125,6 +125,8 @@ async def test_shadow_prompt_writes_prompt_test_result(tmp_path):
     assert len(ptest_rows) == 1, f"Expected 1 PromptTestResult, got {len(ptest_rows)}"
     ptest = ptest_rows[0]
     assert ptest.project_id == "proj_b"
+    assert ptest.pipeline_id == "pipeline:proj_b"
+    assert ptest.run_at.tzinfo is None
     assert ptest.status == "pending"
     # diff_count > 0 because production != shadow output
     assert ptest.diff_count >= 1

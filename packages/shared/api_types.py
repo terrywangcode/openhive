@@ -214,6 +214,7 @@ class ChangeRecord(BaseModel):
     change_type: Literal[
         "config_update",
         "prompt_update",
+        "prompt_test_review",
         "memory_promotion",
         "skill_update",
         "skill_install",
@@ -425,8 +426,51 @@ class PromptTestRecord(BaseModel):
     shadow_output: list[PromptReviewValue] = Field(default_factory=list)
     diff_count: int
     total_count: int
-    status: Literal["pending", "approved", "rejected"]
+    status: Literal["pending", "approved", "rejected", "superseded"]
     created_at: datetime
+
+
+class PromptReviewStepCandidate(BaseModel):
+    """One pipeline step's current prompt and optional shadow candidate."""
+
+    step_id: str
+    prompt: str | None = None
+    production_prompt: str | None = None
+    shadow_prompt: str | None = None
+
+
+class PromptReviewConfig(BaseModel):
+    """Editable prompt-review configuration for a project's pipeline."""
+
+    project_id: str
+    pipeline_id: str
+    pipeline_name: str
+    steps: list[PromptReviewStepCandidate] = Field(default_factory=list)
+
+
+class PromptCandidateUpdateRequest(BaseModel):
+    """Create or replace one pipeline step shadow prompt candidate."""
+
+    step_id: str = Field(min_length=1, max_length=128)
+    shadow_prompt: str = Field(min_length=1)
+
+
+class PromptCandidateUpdateResponse(BaseModel):
+    """Result of editing a shadow prompt candidate."""
+
+    config: PromptReviewConfig
+    updated_step_id: str
+
+
+class PromptShadowRunResponse(BaseModel):
+    """Result of triggering a prompt shadow test run."""
+
+    project_id: str
+    pipeline_name: str
+    success: bool
+    prompt_tests_created: int
+    latest_prompt_tests: list[PromptTestRecord] = Field(default_factory=list)
+    error: str | None = None
 
 
 # ============================================================================

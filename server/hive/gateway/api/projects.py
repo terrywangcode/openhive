@@ -76,7 +76,12 @@ from packages.shared.api_types import (
     ProjectEffectiveAISettingsSummary,
     ProjectExtensionAssignment,
     ProjectSummary,
+    PromptCandidateUpdateRequest,
+    PromptCandidateUpdateResponse,
+    PromptReviewConfig,
+    PromptReviewStepCandidate,
     PromptReviewValue,
+    PromptShadowRunResponse,
     PromptTestRecord,
     RuntimeApprovalResumeRequest,
     RuntimeApprovalResumeResponse,
@@ -96,7 +101,7 @@ from packages.shared.api_types import (
     UpdateScoutRequest,
 )
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select, update
 
 from hive.agent.ai_settings import (
     apply_project_ai_settings_to_config,
@@ -215,6 +220,13 @@ _PROJECT_SKILLS_AUDIT_AGENT_ID = "gateway:project-skills"
 _SANDBOX_HTTP_TIMEOUT_SECONDS = 15.0
 
 
+@dataclass(frozen=True)
+class _PromptPromotionResult:
+    config_path: str
+    promoted_steps: tuple[str, ...]
+    already_promoted: bool = False
+
+
 def _validated_metric_name(metric_name: str) -> str:
     if metric_name == "negative_count":
         raise HTTPException(
@@ -252,6 +264,7 @@ type _ChangeRiskLevel = Literal["low", "medium", "high"]
 type _ChangeType = Literal[
     "config_update",
     "prompt_update",
+    "prompt_test_review",
     "memory_promotion",
     "skill_update",
     "skill_install",
@@ -268,7 +281,7 @@ type _GroupType = Literal["internal", "client"]
 type _ExtensionAssignmentType = Literal["project", "agent", "blueprint_default"]
 type _SignalSeverity = Literal["low", "medium", "high"]
 type _SignalStatus = Literal["pending", "processed", "ignored"]
-type _PromptTestStatus = Literal["pending", "approved", "rejected"]
+type _PromptTestStatus = Literal["pending", "approved", "rejected", "superseded"]
 type _PostRunReviewCandidateType = Literal["durable_fact", "installed_skill_patch", "continuity_note"]
 type _PostRunReviewCandidateStatus = Literal["pending", "approved", "rejected", "applied", "failed", "expired"]
 type _ConversationSource = Literal["feishu_private", "feishu_group", "web_direct", "web_group"]
@@ -643,7 +656,7 @@ def _serialize_signal_status(value: object) -> _SignalStatus:
 
 
 def _serialize_prompt_test_status(value: object) -> _PromptTestStatus:
-    if value in {"pending", "approved", "rejected"}:
+    if value in {"pending", "approved", "rejected", "superseded"}:
         return cast(_PromptTestStatus, value)
     raise ValueError(f"Unsupported prompt test status: {value!r}")
 
@@ -677,6 +690,7 @@ def _serialize_change_type(value: object) -> _ChangeType:
     if value in {
         "config_update",
         "prompt_update",
+        "prompt_test_review",
         "memory_promotion",
         "skill_update",
         "skill_install",
@@ -1196,6 +1210,309 @@ def _serialize_prompt_test(row: PromptTestResult) -> PromptTestRecord:
     )
 
 
+def _decode_prompt_mapping(value: str | None) -> dict[str, str] | None:
+    if not value:
+        return None
+    try:
+        parsed = json.loads(value)
+    except json.JSONDecodeError:
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    result: dict[str, str] = {}
+    for key, item in parsed.items():
+        if not isinstance(key, str) or not isinstance(item, str):
+            return None
+        result[key] = item
+    return result
+
+
+def _pipeline_config_path(*, workspace: Path, project_id: str) -> Path:
+    return workspace / project_id / "pipeline" / "pipeline.yaml"
+
+
+def _read_pipeline_config_for_prompt_review(
+    *,
+    workspace: Path,
+    project_id: str,
+) -> tuple[Path, dict[str, object]]:
+    config_path = _pipeline_config_path(workspace=workspace, project_id=project_id)
+    if not config_path.exists():
+        raise HTTPException(
+            status_code=404,
+            detail="Pipeline config not found. Deploy a pipeline before creating prompt candidates.",
+        )
+    try:
+        raw_config = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+    except yaml.YAMLError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Pipeline config is invalid: {exc}",
+        ) from exc
+    if not isinstance(raw_config, dict):
+        raise HTTPException(status_code=409, detail="Pipeline config must be a YAML mapping.")
+    return config_path, cast(dict[str, object], raw_config)
+
+
+def _build_prompt_review_config(
+    *,
+    project_id: str,
+    pipeline_config: Mapping[str, object],
+) -> PromptReviewConfig:
+    raw_steps = pipeline_config.get("steps")
+    steps = [str(step) for step in raw_steps] if isinstance(raw_steps, list) else []
+    raw_step_configs = pipeline_config.get("step_configs")
+    step_configs = raw_step_configs if isinstance(raw_step_configs, Mapping) else {}
+    candidates: list[PromptReviewStepCandidate] = []
+    for step in steps:
+        raw_step_config = step_configs.get(step)
+        step_config = raw_step_config if isinstance(raw_step_config, Mapping) else {}
+        prompt = step_config.get("prompt")
+        production_prompt = step_config.get("production_prompt")
+        shadow_prompt = step_config.get("shadow_prompt")
+        candidates.append(
+            PromptReviewStepCandidate(
+                step_id=step,
+                prompt=prompt if isinstance(prompt, str) else None,
+                production_prompt=production_prompt if isinstance(production_prompt, str) else None,
+                shadow_prompt=shadow_prompt if isinstance(shadow_prompt, str) else None,
+            )
+        )
+    pipeline_name = pipeline_config.get("pipeline_name")
+    return PromptReviewConfig(
+        project_id=project_id,
+        pipeline_id=f"pipeline:{project_id}",
+        pipeline_name=pipeline_name if isinstance(pipeline_name, str) else "unnamed",
+        steps=candidates,
+    )
+
+
+def _write_prompt_candidate(
+    *,
+    workspace: Path,
+    project_id: str,
+    request: PromptCandidateUpdateRequest,
+) -> PromptCandidateUpdateResponse:
+    config_path, pipeline_config = _read_pipeline_config_for_prompt_review(
+        workspace=workspace,
+        project_id=project_id,
+    )
+    steps = pipeline_config.get("steps")
+    if not isinstance(steps, list) or request.step_id not in {str(step) for step in steps}:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Pipeline step {request.step_id!r} was not found.",
+        )
+    raw_step_configs = pipeline_config.get("step_configs")
+    if not isinstance(raw_step_configs, dict):
+        raw_step_configs = {}
+        pipeline_config["step_configs"] = raw_step_configs
+    step_config = raw_step_configs.get(request.step_id)
+    if not isinstance(step_config, dict):
+        step_config = {}
+        raw_step_configs[request.step_id] = step_config
+    current_prompt = step_config.get("prompt")
+    if "production_prompt" not in step_config and isinstance(current_prompt, str):
+        step_config["production_prompt"] = current_prompt
+    step_config["shadow_prompt"] = request.shadow_prompt
+    config_path.write_text(
+        yaml.safe_dump(pipeline_config, allow_unicode=True, sort_keys=False),
+        encoding="utf-8",
+    )
+    return PromptCandidateUpdateResponse(
+        config=_build_prompt_review_config(project_id=project_id, pipeline_config=pipeline_config),
+        updated_step_id=request.step_id,
+    )
+
+
+def _pipeline_has_shadow_candidate(pipeline_config: Mapping[str, object]) -> bool:
+    raw_step_configs = pipeline_config.get("step_configs")
+    if not isinstance(raw_step_configs, Mapping):
+        return False
+    return any(
+        isinstance(step_config, Mapping)
+        and isinstance(step_config.get("shadow_prompt"), str)
+        and step_config.get("shadow_prompt", "").strip()
+        for step_config in raw_step_configs.values()
+    )
+
+
+async def _latest_prompt_tests(
+    *,
+    session: AsyncSession,
+    project_id: str,
+    limit: int,
+) -> list[PromptTestRecord]:
+    stmt = (
+        select(PromptTestResult)
+        .where(PromptTestResult.project_id == project_id)
+        .order_by(PromptTestResult.created_at.desc())
+        .limit(limit)
+    )
+    result = await session.execute(stmt)
+    return [_serialize_prompt_test(row) for row in result.scalars().all()]
+
+
+def _prompt_promotion_targets(
+    *,
+    pipeline_config: Mapping[str, object],
+    row: PromptTestResult,
+) -> dict[str, str]:
+    row_data = _as_prompt_test_row(row)
+    raw_step_configs = pipeline_config.get("step_configs")
+    if not isinstance(raw_step_configs, Mapping):
+        raise HTTPException(
+            status_code=409,
+            detail="Prompt candidate cannot be promoted because the pipeline has no step_configs mapping.",
+        )
+    step_configs = cast(Mapping[str, object], raw_step_configs)
+    prompt_map = _decode_prompt_mapping(row_data.shadow_prompt)
+    if prompt_map is not None:
+        targets = prompt_map
+    else:
+        matching_steps = [
+            step
+            for step, cfg in step_configs.items()
+            if isinstance(cfg, Mapping) and cfg.get("shadow_prompt") == row_data.shadow_prompt
+        ]
+        if len(matching_steps) != 1:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "Prompt candidate cannot be promoted because the pending review item "
+                    "does not map to exactly one current pipeline step."
+                ),
+            )
+        targets = {matching_steps[0]: row_data.shadow_prompt}
+
+    for step, candidate_prompt in targets.items():
+        cfg = step_configs.get(step)
+        if not isinstance(cfg, Mapping):
+            raise HTTPException(
+                status_code=409,
+                detail=f"Prompt candidate cannot be promoted because pipeline step {step!r} is missing.",
+            )
+        current_shadow_prompt = cfg.get("shadow_prompt")
+        if current_shadow_prompt != candidate_prompt:
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"Prompt candidate cannot be promoted because pipeline step {step!r} "
+                    "no longer matches this review item."
+                ),
+            )
+    return targets
+
+
+def _already_promoted_prompt_test_targets(
+    *,
+    pipeline_config: Mapping[str, object],
+    row: PromptTestResult,
+) -> dict[str, str] | None:
+    row_data = _as_prompt_test_row(row)
+    raw_step_configs = pipeline_config.get("step_configs")
+    if not isinstance(raw_step_configs, Mapping):
+        return None
+    step_configs = cast(Mapping[str, object], raw_step_configs)
+    prompt_map = _decode_prompt_mapping(row_data.shadow_prompt)
+    if prompt_map is not None:
+        targets = prompt_map
+    else:
+        matching_steps = [
+            step
+            for step, cfg in step_configs.items()
+            if isinstance(cfg, Mapping)
+            and cfg.get("shadow_prompt") is None
+            and (cfg.get("prompt") == row_data.shadow_prompt or cfg.get("production_prompt") == row_data.shadow_prompt)
+        ]
+        if len(matching_steps) != 1:
+            return None
+        targets = {matching_steps[0]: row_data.shadow_prompt}
+
+    for step, candidate_prompt in targets.items():
+        cfg = step_configs.get(step)
+        if (
+            not isinstance(cfg, Mapping)
+            or cfg.get("shadow_prompt") is not None
+            or (cfg.get("prompt") != candidate_prompt and cfg.get("production_prompt") != candidate_prompt)
+        ):
+            return None
+    return targets
+
+
+def _promote_prompt_test_candidate(
+    *,
+    workspace: Path,
+    project_id: str,
+    row: PromptTestResult,
+) -> _PromptPromotionResult:
+    config_path = workspace / project_id / "pipeline" / "pipeline.yaml"
+    if not config_path.exists():
+        raise HTTPException(
+            status_code=409,
+            detail="Prompt candidate cannot be promoted because the pipeline config file is missing.",
+        )
+    try:
+        raw_config = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+    except yaml.YAMLError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Prompt candidate cannot be promoted because pipeline.yaml is invalid: {exc}",
+        ) from exc
+    if not isinstance(raw_config, dict):
+        raise HTTPException(
+            status_code=409,
+            detail="Prompt candidate cannot be promoted because pipeline.yaml is not a mapping.",
+        )
+
+    try:
+        targets = _prompt_promotion_targets(pipeline_config=raw_config, row=row)
+    except HTTPException as exc:
+        already_promoted_targets = _already_promoted_prompt_test_targets(pipeline_config=raw_config, row=row)
+        if exc.status_code != 409 or already_promoted_targets is None:
+            raise
+        return _PromptPromotionResult(
+            config_path=f"projects/{project_id}/pipeline/pipeline.yaml",
+            promoted_steps=tuple(already_promoted_targets),
+            already_promoted=True,
+        )
+    step_configs = cast(dict[str, object], raw_config["step_configs"])
+    promoted_steps: list[str] = []
+    for step, candidate_prompt in targets.items():
+        cfg = cast(dict[str, object], step_configs[step])
+        cfg["prompt"] = candidate_prompt
+        cfg["production_prompt"] = candidate_prompt
+        cfg.pop("shadow_prompt", None)
+        promoted_steps.append(step)
+
+    config_path.write_text(
+        yaml.safe_dump(raw_config, allow_unicode=True, sort_keys=False),
+        encoding="utf-8",
+    )
+    return _PromptPromotionResult(
+        config_path=f"projects/{project_id}/pipeline/pipeline.yaml",
+        promoted_steps=tuple(promoted_steps),
+    )
+
+
+async def _supersede_duplicate_pending_prompt_tests(
+    *,
+    session: AsyncSession,
+    row: PromptTestResult,
+) -> None:
+    row_data = _as_prompt_test_row(row)
+    await session.execute(
+        update(PromptTestResult)
+        .where(
+            PromptTestResult.project_id == row_data.project_id,
+            PromptTestResult.id != row_data.id,
+            PromptTestResult.status == "pending",
+            PromptTestResult.shadow_prompt == row_data.shadow_prompt,
+        )
+        .values(status="superseded")
+    )
+
+
 def _public_conversation_source(source: str) -> str:
     """Normalize legacy transcript source aliases for dashboard responses."""
     return "web_direct" if source == "web" else source
@@ -1353,6 +1670,11 @@ def get_encryption_key() -> str:
 def get_project_ws_manager():
     """Get the ProjectWSManager for starting per-project WebSocket connections."""
     raise NotImplementedError("Must be overridden by main.py")
+
+
+def get_pipeline_manager():
+    """Get the PipelineManager instance for on-demand prompt shadow runs."""
+    return None
 
 
 templates_router = APIRouter(tags=["templates"])
@@ -2095,6 +2417,129 @@ async def get_project_signals(
 # ============================================================================
 
 
+@router.get("/{project_id}/prompt-review/config", response_model=PromptReviewConfig)
+async def get_prompt_review_config(
+    project_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
+):
+    """Return editable prompt-review configuration for a project's pipeline."""
+    await _get_project_for_user(project_id, current_user, session)
+    _, pipeline_config = _read_pipeline_config_for_prompt_review(
+        workspace=workspace,
+        project_id=project_id,
+    )
+    return _build_prompt_review_config(project_id=project_id, pipeline_config=pipeline_config)
+
+
+@router.put("/{project_id}/prompt-review/candidate", response_model=PromptCandidateUpdateResponse)
+async def update_prompt_candidate(
+    project_id: str,
+    request: PromptCandidateUpdateRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
+):
+    """Create or replace a shadow prompt candidate for one pipeline step."""
+    project = await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Prompt candidate editing",
+    )
+    response = _write_prompt_candidate(
+        workspace=workspace,
+        project_id=project_id,
+        request=request,
+    )
+    actor_role = current_user.get("role") or ("admin" if current_user.get("is_admin") else "pm")
+    actor_user_id = current_user.get("user_id", "")
+    session.add(
+        AgentChange(
+            project_id=project_id,
+            agent_id="gateway:prompt-review",
+            change_type="prompt_update",
+            description=(
+                f"Updated shadow prompt candidate for step {request.step_id!r} "
+                f"in project {_as_project_row(project).id!r}."
+            ),
+            diff_content=json.dumps(
+                {
+                    "event_type": "prompt_candidate_update",
+                    "project_id": project_id,
+                    "step_id": request.step_id,
+                    "shadow_prompt": request.shadow_prompt,
+                    "actor_role": actor_role,
+                    "actor_user_id": actor_user_id,
+                },
+                ensure_ascii=False,
+                sort_keys=True,
+            )[:2000],
+            triggered_by=actor_role,
+            approved_by=actor_user_id or None,
+            status="applied",
+        )
+    )
+    await session.commit()
+    return response
+
+
+@router.post("/{project_id}/prompt-review/run", response_model=PromptShadowRunResponse)
+async def run_prompt_shadow_test(
+    project_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
+    pipeline_manager=Depends(get_pipeline_manager),
+):
+    """Trigger the project pipeline now to create a prompt shadow review item."""
+    await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Prompt shadow test runs",
+    )
+    _, pipeline_config = _read_pipeline_config_for_prompt_review(
+        workspace=workspace,
+        project_id=project_id,
+    )
+    review_config = _build_prompt_review_config(project_id=project_id, pipeline_config=pipeline_config)
+    if not _pipeline_has_shadow_candidate(pipeline_config):
+        raise HTTPException(
+            status_code=409,
+            detail="Add a shadow prompt candidate before running a prompt test.",
+        )
+
+    before_count = await session.scalar(
+        select(func.count()).select_from(PromptTestResult).where(PromptTestResult.project_id == project_id)
+    )
+    if pipeline_manager is not None:
+        run_result = await pipeline_manager.trigger(project_id)
+    else:
+        from hive.pipelines.runner import PipelineRunner
+
+        run_result = await PipelineRunner(workspace=workspace).run(project_id)
+    after_count = await session.scalar(
+        select(func.count()).select_from(PromptTestResult).where(PromptTestResult.project_id == project_id)
+    )
+    prompt_tests_created = max(int(after_count or 0) - int(before_count or 0), 0)
+    return PromptShadowRunResponse(
+        project_id=project_id,
+        pipeline_name=review_config.pipeline_name,
+        success=bool(run_result.success),
+        prompt_tests_created=prompt_tests_created,
+        latest_prompt_tests=await _latest_prompt_tests(
+            session=session,
+            project_id=project_id,
+            limit=prompt_tests_created or 1,
+        ),
+        error=run_result.error,
+    )
+
+
 @router.get("/{project_id}/prompt-tests", response_model=list[PromptTestRecord])
 async def list_prompt_tests(
     project_id: str,
@@ -2113,8 +2558,13 @@ async def list_prompt_tests(
         select(PromptTestResult)
         .where(PromptTestResult.project_id == project_id)
         .order_by(
-            # pending first, then by created_at desc
-            PromptTestResult.status.asc(),
+            case(
+                (PromptTestResult.status == "pending", 0),
+                (PromptTestResult.status == "approved", 1),
+                (PromptTestResult.status == "rejected", 2),
+                (PromptTestResult.status == "superseded", 3),
+                else_=4,
+            ),
             PromptTestResult.created_at.desc(),
         )
         .limit(limit)
@@ -2131,8 +2581,9 @@ async def approve_prompt_test(
     test_id: str,
     current_user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
 ):
-    """Approve a shadow prompt test — marks it as approved."""
+    """Approve a shadow prompt test and promote its candidate prompt."""
     project = await _get_project_for_user(
         project_id,
         current_user,
@@ -2150,13 +2601,20 @@ async def approve_prompt_test(
     if row_data.status != "pending":
         raise HTTPException(status_code=409, detail="Prompt test is not awaiting review")
 
+    promotion = _promote_prompt_test_candidate(
+        workspace=workspace,
+        project_id=project_id,
+        row=row,
+    )
     row_data.status = "approved"
+    await _supersede_duplicate_pending_prompt_tests(session=session, row=row)
     _write_prompt_test_review_audit_event(
         session=session,
         current_user=current_user,
         row=row,
         project=project,
         decision="approved",
+        promotion=promotion,
     )
     await session.commit()
     await session.refresh(row)
@@ -2210,6 +2668,7 @@ def _write_prompt_test_review_audit_event(
     row: PromptTestResult,
     project: Project,
     decision: Literal["approved", "rejected"],
+    promotion: _PromptPromotionResult | None = None,
 ) -> None:
     actor_role = current_user.get("role") or ("admin" if current_user.get("is_admin") else "pm")
     actor_user_id = current_user.get("user_id", "")
@@ -2235,6 +2694,10 @@ def _write_prompt_test_review_audit_event(
                     "previous_status": "pending",
                     "diff_count": row_data.diff_count,
                     "total_count": row_data.total_count,
+                    "promotion_applied": promotion is not None and not promotion.already_promoted,
+                    "promotion_already_applied": promotion.already_promoted if promotion else False,
+                    "promoted_steps": list(promotion.promoted_steps) if promotion else [],
+                    "promotion_config_path": promotion.config_path if promotion else None,
                     "actor_role": actor_role,
                     "actor_user_id": actor_user_id,
                 },

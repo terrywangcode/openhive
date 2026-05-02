@@ -583,6 +583,9 @@ async def _lifespan(app: FastAPI):
                 await conn.run_sync(Base.metadata.create_all)
         session_maker = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
         session_factory = _wrap_sessionmaker(session_maker)
+        from hive.pipelines import runner as pipeline_runner_module
+
+        pipeline_runner_module.AsyncSessionFactory = session_factory
         await _bootstrap_admin(
             session_factory,
             username=settings.hive_admin_username,
@@ -685,6 +688,8 @@ async def _lifespan(app: FastAPI):
         community_registry_base_url=settings.hive_community_marketplace_url,
         private_registry_base_url=settings.hive_private_marketplace_url,
     )
+    pipeline_manager = PipelineManager(workspace=workspace)
+    app.state.pipeline_manager = pipeline_manager
 
     # Attach routes to the already-created app instance
     _mount_routes(
@@ -697,6 +702,7 @@ async def _lifespan(app: FastAPI):
         dingtalk_client=dingtalk_client,
         session_factory=session_factory,
         workspace=workspace,
+        pipeline_manager=pipeline_manager,
         extension_marketplace_service=app.state.extension_marketplace_service,
     )
 
@@ -775,7 +781,6 @@ async def _lifespan(app: FastAPI):
     except Exception as exc:
         logger.warning("main.recovery_failed", error=str(exc))
 
-    pipeline_manager = PipelineManager(workspace=workspace)
     scheduler = HiveScheduler(
         pool=pool,
         session_factory=session_factory,
@@ -949,6 +954,7 @@ def _mount_routes(app: FastAPI, **deps) -> None:
     app.dependency_overrides[projects.get_workspace] = lambda: deps["workspace"]
     app.dependency_overrides[projects.get_encryption_key] = lambda: settings.dashboard_session_secret
     app.dependency_overrides[projects.get_project_ws_manager] = lambda: app.state.project_ws_manager
+    app.dependency_overrides[projects.get_pipeline_manager] = lambda: deps.get("pipeline_manager")
     app.dependency_overrides[admin.get_current_user] = get_current_user_dep
     app.dependency_overrides[admin.get_db_session] = get_db_session_dep
     app.dependency_overrides[admin.get_pool] = lambda: deps["pool"]

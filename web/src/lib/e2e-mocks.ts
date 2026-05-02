@@ -26,6 +26,7 @@ import type {
   ProjectDetail,
   ProjectAISettingsResponse,
   ProjectSkillPolicyInfo,
+  PromptReviewConfig,
   PromptTestRecord,
   ProjectSummary,
   QueenMonitorStatus,
@@ -51,6 +52,7 @@ export type E2eMocks = {
   mockProjectSessions: ConversationSessionDetail[];
   mockLocalChatRooms: LocalChatRoomDetail[];
   mockProjectRuns: AgentRunListItem[];
+  mockPromptReviewConfig: PromptReviewConfig;
   mockPromptTests: PromptTestRecord[];
   mockDevTasks: DevTaskInfo[];
   mockDevTaskArtifacts: Record<string, DevTaskArtifactInfo[]>;
@@ -524,6 +526,19 @@ json.dump({"result": {"reply": "intent classifier ready"}, "error": None}, sys.s
       finished_at: null,
     },
   ],
+  mockPromptReviewConfig: {
+    project_id: "proj-001",
+    pipeline_id: "pipeline:proj-001",
+    pipeline_name: "daily-signal-review",
+    steps: [
+      {
+        step_id: "classify",
+        prompt: "Summarize the latest project activity with severity and owner.",
+        production_prompt: "Summarize the latest project activity with severity and owner.",
+        shadow_prompt: "Summarize the latest project activity, include severity, owner, and next recommended action.",
+      },
+    ],
+  },
   mockPromptTests: [
     {
       test_id: "prompt-test-001",

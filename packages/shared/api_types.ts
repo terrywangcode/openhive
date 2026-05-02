@@ -296,7 +296,7 @@ export interface ChangeRecord {
   agent_id: string;
   applied_at?: string | null;
   change_id: string;
-  change_type: "capability_usage" | "config_update" | "manual" | "memory_promotion" | "pipeline_deploy" | "prompt_update" | "skill_install" | "skill_update";
+  change_type: "capability_usage" | "config_update" | "manual" | "memory_promotion" | "pipeline_deploy" | "prompt_test_review" | "prompt_update" | "skill_install" | "skill_update";
   created_at: string;
   description: string;
   diff_content?: string | null;
@@ -1180,6 +1180,39 @@ export interface ProjectSummary {
   today_signal_count?: number;
 }
 
+export interface PromptCandidateUpdateRequest {
+  shadow_prompt: string;
+  step_id: string;
+}
+
+export interface PromptCandidateUpdateResponse {
+  config: PromptReviewConfig;
+  updated_step_id: string;
+}
+
+export interface PromptReviewConfig {
+  pipeline_id: string;
+  pipeline_name: string;
+  project_id: string;
+  steps?: PromptReviewStepCandidate[];
+}
+
+export interface PromptReviewStepCandidate {
+  production_prompt?: string | null;
+  prompt?: string | null;
+  shadow_prompt?: string | null;
+  step_id: string;
+}
+
+export interface PromptShadowRunResponse {
+  error?: string | null;
+  latest_prompt_tests?: PromptTestRecord[];
+  pipeline_name: string;
+  project_id: string;
+  prompt_tests_created: number;
+  success: boolean;
+}
+
 export interface PromptTestRecord {
   created_at: string;
   diff_count: number;
@@ -1191,7 +1224,7 @@ export interface PromptTestRecord {
   run_at: string;
   shadow_output?: (string | Record<string, string | number | boolean | string[] | number[] | boolean[] | null>)[];
   shadow_prompt: string;
-  status: "approved" | "pending" | "rejected";
+  status: "approved" | "pending" | "rejected" | "superseded";
   test_id: string;
   total_count: number;
 }
@@ -1858,6 +1891,11 @@ export interface components {
     ProjectSkillUpgradeRequest: ProjectSkillUpgradeRequest;
     ProjectSkillUpgradeResponse: ProjectSkillUpgradeResponse;
     ProjectSummary: ProjectSummary;
+    PromptCandidateUpdateRequest: PromptCandidateUpdateRequest;
+    PromptCandidateUpdateResponse: PromptCandidateUpdateResponse;
+    PromptReviewConfig: PromptReviewConfig;
+    PromptReviewStepCandidate: PromptReviewStepCandidate;
+    PromptShadowRunResponse: PromptShadowRunResponse;
     PromptTestRecord: PromptTestRecord;
     QueenMonitorStatus: QueenMonitorStatus;
     ReissueActivationResponse: ReissueActivationResponse;
@@ -2162,6 +2200,15 @@ export interface paths {
   };
   "/api/projects/{project_id}/post-run-review/summary": {
     get: { parameters: { path: { project_id: string } }; responses: { 200: { content: { "application/json": PostRunReviewQueueSummary } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/prompt-review/candidate": {
+    put: { parameters: { path: { project_id: string } }; requestBody: { content: { "application/json": PromptCandidateUpdateRequest } }; responses: { 200: { content: { "application/json": PromptCandidateUpdateResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/prompt-review/config": {
+    get: { parameters: { path: { project_id: string } }; responses: { 200: { content: { "application/json": PromptReviewConfig } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/prompt-review/run": {
+    post: { parameters: { path: { project_id: string } }; responses: { 200: { content: { "application/json": PromptShadowRunResponse } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/prompt-tests": {
     get: { parameters: { path: { project_id: string }; query?: { limit?: number } }; responses: { 200: { content: { "application/json": PromptTestRecord[] } }; 422: { content: { "application/json": HTTPValidationError } } } };

@@ -1763,6 +1763,7 @@
               "manual",
               "memory_promotion",
               "pipeline_deploy",
+              "prompt_test_review",
               "prompt_update",
               "skill_install",
               "skill_update"
@@ -6913,6 +6914,171 @@
         "title": "ProjectSummary",
         "type": "object"
       },
+      "PromptCandidateUpdateRequest": {
+        "description": "Create or replace one pipeline step shadow prompt candidate.",
+        "properties": {
+          "shadow_prompt": {
+            "minLength": 1,
+            "title": "Shadow Prompt",
+            "type": "string"
+          },
+          "step_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Step Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "shadow_prompt",
+          "step_id"
+        ],
+        "title": "PromptCandidateUpdateRequest",
+        "type": "object"
+      },
+      "PromptCandidateUpdateResponse": {
+        "description": "Result of editing a shadow prompt candidate.",
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/PromptReviewConfig"
+          },
+          "updated_step_id": {
+            "title": "Updated Step Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "config",
+          "updated_step_id"
+        ],
+        "title": "PromptCandidateUpdateResponse",
+        "type": "object"
+      },
+      "PromptReviewConfig": {
+        "description": "Editable prompt-review configuration for a project's pipeline.",
+        "properties": {
+          "pipeline_id": {
+            "title": "Pipeline Id",
+            "type": "string"
+          },
+          "pipeline_name": {
+            "title": "Pipeline Name",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/PromptReviewStepCandidate"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "pipeline_id",
+          "pipeline_name",
+          "project_id"
+        ],
+        "title": "PromptReviewConfig",
+        "type": "object"
+      },
+      "PromptReviewStepCandidate": {
+        "description": "One pipeline step's current prompt and optional shadow candidate.",
+        "properties": {
+          "production_prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Production Prompt"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          },
+          "shadow_prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shadow Prompt"
+          },
+          "step_id": {
+            "title": "Step Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step_id"
+        ],
+        "title": "PromptReviewStepCandidate",
+        "type": "object"
+      },
+      "PromptShadowRunResponse": {
+        "description": "Result of triggering a prompt shadow test run.",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "latest_prompt_tests": {
+            "items": {
+              "$ref": "#/components/schemas/PromptTestRecord"
+            },
+            "title": "Latest Prompt Tests",
+            "type": "array"
+          },
+          "pipeline_name": {
+            "title": "Pipeline Name",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "prompt_tests_created": {
+            "title": "Prompt Tests Created",
+            "type": "integer"
+          },
+          "success": {
+            "title": "Success",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "pipeline_name",
+          "project_id",
+          "prompt_tests_created",
+          "success"
+        ],
+        "title": "PromptShadowRunResponse",
+        "type": "object"
+      },
       "PromptTestRecord": {
         "description": "Shadow prompt A/B test result record.",
         "properties": {
@@ -7128,7 +7294,8 @@
             "enum": [
               "approved",
               "pending",
-              "rejected"
+              "rejected",
+              "superseded"
             ],
             "title": "Status",
             "type": "string"
@@ -14508,6 +14675,145 @@
         ]
       }
     },
+    "/api/projects/{project_id}/prompt-review/candidate": {
+      "put": {
+        "description": "Create or replace a shadow prompt candidate for one pipeline step.",
+        "operationId": "update_prompt_candidate_api_projects__project_id__prompt_review_candidate_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromptCandidateUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptCandidateUpdateResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Prompt Candidate",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/projects/{project_id}/prompt-review/config": {
+      "get": {
+        "description": "Return editable prompt-review configuration for a project's pipeline.",
+        "operationId": "get_prompt_review_config_api_projects__project_id__prompt_review_config_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptReviewConfig"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Prompt Review Config",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/projects/{project_id}/prompt-review/run": {
+      "post": {
+        "description": "Trigger the project pipeline now to create a prompt shadow review item.",
+        "operationId": "run_prompt_shadow_test_api_projects__project_id__prompt_review_run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromptShadowRunResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Run Prompt Shadow Test",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/api/projects/{project_id}/prompt-tests": {
       "get": {
         "description": "List shadow prompt test results for a project (latest 20, pending first).",
@@ -14567,7 +14873,7 @@
     },
     "/api/projects/{project_id}/prompt-tests/{test_id}/approve": {
       "post": {
-        "description": "Approve a shadow prompt test \u2014 marks it as approved.",
+        "description": "Approve a shadow prompt test and promote its candidate prompt.",
         "operationId": "approve_prompt_test_api_projects__project_id__prompt_tests__test_id__approve_post",
         "parameters": [
           {

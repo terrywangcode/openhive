@@ -28,6 +28,7 @@ import type {
   ProjectDetail,
   ProjectAISettingsResponse,
   ProjectSkillPolicyInfo,
+  PromptReviewConfig,
   PromptTestRecord,
   ProjectSummary,
   QueenMonitorStatus,
@@ -802,6 +803,20 @@ export const mockProjectRuns: AgentRunListItem[] = [
     finished_at: null,
   },
 ] satisfies AgentRunListItem[];
+
+export const mockPromptReviewConfig = {
+  project_id: "proj-001",
+  pipeline_id: "pipeline:proj-001",
+  pipeline_name: "daily-signal-review",
+  steps: [
+    {
+      step_id: "classify",
+      prompt: "Summarize the latest project activity with severity and owner.",
+      production_prompt: "Summarize the latest project activity with severity and owner.",
+      shadow_prompt: "Summarize the latest project activity, include severity, owner, and next recommended action.",
+    },
+  ],
+} satisfies PromptReviewConfig;
 
 export const mockPromptTests: PromptTestRecord[] = [
   {
