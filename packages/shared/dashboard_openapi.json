@@ -1758,6 +1758,7 @@
           },
           "change_type": {
             "enum": [
+              "business_action",
               "capability_usage",
               "config_update",
               "manual",

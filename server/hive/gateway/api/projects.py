@@ -271,6 +271,7 @@ type _ChangeType = Literal[
     "pipeline_deploy",
     "manual",
     "capability_usage",
+    "business_action",
 ]
 type _ChangeTriggeredBy = Literal["admin", "keeper", "pm", "system", "validator"]
 type _ChangeStatus = Literal["pending", "approved", "rejected", "applied", "failed", "suppressed"]
@@ -697,6 +698,7 @@ def _serialize_change_type(value: object) -> _ChangeType:
         "pipeline_deploy",
         "manual",
         "capability_usage",
+        "business_action",
     }:
         return cast(_ChangeType, value)
     raise ValueError(f"Unsupported change type: {value!r}")

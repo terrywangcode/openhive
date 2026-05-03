@@ -47,6 +47,7 @@ const CHANGE_TYPES: ChangeRecord["change_type"][] = [
   "pipeline_deploy",
   "manual",
   "capability_usage",
+  "business_action",
 ];
 
 const TRIGGERED_BY: ChangeRecord["triggered_by"][] = ["admin", "keeper", "pm", "system", "validator"];

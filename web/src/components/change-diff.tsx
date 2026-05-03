@@ -5,6 +5,7 @@ import { ActionLink } from "@/components/ui/action-link";
 import { Chip } from "@/components/ui/chip";
 import { cx } from "@/components/ui/cx";
 import { GovernedChangeReviewPanel } from "@/components/governed-change-review-panel";
+import { OperationalActionCard } from "@/components/operational-action-card";
 import { SkillAssignmentAuditSummary, parseSkillAssignmentAuditPayload } from "@/components/skill-assignment-audit-summary";
 import { formatDashboardDateTime } from "@/lib/dashboard-format";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
@@ -20,6 +21,7 @@ const CHANGE_TYPE_TONES: Record<ChangeRecord["change_type"], "info" | "accent" |
   pipeline_deploy: "warning",
   manual: "neutral",
   capability_usage: "info",
+  business_action: "warning",
 };
 
 const STATUS_COLORS: Record<ChangeRecord["status"], string> = {
@@ -121,6 +123,10 @@ export function ChangeDiff({
         </div>
       )}
 
+      {change.change_type === "business_action" ? (
+        <OperationalActionCard change={change} />
+      ) : null}
+
       <GovernedChangeReviewPanel
         change={change}
         projectId={projectId}
@@ -163,6 +169,7 @@ function formatChangeTypeLabel(
     pipeline_deploy: t("projectCommon.change.type.pipelineDeploy"),
     manual: t("projectCommon.change.type.manual"),
     capability_usage: t("projectCommon.change.type.capabilityUsage"),
+    business_action: t("projectCommon.change.type.businessAction"),
   };
   return labels[changeType];
 }

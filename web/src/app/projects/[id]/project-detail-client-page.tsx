@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams, useSearchParams } from "next/navigation";
 import { AgentStatusBadge } from "@/components/agent-status";
 import { ChangeDiff } from "@/components/change-diff";
+import { parseOperationalActionMetadata } from "@/components/operational-action-card";
 import { ProjectReadOnlyBanner } from "@/components/project-read-only-banner";
 import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
 import { ActionLink } from "@/components/ui/action-link";
@@ -185,6 +186,9 @@ export default function ProjectDetailPage() {
   const projectError = e2eMocks ? null : projectQuery.error;
   const changesResponse = sampleWorkspace?.auditEntries ?? (e2eMocks ? e2eMocks.mockChanges : changesQuery.data);
   const changes: ChangeRecord[] = normalizeChangeRecords(changesResponse);
+  const businessActionChanges = changes.filter((change) => change.change_type === "business_action");
+  const nonBusinessChanges = changes.filter((change) => change.change_type !== "business_action");
+  const exceptionsInboxTitle = getExceptionsInboxTitle(businessActionChanges) ?? t("projectOverview.exceptions.title");
   const reviewCandidates = sampleWorkspace ? [] : (e2eMocks ? [] : reviewQueueQuery.data ?? []);
   const reviewSummary = sampleWorkspace ? null : (e2eMocks ? null : reviewSummaryQuery.data);
   const channels = sampleWorkspace ? [] : (e2eMocks ? e2eMocks.mockChannels : channelsQuery.data ?? []);
@@ -431,6 +435,48 @@ export default function ProjectDetailPage() {
         />
       )}
 
+      {businessActionChanges.length > 0 ? (
+        <Surface className="min-w-0 space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <SectionHeading
+              title={exceptionsInboxTitle}
+              description={t("projectOverview.exceptions.description")}
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <Chip tone="warning">{t("projectOverview.exceptions.count", { count: businessActionChanges.length })}</Chip>
+              <ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}&changeType=business_action`} variant="subtle">
+                {t("projectOverview.reviewQueue.detail.openAudit")}
+              </ActionLink>
+            </div>
+          </div>
+          <div className="space-y-2">
+            {businessActionChanges.map((change) => {
+              const displayedChange = (
+                changeActionTargetId === change.change_id && changeActionResult
+                  ? changeActionResult.reviewed_change
+                  : change
+              );
+              return (
+                <ChangeDiff
+                  key={change.change_id}
+                  change={displayedChange}
+                  projectId={projectId}
+                  reviewActing={reviewChange.isPending && changeActionTargetId === change.change_id}
+                  reviewActionResult={changeActionTargetId === change.change_id ? changeActionResult : null}
+                  reviewActionError={changeActionTargetId === change.change_id ? changeActionError : null}
+                  onApproveChange={!archived && (displayedChange.status === "pending" || displayedChange.status === "failed")
+                    ? () => reviewChange.mutate({ changeId: displayedChange.change_id, approved: true })
+                    : undefined}
+                  onRejectChange={!archived && (displayedChange.status === "pending" || displayedChange.status === "failed")
+                    ? () => reviewChange.mutate({ changeId: displayedChange.change_id, approved: false })
+                    : undefined}
+                />
+              );
+            })}
+          </div>
+        </Surface>
+      ) : null}
+
       <section className="grid gap-6 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
         <Surface className="min-w-0 space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -439,13 +485,13 @@ export default function ProjectDetailPage() {
               description={t("projectOverview.recentChanges.description")}
             />
             <div className="flex flex-wrap items-center gap-2">
-              {changes && changes.length > 0 ? <Chip tone="neutral">{t("projectOverview.recentChanges.count", { count: changes.length })}</Chip> : null}
+              {nonBusinessChanges.length > 0 ? <Chip tone="neutral">{t("projectOverview.recentChanges.count", { count: nonBusinessChanges.length })}</Chip> : null}
               <ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="subtle">
                 {t("projectOverview.reviewQueue.detail.openAudit")}
               </ActionLink>
             </div>
           </div>
-          {!changes || changes.length === 0 ? (
+          {nonBusinessChanges.length === 0 ? (
             <EmptyState
               title={t("projectOverview.recentChanges.emptyTitle")}
               description={t("projectOverview.recentChanges.emptyDescription")}
@@ -453,7 +499,7 @@ export default function ProjectDetailPage() {
             />
           ) : (
             <div className="space-y-2">
-              {changes.map((change) => {
+              {nonBusinessChanges.map((change) => {
                 const displayedChange = (
                   changeActionTargetId === change.change_id && changeActionResult
                     ? changeActionResult.reviewed_change
@@ -683,6 +729,16 @@ function normalizeChangeRecords(changes: ChangeRecord[] | ChangeRecordPage | und
     return [];
   }
   return Array.isArray(changes) ? changes : changes.items ?? [];
+}
+
+function getExceptionsInboxTitle(changes: ChangeRecord[]): string | null {
+  for (const change of changes) {
+    const parsed = parseOperationalActionMetadata(change.proposal_metadata);
+    if (parsed.isValid) {
+      return parsed.metadata.display.inboxTitle;
+    }
+  }
+  return null;
 }
 
 function ProjectCreatedNotice({

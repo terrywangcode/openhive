@@ -13,6 +13,7 @@ import yaml
 
 from hive.agent.scope import AgentScope
 from hive.db.scoped import ScopedDB
+from hive.governance.operational_actions import OperationalActionSchemaError, validate_operational_action_metadata
 from hive.runtime_workspace import default_projects_root
 from hive.skills.evolution import (
     ProjectInstalledSkillEditConflictError,
@@ -94,6 +95,12 @@ class ChangeApplicationEngine:
                 change_id=change_id,
                 description=description,
                 instruction=instruction,
+            )
+        if change_type == "business_action":
+            return self._apply_business_action(
+                change_id=change_id,
+                description=description,
+                metadata=metadata,
             )
         raise ChangeApplicationError(f"Unsupported proposal change_type {change_type!r}. Manual follow-up is required.")
 
@@ -389,6 +396,68 @@ class ChangeApplicationEngine:
             },
         )
 
+    def _apply_business_action(
+        self,
+        *,
+        change_id: int,
+        description: str,
+        metadata: dict[str, Any],
+    ) -> ChangeApplicationResult:
+        try:
+            operational_action = validate_operational_action_metadata(metadata)
+        except OperationalActionSchemaError as exc:
+            raise ChangeApplicationError(f"Invalid business action metadata: {exc}") from exc
+
+        application = operational_action.application
+        if application.action != "record_approved_action":
+            raise ChangeApplicationError(f"Unsupported business action application {application.action!r}.")
+
+        action_path, relative_path = self._resolve_project_relative_path(application.path)
+        existing = action_path.read_text(encoding="utf-8") if action_path.exists() else ""
+        record = _render_business_action_record(
+            change_id=change_id,
+            description=description,
+            metadata=metadata,
+        )
+        if application.mode == "append":
+            separator = "" if not existing or existing.endswith("\n") else "\n"
+            updated = f"{existing}{separator}{record}"
+        elif application.mode == "replace":
+            updated = record
+        else:
+            raise ChangeApplicationError(f"Unsupported business action mode {application.mode!r}.")
+
+        action_path.parent.mkdir(parents=True, exist_ok=True)
+        action_path.write_text(updated, encoding="utf-8")
+        commit_hash = _git_commit_paths(
+            self._project_dir,
+            f"governance: apply change #{change_id} ({description})",
+            (action_path,),
+        )
+        return ChangeApplicationResult(
+            status="applied",
+            affected_paths=(relative_path,),
+            commit_hash=commit_hash,
+            details={
+                "change_type": "business_action",
+                "action": application.action,
+                "path": relative_path,
+                "mode": application.mode,
+            },
+        )
+
+    def _resolve_project_relative_path(self, relative_path: str) -> tuple[Path, str]:
+        candidate = Path(relative_path)
+        clean_parts = [part for part in candidate.parts if part not in {"", "."}]
+        if candidate.is_absolute() or not clean_parts or ".." in clean_parts:
+            raise ChangeApplicationError("Business action application path must stay inside the project workspace.")
+        normalized = Path(*clean_parts)
+        resolved_project = self._project_dir.resolve()
+        resolved_target = (self._project_dir / normalized).resolve()
+        if resolved_target != resolved_project and resolved_project not in resolved_target.parents:
+            raise ChangeApplicationError("Business action application path escapes the project workspace.")
+        return resolved_target, normalized.as_posix()
+
     @property
     def _project_dir(self) -> Path:
         return self._workspace / self.project_id
@@ -625,6 +694,48 @@ def _merge_application_metadata(
     application.update(updates)
     metadata["application"] = application
     return metadata
+
+
+def _render_business_action_record(
+    *,
+    change_id: int,
+    description: str,
+    metadata: dict[str, Any],
+) -> str:
+    operational_action = validate_operational_action_metadata(metadata)
+    review_value = metadata.get("review")
+    review = review_value if isinstance(review_value, dict) else {}
+    reviewed_by = str(review.get("approved_by") or "unknown")
+    reviewed_at = str(review.get("reviewed_at") or datetime.now(UTC).isoformat())
+    comment = review.get("comment")
+    evidence_lines = [
+        f"  - {excerpt.text}" + (f" ({excerpt.sender})" if excerpt.sender else "")
+        for excerpt in operational_action.evidence_packet.excerpts
+    ]
+    refs = [
+        f"  - {ref.label}: {ref.ref_type}/{ref.ref_id}"
+        for ref in operational_action.evidence_packet.refs
+    ]
+    lines = [
+        f"## Approved business action #{change_id}: {operational_action.proposed_action.title}",
+        "",
+        f"- Description: {description}",
+        f"- Finding: {operational_action.finding.title}",
+        f"- Severity: {operational_action.finding.severity}",
+        f"- Subject: {operational_action.finding.subject.label}",
+        f"- Confidence: {operational_action.finding.confidence:.2f}",
+        f"- Proposed action: {operational_action.proposed_action.summary}",
+        f"- Why it matters: {operational_action.evidence_packet.why_it_matters}",
+        f"- Approved by: {reviewed_by}",
+        f"- Approved at: {reviewed_at}",
+    ]
+    if isinstance(comment, str) and comment:
+        lines.append(f"- Review comment: {comment}")
+    if refs:
+        lines.extend(["", "Evidence refs:", *refs])
+    if evidence_lines:
+        lines.extend(["", "Evidence excerpts:", *evidence_lines])
+    return "\n".join(lines).rstrip() + "\n"
 
 
 def _git_commit_paths(repo_dir: Path, message: str, paths: tuple[Path, ...]) -> str | None:

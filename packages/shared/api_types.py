@@ -221,6 +221,7 @@ class ChangeRecord(BaseModel):
         "pipeline_deploy",
         "manual",
         "capability_usage",
+        "business_action",
     ]
     description: str
     triggered_by: Literal["admin", "keeper", "pm", "system", "validator"]

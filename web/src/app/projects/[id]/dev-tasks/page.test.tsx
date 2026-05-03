@@ -3,7 +3,8 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import ProjectDevTasksPage, { shouldRetryDevTasksQuery } from "./page";
+import ProjectDevTasksPage from "./page";
+import { shouldRetryDevTasksQuery } from "./dev-task-query-utils";
 import type {
   DevTaskRuntimeEventPage,
   ProjectDetail,

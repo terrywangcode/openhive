@@ -30,6 +30,7 @@ const AUDIT_CHANGE_TYPE_KEYS: Record<ChangeRecord["change_type"], DashboardTrans
   pipeline_deploy: "audit.enum.changeType.pipeline_deploy",
   manual: "audit.enum.changeType.manual",
   capability_usage: "audit.enum.changeType.capability_usage",
+  business_action: "audit.enum.changeType.business_action",
 };
 
 const AUDIT_TRIGGERED_BY_KEYS: Record<ChangeRecord["triggered_by"], DashboardTranslationKey> = {

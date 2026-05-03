@@ -10,6 +10,7 @@ import pytest
 import yaml
 
 from hive.governance.change_control import ChangeApplicationEngine, ChangeApplicationError, GovernedChangeService
+from hive.governance.operational_actions import build_operational_action_metadata, load_demo_pack
 from hive.skills.materialization import fingerprint_skill_tree
 
 
@@ -248,6 +249,111 @@ def test_change_application_engine_rejects_missing_application_metadata(tmp_path
             description="Missing explicit application metadata.",
             proposal_metadata={"trigger": "miss_reports"},
         )
+
+
+def test_change_application_engine_records_approved_business_action(tmp_path: Path) -> None:
+    project_root = tmp_path / "proj1"
+    project_root.mkdir(parents=True)
+    (project_root / "README.md").write_text("# project\n", encoding="utf-8")
+    _init_git_repo(project_root)
+    _commit_all(project_root, "init")
+    pack = load_demo_pack("customer_signal_triage")
+    metadata = build_operational_action_metadata(
+        pack=pack,
+        rule=pack.exception_rules[0],
+        signal={
+            "id": 21,
+            "raw_content": "If this is not fixed before renewal next week, we will pause expansion.",
+            "signal_type": "local_chat",
+            "sender_name": "Morgan Lee",
+            "extra": {"subject_label": "Acme Retail", "subject_kind": "customer"},
+        },
+    ).to_json_map()
+    metadata["review"] = {
+        "decision": "approved",
+        "approved_by": "pm@example.com",
+        "comment": "Please follow up today.",
+        "reviewed_at": "2026-05-02T10:00:00+00:00",
+    }
+
+    engine = ChangeApplicationEngine(project_id="proj1", workspace=tmp_path)
+    result = engine.apply(
+        change_id=15,
+        change_type="business_action",
+        description="Renewal or churn risk detected",
+        proposal_metadata=metadata,
+    )
+
+    action_path = project_root / "actions" / "customer-signal-triage.md"
+    content = action_path.read_text(encoding="utf-8")
+    assert result.status == "applied"
+    assert result.commit_hash is not None
+    assert result.affected_paths == ("actions/customer-signal-triage.md",)
+    assert "Approved business action #15" in content
+    assert "Acme Retail" in content
+    assert "Please follow up today." in content
+
+
+def test_change_application_engine_rejects_business_action_path_traversal(tmp_path: Path) -> None:
+    project_root = tmp_path / "proj1"
+    project_root.mkdir(parents=True)
+    pack = load_demo_pack("policy_monitor")
+    metadata = build_operational_action_metadata(
+        pack=pack,
+        rule=pack.exception_rules[0],
+        signal={
+            "id": 22,
+            "raw_content": "A deadline applies within 30 days.",
+            "signal_type": "policy_update",
+            "extra": {"subject_label": "Policy Bulletin", "subject_kind": "policy"},
+        },
+    ).to_json_map()
+    metadata["application"]["path"] = "../escape.md"
+
+    engine = ChangeApplicationEngine(project_id="proj1", workspace=tmp_path)
+
+    with pytest.raises(ChangeApplicationError, match="Invalid business action metadata"):
+        engine.apply(
+            change_id=16,
+            change_type="business_action",
+            description="Compliance deadline detected",
+            proposal_metadata=metadata,
+        )
+
+
+@pytest.mark.asyncio
+async def test_review_change_rejects_business_action_without_writing_artifact(tmp_path: Path) -> None:
+    project_root = tmp_path / "proj1"
+    project_root.mkdir(parents=True)
+    pack = load_demo_pack("customer_signal_triage")
+    metadata = build_operational_action_metadata(
+        pack=pack,
+        rule=pack.exception_rules[0],
+        signal={
+            "id": 23,
+            "raw_content": "We may cancel before renewal.",
+            "signal_type": "local_chat",
+            "extra": {"subject_label": "Acme Retail", "subject_kind": "customer"},
+        },
+    ).to_json_map()
+
+    service = GovernedChangeService(project_id="proj1", workspace=tmp_path)
+    service.db.get_by_id = AsyncMock(
+        return_value={
+            "id": 17,
+            "status": "pending",
+            "change_type": "business_action",
+            "description": "Renewal risk",
+            "proposal_metadata": metadata,
+        }
+    )
+    service.db.update_one = AsyncMock(return_value=None)
+
+    result = await service.review_change(change_id=17, approved=False, approved_by="pm@example.com")
+
+    assert result.status == "rejected"
+    assert not (project_root / "actions").exists()
+    service.db.update_one.assert_awaited_once()
 
 
 def test_change_application_engine_upgrades_group_skill_version(tmp_path: Path) -> None:

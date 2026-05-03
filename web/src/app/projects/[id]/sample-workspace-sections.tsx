@@ -513,6 +513,7 @@ function formatSampleChangeTypeLabel(
     | "projectCommon.change.type.pipelineDeploy"
     | "projectCommon.change.type.manual"
     | "projectCommon.change.type.capabilityUsage"
+    | "projectCommon.change.type.businessAction"
   > = {
     config_update: "projectCommon.change.type.configUpdate",
     prompt_update: "projectCommon.change.type.promptUpdate",
@@ -523,6 +524,7 @@ function formatSampleChangeTypeLabel(
     pipeline_deploy: "projectCommon.change.type.pipelineDeploy",
     manual: "projectCommon.change.type.manual",
     capability_usage: "projectCommon.change.type.capabilityUsage",
+    business_action: "projectCommon.change.type.businessAction",
   };
 
   return translateDashboardText(language, keyMap[changeType]);

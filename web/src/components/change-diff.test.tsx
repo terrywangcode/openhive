@@ -210,4 +210,123 @@ describe("ChangeDiff", () => {
     expect(onApproveChange).toHaveBeenCalledTimes(1);
     expect(onRejectChange).toHaveBeenCalledTimes(1);
   });
+
+  it("renders valid customer operational action metadata", () => {
+    renderWithLanguage(<ChangeDiff change={{
+      ...baseChange,
+      change_type: "business_action",
+      status: "pending",
+      description: "Renewal or churn risk detected",
+      proposal_metadata: customerOperationalMetadata,
+    }} />);
+
+    expect(screen.getByText("Customer Exceptions")).toBeInTheDocument();
+    expect(screen.getAllByText("Renewal or churn risk detected").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("Acme Retail")).toBeInTheDocument();
+    expect(screen.getByText(/pause expansion/)).toBeInTheDocument();
+    expect(screen.getByText("Notify CSM and create escalation note")).toBeInTheDocument();
+  });
+
+  it("renders valid policy operational action metadata through the same card", () => {
+    renderWithLanguage(<ChangeDiff change={{
+      ...baseChange,
+      change_type: "business_action",
+      status: "pending",
+      description: "Compliance deadline detected",
+      proposal_metadata: policyOperationalMetadata,
+    }} />);
+
+    expect(screen.getByText("Policy Exceptions")).toBeInTheDocument();
+    expect(screen.getAllByText("Compliance deadline detected").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("Example Data Protection Bulletin")).toBeInTheDocument();
+    expect(screen.getByText(/within 30 days/)).toBeInTheDocument();
+    expect(screen.getByText("Assign compliance deadline review")).toBeInTheDocument();
+  });
+
+  it("falls back safely for malformed operational action metadata", () => {
+    renderWithLanguage(<ChangeDiff change={{
+      ...baseChange,
+      change_type: "business_action",
+      status: "pending",
+      description: "Malformed business action",
+      proposal_metadata: { proposal_schema: "operational_action.v1" },
+    }} />);
+
+    expect(screen.getByText("Operational action metadata unavailable")).toBeInTheDocument();
+    expect(screen.getByText(/could not be rendered safely/)).toBeInTheDocument();
+  });
 });
+
+const customerOperationalMetadata = {
+  proposal_schema: "operational_action.v1",
+  finding: {
+    type: "churn_risk",
+    title: "Renewal or churn risk detected",
+    summary: "A customer indicates renewal or expansion risk that needs owner follow-up.",
+    severity: "high",
+    subject: { kind: "customer", label: "Acme Retail" },
+    confidence: 0.86,
+  },
+  evidence_packet: {
+    source_signal_ids: [1],
+    refs: [{ ref_type: "signal", ref_id: "1", label: "Customer group signal" }],
+    excerpts: [{ text: "If this is not fixed before renewal next week, we will pause expansion.", sender: "Morgan Lee" }],
+    why_it_matters: "Renewal risk should be reviewed before the account owner misses the promised follow-up window.",
+  },
+  proposed_action: {
+    type: "notify_owner",
+    title: "Notify CSM and create escalation note",
+    summary: "Record an approved escalation note for the customer owner to follow up before renewal.",
+    target: { system: "openhive", label: "CSM follow-up" },
+    payload: {},
+    requires_approval: true,
+  },
+  display: {
+    inbox_title: "Customer Exceptions",
+    subject_label: "Customer",
+    action_label: "Suggested action",
+  },
+  application: {
+    type: "business_action",
+    action: "record_approved_action",
+    path: "actions/customer-signal-triage.md",
+    mode: "append",
+  },
+};
+
+const policyOperationalMetadata = {
+  proposal_schema: "operational_action.v1",
+  finding: {
+    type: "deadline",
+    title: "Compliance deadline detected",
+    summary: "The policy text includes a deadline that needs owner review.",
+    severity: "high",
+    subject: { kind: "policy", label: "Example Data Protection Bulletin" },
+    confidence: 0.84,
+  },
+  evidence_packet: {
+    source_signal_ids: [2],
+    refs: [{ ref_type: "signal", ref_id: "2", label: "Policy update fixture" }],
+    excerpts: [{ text: "New reporting controls are required within 30 days of the effective date." }],
+    why_it_matters: "Deadlines need a visible review action so the organization can assign ownership before the date passes.",
+  },
+  proposed_action: {
+    type: "create_task_stub",
+    title: "Assign compliance deadline review",
+    summary: "Record a local compliance review note with the deadline evidence.",
+    target: { system: "openhive", label: "Compliance review" },
+    payload: {},
+    requires_approval: true,
+  },
+  display: {
+    inbox_title: "Policy Exceptions",
+    subject_label: "Policy",
+    action_label: "Review action",
+  },
+  application: {
+    type: "business_action",
+    action: "record_approved_action",
+    path: "actions/policy-monitor.md",
+    mode: "append",
+  },
+};

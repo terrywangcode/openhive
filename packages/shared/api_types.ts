@@ -296,7 +296,7 @@ export interface ChangeRecord {
   agent_id: string;
   applied_at?: string | null;
   change_id: string;
-  change_type: "capability_usage" | "config_update" | "manual" | "memory_promotion" | "pipeline_deploy" | "prompt_test_review" | "prompt_update" | "skill_install" | "skill_update";
+  change_type: "business_action" | "capability_usage" | "config_update" | "manual" | "memory_promotion" | "pipeline_deploy" | "prompt_test_review" | "prompt_update" | "skill_install" | "skill_update";
   created_at: string;
   description: string;
   diff_content?: string | null;

@@ -13,7 +13,8 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageLoader } from "@/components/ui/page-loader";
 import { Surface } from "@/components/ui/surface";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
-import { ApiError, projectsApi } from "@/lib/api";
+import { projectsApi } from "@/lib/api";
+import { formatErrorMessage, isSandboxUnavailableError, shouldRetryDevTasksQuery } from "./dev-task-query-utils";
 
 export default function ProjectDevTasksPage() {
   const params = useParams();
@@ -322,23 +323,4 @@ export default function ProjectDevTasksPage() {
       </Surface>
     </ProjectWorkspaceShell>
   );
-}
-
-export function isSandboxUnavailableError(error: unknown): boolean {
-  return (
-    error instanceof ApiError
-    && error.status === 503
-    && formatErrorMessage(error).toLowerCase().includes("sandbox unavailable")
-  );
-}
-
-export function shouldRetryDevTasksQuery(failureCount: number, error: unknown): boolean {
-  return !isSandboxUnavailableError(error) && failureCount < 1;
-}
-
-function formatErrorMessage(error: unknown): string {
-  if (error instanceof Error && error.message.length > 0) {
-    return error.message;
-  }
-  return "Unknown error";
 }

@@ -1,0 +1,198 @@
+"""Tests for generic operational-action metadata and demo pack processing."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any
+
+import pytest
+
+from hive.governance.operational_actions import (
+    OPERATIONAL_ACTION_SCHEMA,
+    OperationalActionRuleProcessor,
+    OperationalActionSchemaError,
+    build_operational_action_metadata,
+    load_demo_pack,
+    parse_operational_action_metadata,
+    seed_pack_sample_signals,
+    validate_operational_action_metadata,
+)
+
+
+class FakeScopedDB:
+    def __init__(self) -> None:
+        self.signals: list[dict[str, Any]] = []
+        self.changes: list[dict[str, Any]] = []
+        self.updated_signal_ids: list[int] = []
+        self._next_signal_id = 1
+        self._next_change_id = 100
+
+    async def query(self, table: str, **filters: object) -> list[dict[str, Any]]:
+        if table == "signal_queue":
+            rows = self.signals
+        elif table == "agent_changes":
+            rows = self.changes
+        else:
+            raise AssertionError(f"unexpected table {table}")
+        return [row for row in rows if all(row.get(key) == value for key, value in filters.items())]
+
+    async def insert(self, table: str, **data: object) -> dict[str, Any]:
+        if table == "agent_changes":
+            row = {"id": self._next_change_id, **data}
+            self._next_change_id += 1
+            self.changes.append(row)
+            return row
+        if table == "signal_queue":
+            row = {"id": self._next_signal_id, **data}
+            self._next_signal_id += 1
+            self.signals.append(row)
+            return row
+        raise AssertionError(f"unexpected insert table {table}")
+
+    async def update_one(self, table: str, row_id: object, **data: object) -> None:
+        if table != "signal_queue":
+            raise AssertionError(f"unexpected update table {table}")
+        self.updated_signal_ids.append(int(row_id))
+        for signal in self.signals:
+            if signal["id"] == row_id:
+                signal.update(data)
+                return
+        raise AssertionError(f"missing signal {row_id}")
+
+
+def test_operational_action_metadata_validates_required_sections() -> None:
+    pack = load_demo_pack("customer_signal_triage")
+    rule = pack.exception_rules[0]
+    metadata = build_operational_action_metadata(
+        pack=pack,
+        rule=rule,
+        signal={
+            "id": 7,
+            "raw_content": "We may cancel before renewal next week.",
+            "signal_type": "local_chat",
+            "sender_name": "Morgan Lee",
+            "created_at": datetime(2026, 5, 2, tzinfo=UTC),
+            "extra": {"subject_label": "Acme Retail", "subject_kind": "customer"},
+        },
+    )
+
+    payload = metadata.to_json_map()
+    assert payload["proposal_schema"] == OPERATIONAL_ACTION_SCHEMA
+    assert payload["application"]["type"] == "business_action"
+    assert payload["finding"]["severity"] == "high"
+    assert validate_operational_action_metadata(payload).finding.subject.label == "Acme Retail"
+
+
+def test_operational_action_metadata_rejects_generation_payload_without_evidence() -> None:
+    pack = load_demo_pack("policy_monitor")
+    rule = pack.exception_rules[0]
+    payload = build_operational_action_metadata(
+        pack=pack,
+        rule=rule,
+        signal={
+            "id": 8,
+            "raw_content": "The deadline is within 30 days.",
+            "signal_type": "policy_update",
+            "extra": {"subject_label": "Policy Bulletin", "subject_kind": "policy"},
+        },
+    ).to_json_map()
+    payload["evidence_packet"]["excerpts"] = []
+    payload["evidence_packet"]["refs"] = []
+
+    with pytest.raises(OperationalActionSchemaError, match="evidence_packet"):
+        validate_operational_action_metadata(payload)
+
+
+def test_operational_action_read_parser_degrades_for_malformed_metadata() -> None:
+    parsed = parse_operational_action_metadata({"proposal_schema": OPERATIONAL_ACTION_SCHEMA})
+
+    assert parsed.is_valid is False
+    assert parsed.metadata is None
+    assert parsed.reason
+
+
+@pytest.mark.asyncio
+async def test_rule_processor_generates_customer_and_policy_actions_from_same_engine() -> None:
+    customer_pack = load_demo_pack("customer_signal_triage")
+    policy_pack = load_demo_pack("policy_monitor")
+
+    customer_db = FakeScopedDB()
+    customer_db.signals.append(
+        {
+            "id": 1,
+            "project_id": "demo",
+            "group_id": "customer-demo-room",
+            "raw_content": "If this is not fixed before renewal next week, we will pause expansion.",
+            "signal_type": "local_chat",
+            "sender_name": "Morgan Lee",
+            "extra": {"subject_label": "Acme Retail", "subject_kind": "customer"},
+            "processed": False,
+            "created_at": datetime(2026, 5, 2, tzinfo=UTC),
+        }
+    )
+    customer_result = await OperationalActionRuleProcessor(
+        project_id="demo",
+        db=customer_db,
+    ).process_pack(customer_pack)
+
+    policy_db = FakeScopedDB()
+    policy_db.signals.append(
+        {
+            "id": 2,
+            "project_id": "demo",
+            "group_id": "policy-demo-feed",
+            "raw_content": "New reporting controls are required within 30 days and penalties may apply.",
+            "signal_type": "policy_update",
+            "sender_name": "Local Policy Fixture",
+            "extra": {"subject_label": "Example Data Protection Bulletin", "subject_kind": "policy"},
+            "processed": False,
+            "created_at": datetime(2026, 5, 2, tzinfo=UTC),
+        }
+    )
+    policy_result = await OperationalActionRuleProcessor(project_id="demo", db=policy_db).process_pack(policy_pack)
+
+    assert customer_result.generated_change_ids
+    assert policy_result.generated_change_ids
+    assert customer_db.changes[0]["change_type"] == "business_action"
+    assert policy_db.changes[0]["change_type"] == "business_action"
+    assert customer_db.changes[0]["proposal_metadata"]["display"]["subject_label"] == "Customer"
+    assert policy_db.changes[0]["proposal_metadata"]["display"]["subject_label"] == "Policy"
+    assert customer_db.updated_signal_ids == [1]
+    assert policy_db.updated_signal_ids == [2]
+
+
+@pytest.mark.asyncio
+async def test_rule_processor_deduplicates_by_pack_rule_and_signal() -> None:
+    pack = load_demo_pack("customer_signal_triage")
+    db = FakeScopedDB()
+    signal = {
+        "id": 3,
+        "project_id": "demo",
+        "group_id": "customer-demo-room",
+        "raw_content": "We will cancel service.",
+        "signal_type": "local_chat",
+        "sender_name": "Morgan Lee",
+        "extra": {"subject_label": "Acme Retail", "subject_kind": "customer"},
+        "processed": False,
+    }
+    metadata = build_operational_action_metadata(pack=pack, rule=pack.exception_rules[0], signal=signal).to_json_map()
+    db.signals.append(dict(signal))
+    db.changes.append({"id": 99, "change_type": "business_action", "proposal_metadata": metadata})
+
+    result = await OperationalActionRuleProcessor(project_id="demo", db=db).process_pack(pack)
+
+    assert result.generated_change_ids == ()
+    assert result.skipped_duplicate_signal_ids == (3,)
+    assert db.updated_signal_ids == [3]
+
+
+@pytest.mark.asyncio
+async def test_seed_pack_sample_signals_reuses_existing_fixture_rows() -> None:
+    pack = load_demo_pack("customer_signal_triage")
+    db = FakeScopedDB()
+
+    first_ids = await seed_pack_sample_signals(project_id="demo", pack=pack, db=db)
+    second_ids = await seed_pack_sample_signals(project_id="demo", pack=pack, db=db)
+
+    assert first_ids == second_ids
+    assert len(db.signals) == len(pack.sample_signals)
