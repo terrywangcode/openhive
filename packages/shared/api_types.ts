@@ -796,6 +796,21 @@ export interface OperationalActionExecutionRecord {
   updated_at?: string | null;
 }
 
+export interface OperationalActionPackSetting {
+  display_name: string;
+  enabled: boolean;
+  pack_id: string;
+  rule_count: number;
+  sample_signal_count: number;
+}
+
+export interface OperationalActionPolicySetting {
+  approval_required?: boolean;
+  connector_mode?: "local_record_only";
+  external_writeback_enabled?: boolean;
+  required_role?: "admin" | "pm";
+}
+
 export interface OperationalActionProposalPage {
   items?: OperationalActionProposalRecord[];
   total_count: number;
@@ -1077,6 +1092,18 @@ export interface ProjectInstalledSkillContentUpdateRequest {
   script_content: string;
   skill_markdown: string;
   target_agent_id: string;
+}
+
+export interface ProjectOperationalActionSettingsInfo {
+  boundary_notes?: string[];
+  packs?: OperationalActionPackSetting[];
+  policy?: OperationalActionPolicySetting;
+}
+
+export interface ProjectOperationalActionSettingsUpdateRequest {
+  approval_required?: boolean;
+  enabled_pack_ids?: string[];
+  required_role?: "admin" | "pm";
 }
 
 export interface ProjectRuntimeReleaseResult {
@@ -1931,6 +1958,8 @@ export interface components {
     OperationalActionAuditEventRecord: OperationalActionAuditEventRecord;
     OperationalActionExecutionPage: OperationalActionExecutionPage;
     OperationalActionExecutionRecord: OperationalActionExecutionRecord;
+    OperationalActionPackSetting: OperationalActionPackSetting;
+    OperationalActionPolicySetting: OperationalActionPolicySetting;
     OperationalActionProposalPage: OperationalActionProposalPage;
     OperationalActionProposalRecord: OperationalActionProposalRecord;
     OperationalFindingPage: OperationalFindingPage;
@@ -1962,6 +1991,8 @@ export interface components {
     ProjectExtensionAuthorizationUpdateRequest: ProjectExtensionAuthorizationUpdateRequest;
     ProjectInstalledSkillContentInfo: ProjectInstalledSkillContentInfo;
     ProjectInstalledSkillContentUpdateRequest: ProjectInstalledSkillContentUpdateRequest;
+    ProjectOperationalActionSettingsInfo: ProjectOperationalActionSettingsInfo;
+    ProjectOperationalActionSettingsUpdateRequest: ProjectOperationalActionSettingsUpdateRequest;
     ProjectRuntimeReleaseResult: ProjectRuntimeReleaseResult;
     ProjectSkillActorGrantInfo: ProjectSkillActorGrantInfo;
     ProjectSkillCatalogItem: ProjectSkillCatalogItem;
@@ -2280,6 +2311,10 @@ export interface paths {
   };
   "/api/projects/{project_id}/metrics": {
     get: { parameters: { path: { project_id: string }; query?: { metric_name?: string; days?: number } }; responses: { 200: { content: { "application/json": MetricsData } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/operational-action-settings": {
+    get: { parameters: { path: { project_id: string } }; responses: { 200: { content: { "application/json": ProjectOperationalActionSettingsInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+    put: { parameters: { path: { project_id: string } }; requestBody: { content: { "application/json": ProjectOperationalActionSettingsUpdateRequest } }; responses: { 200: { content: { "application/json": ProjectOperationalActionSettingsInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/operational-actions": {
     get: { parameters: { path: { project_id: string }; query?: { status?: string | null; limit?: number; offset?: number; include_legacy?: boolean } }; responses: { 200: { content: { "application/json": OperationalActionProposalPage } }; 422: { content: { "application/json": HTTPValidationError } } } };

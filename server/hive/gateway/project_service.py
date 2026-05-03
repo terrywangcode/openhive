@@ -118,6 +118,15 @@ async def create_project(
         "business_config": {
             "keywords": {"primary": keywords},
         },
+        "operational_actions": {
+            "packs": {},
+            "approval_policy": {
+                "approval_required": True,
+                "required_role": "pm",
+            },
+            "connector_mode": "local_record_only",
+            "external_writeback_enabled": False,
+        },
         "schedules": {
             "heartbeat": {
                 "cron": "0 * * * *",

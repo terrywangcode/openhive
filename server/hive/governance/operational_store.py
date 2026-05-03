@@ -49,6 +49,7 @@ class OperationalActionStore:
         change_id: int,
         metadata: Mapping[str, object],
         status: str = "pending",
+        approval_policy: ApprovalPolicy | None = None,
     ) -> OperationalMaterializationResult:
         """Create/link first-class finding and proposal records for metadata."""
         operational_action = validate_operational_action_metadata(metadata)
@@ -88,6 +89,7 @@ class OperationalActionStore:
                 finding_id=finding_id,
                 change_id=change_id,
                 status=status,
+                approval_policy=_approval_policy_json(operational_action, policy=approval_policy),
                 updated_at=datetime.now(UTC).replace(tzinfo=None),
             )
         else:
@@ -101,7 +103,7 @@ class OperationalActionStore:
                 summary=operational_action.proposed_action.summary,
                 target=cast(JsonMap, operational_action.proposed_action.target.model_dump(mode="json")),
                 payload=_proposal_payload_json(operational_action),
-                approval_policy=_approval_policy_json(operational_action),
+                approval_policy=_approval_policy_json(operational_action, policy=approval_policy),
                 status=status,
             )
             proposal_id = _required_int(proposal_row.get("id"), "proposal id")
@@ -267,8 +269,21 @@ class OperationalActionStore:
         }
         update_data.update({key: value for key, value in optional_values.items() if value is not None})
         await self.db.update_one("operational_action_executions", execution_id, **update_data)
+        execution_row = await self.db.get_by_id("operational_action_executions", execution_id)
+        proposal_id = (
+            _required_int(execution_row.get("proposal_id"), "proposal id")
+            if execution_row is not None and execution_row.get("proposal_id") is not None
+            else None
+        )
+        change_id = (
+            _required_int(execution_row.get("change_id"), "change id")
+            if execution_row is not None and execution_row.get("change_id") is not None
+            else None
+        )
         await self.create_audit_event(
+            proposal_id=proposal_id,
             execution_id=execution_id,
+            change_id=change_id,
             event_type=f"execution_{status}",
             message=f"Execution moved to {status}.",
             metadata={"status": status},
@@ -370,10 +385,14 @@ def _proposal_payload_json(metadata: OperationalActionMetadata) -> JsonMap:
     return cast(JsonMap, payload)
 
 
-def _approval_policy_json(metadata: OperationalActionMetadata) -> JsonMap:
-    policy = ApprovalPolicy(approval_required=metadata.proposed_action.requires_approval)
+def _approval_policy_json(metadata: OperationalActionMetadata, *, policy: ApprovalPolicy | None = None) -> JsonMap:
+    resolved_policy = policy or ApprovalPolicy(approval_required=metadata.proposed_action.requires_approval)
+    if resolved_policy.approval_required != metadata.proposed_action.requires_approval:
+        resolved_policy = resolved_policy.model_copy(
+            update={"approval_required": metadata.proposed_action.requires_approval}
+        )
     decision = evaluate_approval_policy(
-        policy=policy,
+        policy=resolved_policy,
         severity=metadata.finding.severity,
         connector_supports_external_write=False,
     )
@@ -383,7 +402,7 @@ def _approval_policy_json(metadata: OperationalActionMetadata) -> JsonMap:
         "required_role": decision.required_role,
         "blockers": decision.blockers,
         "explanation": decision.explanation,
-        "policy": policy.model_dump(mode="json"),
+        "policy": resolved_policy.model_dump(mode="json"),
     }
 
 

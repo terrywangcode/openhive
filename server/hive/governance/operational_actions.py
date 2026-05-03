@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from hive.agent.scope import AgentScope
 from hive.db.scoped import ScopedDB
+from hive.governance.operational_policy import ApprovalPolicy
 
 OPERATIONAL_ACTION_SCHEMA = "operational_action.v1"
 _DEFAULT_PACKS_ROOT = Path(__file__).resolve().parents[2] / "demo_packs" / "operational_action"
@@ -299,8 +300,16 @@ class OperationalActionProcessingResult:
 class OperationalActionRuleProcessor:
     """Deterministically convert scoped signal rows into governed action proposals."""
 
-    def __init__(self, *, project_id: str, db: ScopedDB | None = None, session_factory=None) -> None:
+    def __init__(
+        self,
+        *,
+        project_id: str,
+        db: ScopedDB | None = None,
+        session_factory=None,
+        approval_policy: ApprovalPolicy | None = None,
+    ) -> None:
         self.project_id = project_id
+        self.approval_policy = approval_policy
         self.db = db or ScopedDB(
             AgentScope(project_id=project_id, agent_id=f"operational-action:{project_id}"),
             session_factory,
@@ -346,6 +355,7 @@ class OperationalActionRuleProcessor:
                     change_id=change_id,
                     metadata=metadata.to_json_map(),
                     status="pending",
+                    approval_policy=self.approval_policy,
                 )
                 generated_ids.append(change_id)
                 existing_keys.add(dedupe_key)

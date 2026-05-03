@@ -365,6 +365,41 @@ class OperationalActionExecutionPage(BaseModel):
     total_count: int
 
 
+class OperationalActionPackSetting(BaseModel):
+    """Project-level operational action pack install state."""
+
+    pack_id: str
+    display_name: str
+    enabled: bool
+    rule_count: int
+    sample_signal_count: int
+
+
+class OperationalActionPolicySetting(BaseModel):
+    """Project-level approval boundary for operational actions."""
+
+    approval_required: bool = True
+    required_role: Literal["pm", "admin"] = "pm"
+    connector_mode: Literal["local_record_only"] = "local_record_only"
+    external_writeback_enabled: bool = False
+
+
+class ProjectOperationalActionSettingsInfo(BaseModel):
+    """Resolved operational action pack and approval settings for one project."""
+
+    packs: list[OperationalActionPackSetting] = Field(default_factory=list)
+    policy: OperationalActionPolicySetting = Field(default_factory=OperationalActionPolicySetting)
+    boundary_notes: list[str] = Field(default_factory=list)
+
+
+class ProjectOperationalActionSettingsUpdateRequest(BaseModel):
+    """Admin update payload for project operational action settings."""
+
+    enabled_pack_ids: list[str] = Field(default_factory=list)
+    approval_required: bool = True
+    required_role: Literal["pm", "admin"] = "pm"
+
+
 class PostRunReviewEvidenceRef(BaseModel):
     """One bounded evidence pointer attached to a post-run review candidate."""
 

@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from hive.governance.operational_actions import build_operational_action_metadata, load_demo_pack
+from hive.governance.operational_policy import ApprovalPolicy
 from hive.governance.operational_store import OperationalActionStore
 
 
@@ -89,6 +90,24 @@ async def test_store_materializes_finding_proposal_and_audit_from_metadata() -> 
     assert db.rows["operational_action_proposals"][0]["change_id"] == 123
     assert db.rows["operational_action_proposals"][0]["status"] == "pending"
     assert db.rows["operational_action_audit_events"][0]["event_type"] == "proposal_materialized"
+
+
+@pytest.mark.asyncio
+async def test_store_materializes_project_approval_policy() -> None:
+    db = FakeScopedDB()
+    store = OperationalActionStore(db)  # type: ignore[arg-type]
+
+    await store.materialize_from_change(
+        change_id=123,
+        metadata=_metadata(),
+        status="pending",
+        approval_policy=ApprovalPolicy(approval_required=True, required_role="admin"),
+    )
+
+    policy = db.rows["operational_action_proposals"][0]["approval_policy"]
+    assert policy["approval_required"] is True
+    assert policy["required_role"] == "admin"
+    assert policy["policy"]["required_role"] == "admin"
 
 
 @pytest.mark.asyncio

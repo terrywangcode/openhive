@@ -82,6 +82,8 @@ import type {
   OperationalActionProposalPage,
   OperationalActionProposalRecord,
   OperationalFindingPage,
+  ProjectOperationalActionSettingsInfo,
+  ProjectOperationalActionSettingsUpdateRequest,
   OrphanedProjectInfo,
   PlatformHealth,
   PostLocalChatRoomMessageRequest,
@@ -1272,6 +1274,37 @@ async function resolveE2eMock<T>(
       },
     };
     return cloneMock(mocks.mockProjectSkillPolicy) as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/operational-action-settings$/)) {
+    if (method === "GET") {
+      return cloneMock(mocks.mockProjectOperationalActionSettings) as T;
+    }
+
+    const body = options?.body && typeof options.body === "string"
+      ? JSON.parse(options.body) as ProjectOperationalActionSettingsUpdateRequest
+      : {
+          enabled_pack_ids: mocks.mockProjectOperationalActionSettings.packs
+            ?.filter((pack) => pack.enabled)
+            .map((pack) => pack.pack_id) ?? [],
+          approval_required: true,
+          required_role: mocks.mockProjectOperationalActionSettings.policy?.required_role ?? "pm",
+        };
+    const enabled = new Set(body.enabled_pack_ids ?? []);
+    mocks.mockProjectOperationalActionSettings = {
+      ...mocks.mockProjectOperationalActionSettings,
+      packs: (mocks.mockProjectOperationalActionSettings.packs ?? []).map((pack) => ({
+        ...pack,
+        enabled: enabled.has(pack.pack_id),
+      })),
+      policy: {
+        approval_required: body.approval_required ?? true,
+        required_role: body.required_role ?? "pm",
+        connector_mode: "local_record_only",
+        external_writeback_enabled: false,
+      },
+    };
+    return cloneMock(mocks.mockProjectOperationalActionSettings) as T;
   }
 
   if (path.match(/^\/api\/projects\/[^/]+\/skills\/catalog$/) && method === "GET") {
@@ -2912,6 +2945,22 @@ export const projectsApi = {
           offset: params?.offset,
         },
       },
+    }),
+
+  getOperationalActionSettings: (
+    id: string,
+  ): Promise<ProjectOperationalActionSettingsInfo> =>
+    apiClient.GET("/api/projects/{project_id}/operational-action-settings", {
+      params: { path: { project_id: id } },
+    }),
+
+  updateOperationalActionSettings: (
+    id: string,
+    request: ProjectOperationalActionSettingsUpdateRequest,
+  ): Promise<ProjectOperationalActionSettingsInfo> =>
+    apiClient.PUT("/api/projects/{project_id}/operational-action-settings", {
+      params: { path: { project_id: id } },
+      body: request,
     }),
 
   reviewChange: (

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -70,4 +71,17 @@ def evaluate_approval_policy(
         required_role=policy.required_role if approval_required else None,
         blockers=blockers,
         explanation=explanation,
+    )
+
+
+def approval_policy_from_project_config(project_config: Mapping[str, object]) -> ApprovalPolicy:
+    """Resolve the generic operational-action approval policy from project config."""
+    operational_actions = project_config.get("operational_actions")
+    operational_config = operational_actions if isinstance(operational_actions, Mapping) else {}
+    approval_policy = operational_config.get("approval_policy")
+    policy_config = approval_policy if isinstance(approval_policy, Mapping) else {}
+    required_role = policy_config.get("required_role")
+    return ApprovalPolicy(
+        approval_required=bool(policy_config.get("approval_required", True)),
+        required_role=required_role if required_role in {"pm", "admin"} else "pm",
     )

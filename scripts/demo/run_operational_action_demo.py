@@ -3,6 +3,8 @@
 
 Usage:
   cd server
+  .venv/bin/python ../scripts/demo/run_operational_action_demo.py
+  .venv/bin/python ../scripts/demo/run_operational_action_demo.py all
   .venv/bin/python ../scripts/demo/run_operational_action_demo.py customer_signal_triage
   .venv/bin/python ../scripts/demo/run_operational_action_demo.py policy_monitor
 """
@@ -14,6 +16,8 @@ import asyncio
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
+
+import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SERVER_ROOT = REPO_ROOT / "server"
@@ -37,7 +41,18 @@ from hive.governance.operational_actions import (  # noqa: E402
     load_demo_pack,
     seed_pack_sample_signals,
 )
+from hive.governance.operational_policy import approval_policy_from_project_config  # noqa: E402
 from hive.runtime_workspace import default_projects_root, load_repo_env  # noqa: E402
+
+
+def selected_pack_ids(pack_id: str | None) -> tuple[str, ...]:
+    """Resolve the CLI pack selector into one or more deterministic pack ids."""
+    available = tuple(list_demo_pack_ids())
+    if pack_id is None or pack_id == "all":
+        return available
+    if pack_id not in available:
+        raise ValueError(f"Unknown demo pack {pack_id!r}. Available: all, {', '.join(available)}")
+    return (pack_id,)
 
 
 async def _seed_pack(pack_id: str, *, migrate: bool) -> int:
@@ -73,8 +88,17 @@ async def _seed_pack(pack_id: str, *, migrate: bool) -> int:
             AgentScope(project_id=project_id, agent_id=f"operational-action-seed:{project_id}"),
             _scoped_session_factory,
         )
+        project_config = _enable_pack_in_project_config(
+            project_id=project_id,
+            pack_id=pack.id,
+            projects_root=projects_root,
+        )
         signal_ids = await seed_pack_sample_signals(project_id=project_id, pack=pack, db=db)
-        result = await OperationalActionRuleProcessor(project_id=project_id, db=db).process_pack(pack)
+        result = await OperationalActionRuleProcessor(
+            project_id=project_id,
+            db=db,
+            approval_policy=approval_policy_from_project_config(project_config),
+        ).process_pack(pack)
     finally:
         await engine.dispose()
 
@@ -89,12 +113,48 @@ async def _seed_pack(pack_id: str, *, migrate: bool) -> int:
     return 0
 
 
+def _enable_pack_in_project_config(*, project_id: str, pack_id: str, projects_root: Path) -> dict[str, object]:
+    config_path = projects_root / project_id / "config.yaml"
+    raw = yaml.safe_load(config_path.read_text(encoding="utf-8")) if config_path.exists() else {}
+    config = raw if isinstance(raw, dict) else {}
+    operational_actions = config.setdefault("operational_actions", {})
+    if not isinstance(operational_actions, dict):
+        operational_actions = {}
+        config["operational_actions"] = operational_actions
+    packs = operational_actions.setdefault("packs", {})
+    if not isinstance(packs, dict):
+        packs = {}
+        operational_actions["packs"] = packs
+    packs[pack_id] = {"enabled": True}
+    operational_actions.setdefault("approval_policy", {"approval_required": True, "required_role": "pm"})
+    operational_actions["connector_mode"] = "local_record_only"
+    operational_actions["external_writeback_enabled"] = False
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    config_path.write_text(yaml.dump(config, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    return config
+
+
+async def _seed_selected_packs(pack_ids: tuple[str, ...], *, migrate: bool) -> int:
+    for index, pack_id in enumerate(pack_ids):
+        if index:
+            print("")
+        await _seed_pack(pack_id, migrate=migrate and index == 0)
+    return 0
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Seed an Operational Action Loop demo pack.")
-    parser.add_argument("pack_id", choices=list_demo_pack_ids(), help="Demo pack to seed")
+    available = list_demo_pack_ids()
+    parser = argparse.ArgumentParser(description="Seed Operational Action Loop demo packs.")
+    parser.add_argument(
+        "pack_id",
+        nargs="?",
+        default="all",
+        choices=["all", *available],
+        help="Demo pack to seed. Defaults to all packs.",
+    )
     parser.add_argument("--no-migrate", action="store_true", help="Skip pending DB migrations before seeding")
     args = parser.parse_args()
-    return asyncio.run(_seed_pack(args.pack_id, migrate=not args.no_migrate))
+    return asyncio.run(_seed_selected_packs(selected_pack_ids(args.pack_id), migrate=not args.no_migrate))
 
 
 if __name__ == "__main__":

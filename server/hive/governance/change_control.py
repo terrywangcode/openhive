@@ -15,8 +15,6 @@ from hive.agent.scope import AgentScope
 from hive.db.scoped import ScopedDB
 from hive.governance.operational_actions import OperationalActionSchemaError, validate_operational_action_metadata
 from hive.governance.operational_execution import (
-    BusinessActionExecutionRequest,
-    LocalRecordConnector,
     OperationalActionExecutionService,
     OperationalExecutionError,
 )
@@ -410,46 +408,14 @@ class ChangeApplicationEngine:
         description: str,
         metadata: dict[str, Any],
     ) -> ChangeApplicationResult:
+        del change_id, description
         try:
-            operational_action = validate_operational_action_metadata(metadata)
+            validate_operational_action_metadata(metadata)
         except OperationalActionSchemaError as exc:
             raise ChangeApplicationError(f"Invalid business action metadata: {exc}") from exc
-        connector = LocalRecordConnector(project_id=self.project_id, workspace=self._workspace)
-        try:
-            request = BusinessActionExecutionRequest(
-                project_id=self.project_id,
-                proposal_id=str(change_id),
-                change_id=str(change_id),
-                connector_id=connector.connector_id,
-                action_type=operational_action.proposed_action.type,
-                target=operational_action.proposed_action.target.model_dump(mode="json"),
-                payload=operational_action.proposed_action.payload,
-                idempotency_key=f"engine:{self.project_id}:{change_id}",
-                approved_by=str(metadata.get("review", {}).get("approved_by", "unknown"))
-                if isinstance(metadata.get("review"), dict)
-                else "unknown",
-                approved_at=datetime.now(UTC),
-                metadata=metadata,
-                description=description,
-            )
-            execution_result = connector.execute(request)
-        except OperationalExecutionError as exc:
-            raise ChangeApplicationError(str(exc)) from exc
-        if execution_result.status != "succeeded":
-            raise ChangeApplicationError(
-                execution_result.error_detail or execution_result.summary
-            )
-        return ChangeApplicationResult(
-            status="applied",
-            affected_paths=tuple(execution_result.affected_paths),
-            commit_hash=execution_result.commit_hash,
-            details={
-                "change_type": "business_action",
-                "connector_id": connector.connector_id,
-                "action": operational_action.application.action,
-                "path": operational_action.application.path,
-                "mode": operational_action.application.mode,
-            },
+        raise ChangeApplicationError(
+            "business_action changes must be applied through GovernedChangeService "
+            "so first-class execution and audit records are created."
         )
 
     def _resolve_project_relative_path(self, relative_path: str) -> tuple[Path, str]:

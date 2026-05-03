@@ -642,6 +642,11 @@ async def test_get_project_detail_allows_archived_read_only_inspection(tmp_path:
         ("DELETE", "/api/projects/proj1/scouts/oc_group_1", None),
         ("PUT", "/api/projects/proj1/skill-policy", _full_skill_policy_payload()),
         (
+            "PUT",
+            "/api/projects/proj1/operational-action-settings",
+            {"enabled_pack_ids": ["customer_signal_triage"], "approval_required": True, "required_role": "pm"},
+        ),
+        (
             "POST",
             "/api/projects/proj1/skills/install",
             {"target_agent_role": "keeper", "skill_name": "document-reader"},

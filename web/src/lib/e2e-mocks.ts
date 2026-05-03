@@ -25,6 +25,7 @@ import type {
   PlatformAISettings,
   ProjectDetail,
   ProjectAISettingsResponse,
+  ProjectOperationalActionSettingsInfo,
   ProjectSkillPolicyInfo,
   PromptReviewConfig,
   PromptTestRecord,
@@ -68,6 +69,7 @@ export type E2eMocks = {
   mockAiProviders: AIProviderEntry[];
   mockPlatformAiSettings: PlatformAISettings;
   mockProjectAiSettings: ProjectAISettingsResponse;
+  mockProjectOperationalActionSettings: ProjectOperationalActionSettingsInfo;
   mockProjectSkillPolicy: ProjectSkillPolicyInfo;
   mockEffectiveAgentAiSettings: EffectiveAgentAISettings[];
   mockPlatformExtensionEntitlements: PlatformExtensionEntitlementRecord[];
@@ -1208,6 +1210,34 @@ json.dump({"result": {"reply": "intent classifier ready"}, "error": None}, sys.s
         },
       },
     },
+  },
+  mockProjectOperationalActionSettings: {
+    packs: [
+      {
+        pack_id: "customer_signal_triage",
+        display_name: "Customer Signal Triage",
+        enabled: true,
+        rule_count: 5,
+        sample_signal_count: 1,
+      },
+      {
+        pack_id: "policy_monitor",
+        display_name: "Policy Monitor",
+        enabled: true,
+        rule_count: 4,
+        sample_signal_count: 1,
+      },
+    ],
+    policy: {
+      approval_required: true,
+      required_role: "pm",
+      connector_mode: "local_record_only",
+      external_writeback_enabled: false,
+    },
+    boundary_notes: [
+      "Operational packs are project-configured and deterministic.",
+      "The current connector mode is local_record_only; no external CRM, ticketing, chat, or policy system writeback is enabled.",
+    ],
   },
   mockEffectiveAgentAiSettings: [
     {

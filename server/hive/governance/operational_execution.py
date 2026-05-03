@@ -247,27 +247,8 @@ class OperationalActionExecutionService:
             connector_id=self.connector.connector_id,
             idempotency_key=idempotency_key,
             status="queued",
-            dry_run_result=self.connector.dry_run(
-                _build_execution_request(
-                    project_id=self.project_id,
-                    proposal_id=materialized.proposal_id,
-                    change_id=change_id,
-                    connector_id=self.connector.connector_id,
-                    metadata=operational_action,
-                    raw_metadata=metadata,
-                    description=description,
-                    approved_by=approved_by,
-                    idempotency_key=idempotency_key,
-                )
-            ).model_dump(mode="json"),
         )
         execution_id = _required_int(execution.get("id"), "execution id")
-        await self.store.update_execution(
-            execution_id,
-            status="running",
-            attempt_count=_attempt_count(execution) + 1,
-        )
-
         request = _build_execution_request(
             project_id=self.project_id,
             proposal_id=materialized.proposal_id,
@@ -279,7 +260,32 @@ class OperationalActionExecutionService:
             approved_by=approved_by,
             idempotency_key=idempotency_key,
         )
-        result = self.connector.execute(request)
+        attempt_count = _attempt_count(execution) + 1
+        try:
+            dry_run = self.connector.dry_run(request)
+            await self.store.update_execution(
+                execution_id,
+                status="queued",
+                dry_run_result=dry_run.model_dump(mode="json"),
+                attempt_count=attempt_count,
+            )
+            await self.store.update_execution(
+                execution_id,
+                status="running",
+                attempt_count=attempt_count,
+            )
+            result = self.connector.execute(request)
+        except Exception as exc:
+            await self._mark_execution_failed(
+                execution_id=execution_id,
+                proposal_id=materialized.proposal_id,
+                change_id=change_id,
+                approved_by=approved_by,
+                error_detail=str(exc),
+            )
+            if isinstance(exc, OperationalExecutionError):
+                raise
+            raise OperationalExecutionError(str(exc)) from exc
         completed_at = datetime.now(UTC).replace(tzinfo=None)
         if result.status == "succeeded":
             await self.store.update_execution(
@@ -327,6 +333,31 @@ class OperationalActionExecutionService:
             metadata={"execution_id": execution_id, "error_detail": result.error_detail},
         )
         raise OperationalExecutionError(result.error_detail or result.summary)
+
+    async def _mark_execution_failed(
+        self,
+        *,
+        execution_id: int,
+        proposal_id: int,
+        change_id: int,
+        approved_by: str,
+        error_detail: str,
+    ) -> None:
+        completed_at = datetime.now(UTC).replace(tzinfo=None)
+        await self.store.update_execution(
+            execution_id,
+            status="failed",
+            result={"exception": "connector_error"},
+            error_detail=error_detail,
+            completed_at=completed_at,
+        )
+        await self.store.update_proposal_status(
+            proposal_id,
+            status="failed",
+            actor_id=approved_by,
+            message=f"Operational action #{proposal_id} execution failed before connector completion.",
+            metadata={"execution_id": execution_id, "change_id": change_id, "error_detail": error_detail},
+        )
 
 
 def compute_business_action_idempotency_key(

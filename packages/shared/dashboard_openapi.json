@@ -4680,6 +4680,72 @@
         "title": "OperationalActionExecutionRecord",
         "type": "object"
       },
+      "OperationalActionPackSetting": {
+        "description": "Project-level operational action pack install state.",
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "pack_id": {
+            "title": "Pack Id",
+            "type": "string"
+          },
+          "rule_count": {
+            "title": "Rule Count",
+            "type": "integer"
+          },
+          "sample_signal_count": {
+            "title": "Sample Signal Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "display_name",
+          "enabled",
+          "pack_id",
+          "rule_count",
+          "sample_signal_count"
+        ],
+        "title": "OperationalActionPackSetting",
+        "type": "object"
+      },
+      "OperationalActionPolicySetting": {
+        "description": "Project-level approval boundary for operational actions.",
+        "properties": {
+          "approval_required": {
+            "default": true,
+            "title": "Approval Required",
+            "type": "boolean"
+          },
+          "connector_mode": {
+            "const": "local_record_only",
+            "default": "local_record_only",
+            "title": "Connector Mode",
+            "type": "string"
+          },
+          "external_writeback_enabled": {
+            "default": false,
+            "title": "External Writeback Enabled",
+            "type": "boolean"
+          },
+          "required_role": {
+            "default": "pm",
+            "enum": [
+              "admin",
+              "pm"
+            ],
+            "title": "Required Role",
+            "type": "string"
+          }
+        },
+        "title": "OperationalActionPolicySetting",
+        "type": "object"
+      },
       "OperationalActionProposalPage": {
         "description": "Paginated operational action proposal records.",
         "properties": {
@@ -6260,6 +6326,58 @@
           "target_agent_id"
         ],
         "title": "ProjectInstalledSkillContentUpdateRequest",
+        "type": "object"
+      },
+      "ProjectOperationalActionSettingsInfo": {
+        "description": "Resolved operational action pack and approval settings for one project.",
+        "properties": {
+          "boundary_notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Boundary Notes",
+            "type": "array"
+          },
+          "packs": {
+            "items": {
+              "$ref": "#/components/schemas/OperationalActionPackSetting"
+            },
+            "title": "Packs",
+            "type": "array"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/OperationalActionPolicySetting"
+          }
+        },
+        "title": "ProjectOperationalActionSettingsInfo",
+        "type": "object"
+      },
+      "ProjectOperationalActionSettingsUpdateRequest": {
+        "description": "Admin update payload for project operational action settings.",
+        "properties": {
+          "approval_required": {
+            "default": true,
+            "title": "Approval Required",
+            "type": "boolean"
+          },
+          "enabled_pack_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Enabled Pack Ids",
+            "type": "array"
+          },
+          "required_role": {
+            "default": "pm",
+            "enum": [
+              "admin",
+              "pm"
+            ],
+            "title": "Required Role",
+            "type": "string"
+          }
+        },
+        "title": "ProjectOperationalActionSettingsUpdateRequest",
         "type": "object"
       },
       "ProjectRuntimeReleaseResult": {
@@ -14909,6 +15027,100 @@
           }
         },
         "summary": "Get Project Metrics",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/projects/{project_id}/operational-action-settings": {
+      "get": {
+        "description": "Return project-level operational action pack and approval settings.",
+        "operationId": "get_project_operational_action_settings_api_projects__project_id__operational_action_settings_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOperationalActionSettingsInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Project Operational Action Settings",
+        "tags": [
+          "projects"
+        ]
+      },
+      "put": {
+        "description": "Persist operational action pack and approval settings. Admin-only.",
+        "operationId": "update_project_operational_action_settings_api_projects__project_id__operational_action_settings_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectOperationalActionSettingsUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectOperationalActionSettingsInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Project Operational Action Settings",
         "tags": [
           "projects"
         ]

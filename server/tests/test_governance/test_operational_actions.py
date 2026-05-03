@@ -17,6 +17,7 @@ from hive.governance.operational_actions import (
     seed_pack_sample_signals,
     validate_operational_action_metadata,
 )
+from hive.governance.operational_policy import ApprovalPolicy
 
 
 class FakeScopedDB:
@@ -204,6 +205,33 @@ async def test_rule_processor_generates_customer_and_policy_actions_from_same_en
     assert policy_db.proposals[0]["status"] == "pending"
     assert customer_db.updated_signal_ids == [1]
     assert policy_db.updated_signal_ids == [2]
+
+
+@pytest.mark.asyncio
+async def test_rule_processor_applies_project_approval_policy_to_proposals() -> None:
+    pack = load_demo_pack("customer_signal_triage")
+    db = FakeScopedDB()
+    db.signals.append(
+        {
+            "id": 4,
+            "project_id": "demo",
+            "group_id": "customer-demo-room",
+            "raw_content": "We will cancel service before renewal.",
+            "signal_type": "local_chat",
+            "sender_name": "Morgan Lee",
+            "extra": {"subject_label": "Acme Retail", "subject_kind": "customer"},
+            "processed": False,
+            "created_at": datetime(2026, 5, 2, tzinfo=UTC),
+        }
+    )
+
+    await OperationalActionRuleProcessor(
+        project_id="demo",
+        db=db,
+        approval_policy=ApprovalPolicy(approval_required=True, required_role="admin"),
+    ).process_pack(pack)
+
+    assert db.proposals[0]["approval_policy"]["required_role"] == "admin"
 
 
 @pytest.mark.asyncio

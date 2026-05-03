@@ -10,8 +10,12 @@ import pytest
 
 from hive.governance.operational_actions import build_operational_action_metadata, load_demo_pack
 from hive.governance.operational_execution import (
+    BusinessActionDryRunResult,
+    BusinessActionExecutionRequest,
+    BusinessActionExecutionResult,
     LocalRecordConnector,
     OperationalActionExecutionService,
+    OperationalExecutionError,
     compute_business_action_idempotency_key,
 )
 from hive.governance.operational_store import OperationalActionStore
@@ -87,6 +91,22 @@ def _metadata() -> dict[str, Any]:
     return metadata
 
 
+class RaisingConnector:
+    connector_id = "raising_connector"
+    supports_external_write = False
+
+    def dry_run(self, request: BusinessActionExecutionRequest) -> BusinessActionDryRunResult:
+        return BusinessActionDryRunResult(
+            connector_id=self.connector_id,
+            would_execute=True,
+            summary=f"would handle {request.action_type}",
+            redacted_payload_preview={"safe": True},
+        )
+
+    def execute(self, request: BusinessActionExecutionRequest) -> BusinessActionExecutionResult:
+        raise OperationalExecutionError("connector failed after running state")
+
+
 @pytest.mark.asyncio
 async def test_execution_service_records_local_artifact_execution_and_audit(tmp_path: Path) -> None:
     project_root = tmp_path / "proj1"
@@ -112,6 +132,10 @@ async def test_execution_service_records_local_artifact_execution_and_audit(tmp_
     assert db.rows["operational_action_executions"][0]["status"] == "succeeded"
     assert db.rows["operational_action_proposals"][0]["status"] == "applied"
     assert any(row["event_type"] == "execution_succeeded" for row in db.rows["operational_action_audit_events"])
+    assert any(
+        row["event_type"] == "execution_succeeded" and row["proposal_id"] == 20
+        for row in db.rows["operational_action_audit_events"]
+    )
 
 
 @pytest.mark.asyncio
@@ -140,6 +164,34 @@ async def test_execution_service_skips_duplicate_success_by_idempotency_key(tmp_
     assert second.details["idempotent_replay"] is True
     assert content.count("Approved business action #101") == 1
     assert len(db.rows["operational_action_executions"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_execution_service_records_terminal_failure_when_connector_raises(tmp_path: Path) -> None:
+    (tmp_path / "proj1").mkdir()
+    db = FakeScopedDB()
+    store = OperationalActionStore(db)  # type: ignore[arg-type]
+
+    service = OperationalActionExecutionService(
+        project_id="proj1",
+        workspace=tmp_path,
+        store=store,
+        connector=RaisingConnector(),
+    )
+
+    with pytest.raises(OperationalExecutionError, match="connector failed"):
+        await service.execute_approved_change(
+            change_id=101,
+            description="Renewal risk",
+            metadata=_metadata(),
+            approved_by="pm@example.com",
+        )
+
+    assert db.rows["operational_action_executions"][0]["status"] == "failed"
+    assert db.rows["operational_action_executions"][0]["error_detail"] == "connector failed after running state"
+    assert db.rows["operational_action_proposals"][0]["status"] == "failed"
+    assert any(row["event_type"] == "execution_failed" for row in db.rows["operational_action_audit_events"])
+    assert any(row["event_type"] == "proposal_failed" for row in db.rows["operational_action_audit_events"])
 
 
 def test_local_record_connector_dry_run_redacts_to_safe_preview(tmp_path: Path) -> None:

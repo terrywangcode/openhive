@@ -175,7 +175,8 @@ from hive.errors import ConfigError, NotFoundError
 from hive.extensions.policy import normalize_platform_extension_entitlement_rights
 from hive.governance.approval_results import ToolApprovalResult, ToolApprovalStatus
 from hive.governance.change_control import GovernedChangeService
-from hive.governance.operational_actions import parse_operational_action_metadata
+from hive.governance.operational_actions import list_demo_pack_ids, load_demo_pack, parse_operational_action_metadata
+from hive.governance.operational_policy import approval_policy_from_project_config
 from hive.governance.operational_store import OperationalActionStore
 from hive.governance.post_run_review import (
     DurableFactCandidateGovernanceService,
@@ -841,6 +842,41 @@ class ProjectSkillPolicyUpdateRequest(BaseModel):
     install_grants: ProjectSkillInstallGrantMatrix
 
 
+class OperationalActionPackSetting(BaseModel):
+    """Project-level operational action pack install state."""
+
+    pack_id: str
+    display_name: str
+    enabled: bool
+    rule_count: int
+    sample_signal_count: int
+
+
+class OperationalActionPolicySetting(BaseModel):
+    """Project-level approval boundary for operational actions."""
+
+    approval_required: bool = True
+    required_role: Literal["pm", "admin"] = "pm"
+    connector_mode: Literal["local_record_only"] = "local_record_only"
+    external_writeback_enabled: bool = False
+
+
+class ProjectOperationalActionSettingsInfo(BaseModel):
+    """Resolved operational action pack and approval settings for one project."""
+
+    packs: list[OperationalActionPackSetting] = Field(default_factory=list)
+    policy: OperationalActionPolicySetting = Field(default_factory=OperationalActionPolicySetting)
+    boundary_notes: list[str] = Field(default_factory=list)
+
+
+class ProjectOperationalActionSettingsUpdateRequest(BaseModel):
+    """Admin update payload for project operational action settings."""
+
+    enabled_pack_ids: list[str] = Field(default_factory=list)
+    approval_required: bool = True
+    required_role: Literal["pm", "admin"] = "pm"
+
+
 class ProjectSkillInstallRequest(BaseModel):
     """Request to install one skill for one concrete target agent."""
 
@@ -1206,7 +1242,7 @@ def _row_datetime(row: Mapping[str, object], key: str) -> datetime:
     value = row.get(key)
     if isinstance(value, datetime):
         return _as_utc_datetime(value)
-    return _as_utc_datetime(datetime.now(UTC))
+    raise HTTPException(status_code=500, detail=f"Operational action row is missing datetime field {key!r}")
 
 
 def _row_optional_datetime(row: Mapping[str, object], key: str) -> datetime | None:
@@ -2386,7 +2422,7 @@ async def review_project_change(
     workspace: Path = Depends(get_workspace),
 ):
     """Approve or reject one governed project change from the dashboard."""
-    await _get_project_for_user(
+    project = await _get_project_for_user(
         project_id,
         current_user,
         session,
@@ -2403,6 +2439,16 @@ async def review_project_change(
     change = change_result.scalars().first()
     if not change:
         raise HTTPException(status_code=404, detail="Change not found")
+    if change.change_type == "business_action":
+        try:
+            project_config = _load_project_config_or_defaults(
+                project_id,
+                workspace=workspace,
+                project=project,
+            )
+        except ConfigError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        _enforce_operational_action_review_policy(project_config=project_config, current_user=current_user)
 
     @asynccontextmanager
     async def _session_factory():
@@ -3141,6 +3187,115 @@ def _build_skill_policy_response(project_config: dict) -> ProjectSkillPolicyInfo
     )
 
 
+def _operational_action_config(project_config: Mapping[str, object]) -> Mapping[str, object]:
+    value = project_config.get("operational_actions")
+    return value if isinstance(value, Mapping) else {}
+
+
+def _enabled_operational_pack_ids(project_config: Mapping[str, object]) -> set[str]:
+    config = _operational_action_config(project_config)
+    packs_value = config.get("packs")
+    if isinstance(packs_value, Mapping):
+        enabled: set[str] = set()
+        for pack_id, raw_entry in packs_value.items():
+            if isinstance(pack_id, str) and isinstance(raw_entry, Mapping) and raw_entry.get("enabled") is True:
+                enabled.add(pack_id)
+        return enabled
+    if isinstance(packs_value, list):
+        return {item for item in packs_value if isinstance(item, str)}
+    return set()
+
+
+def _operational_policy_setting(project_config: Mapping[str, object]) -> OperationalActionPolicySetting:
+    policy = approval_policy_from_project_config(project_config)
+    return OperationalActionPolicySetting(
+        approval_required=policy.approval_required,
+        required_role=policy.required_role if policy.required_role in {"pm", "admin"} else "pm",
+        connector_mode="local_record_only",
+        external_writeback_enabled=False,
+    )
+
+
+def _current_user_operational_role(current_user: Mapping[str, object]) -> str:
+    role = current_user.get("role")
+    if isinstance(role, str) and role:
+        return role
+    return "admin" if current_user.get("is_admin") is True else "pm"
+
+
+def _can_review_operational_action(*, actor_role: str, required_role: str) -> bool:
+    role_rank = {"pm": 1, "admin": 2}
+    return role_rank.get(actor_role, 0) >= role_rank.get(required_role, role_rank["admin"])
+
+
+def _enforce_operational_action_review_policy(
+    *,
+    project_config: Mapping[str, object],
+    current_user: Mapping[str, object],
+) -> None:
+    policy = _operational_policy_setting(project_config)
+    if not policy.approval_required:
+        return
+    actor_role = _current_user_operational_role(current_user)
+    if not _can_review_operational_action(actor_role=actor_role, required_role=policy.required_role):
+        raise HTTPException(
+            status_code=403,
+            detail=f"Operational action approval requires {policy.required_role} role.",
+        )
+
+
+def _build_operational_action_settings_response(
+    project_config: Mapping[str, object],
+) -> ProjectOperationalActionSettingsInfo:
+    enabled_pack_ids = _enabled_operational_pack_ids(project_config)
+    packs: list[OperationalActionPackSetting] = []
+    for pack_id in list_demo_pack_ids():
+        pack = load_demo_pack(pack_id)
+        packs.append(
+            OperationalActionPackSetting(
+                pack_id=pack.id,
+                display_name=pack.display_name,
+                enabled=pack.id in enabled_pack_ids,
+                rule_count=len(pack.exception_rules),
+                sample_signal_count=len(pack.sample_signals),
+            )
+        )
+    return ProjectOperationalActionSettingsInfo(
+        packs=packs,
+        policy=_operational_policy_setting(project_config),
+        boundary_notes=[
+            "Operational packs are project-configured and deterministic.",
+            (
+                "The current connector mode is local_record_only; no external CRM, ticketing, chat, "
+                "or policy system writeback is enabled."
+            ),
+            (
+                "External writeback requires a connector-specific dry run, idempotency, approval, audit, "
+                "credential isolation, and tenant proof before it can be claimed."
+            ),
+        ],
+    )
+
+
+def _serialize_operational_action_settings_update(
+    request: ProjectOperationalActionSettingsUpdateRequest,
+) -> dict[str, object]:
+    available = set(list_demo_pack_ids())
+    unknown = sorted({pack_id for pack_id in request.enabled_pack_ids if pack_id not in available})
+    if unknown:
+        raise HTTPException(status_code=400, detail=f"Unknown operational action pack(s): {', '.join(unknown)}")
+    enabled = sorted(set(request.enabled_pack_ids))
+    return {
+        "packs": {pack_id: {"enabled": pack_id in enabled} for pack_id in sorted(available)},
+        "approval_policy": {
+            "approval_required": request.approval_required,
+            "required_role": request.required_role,
+        },
+        "connector_mode": "local_record_only",
+        "external_writeback_enabled": False,
+    }
+
+
 def _serialize_skill_policy_update(request: ProjectSkillPolicyUpdateRequest) -> dict[str, object]:
     """Convert one validated skill policy request into config.yaml payload shape."""
 
@@ -3193,6 +3348,43 @@ def _write_project_skill_policy_audit_event(
                     "install_grants": payload,
                     "actor_role": actor_role,
                     "actor_user_id": actor_user_id,
+                },
+                ensure_ascii=False,
+                sort_keys=True,
+            )[:2000],
+            triggered_by=actor_role,
+            approved_by=actor_user_id or None,
+            status="approved",
+        )
+    )
+
+
+def _write_operational_action_settings_audit_event(
+    *,
+    session: AsyncSession,
+    current_user: dict,
+    project: Project,
+    payload: dict[str, object],
+) -> None:
+    """Persist an audit row for one operational action settings update."""
+    actor_role = current_user.get("role") or ("admin" if current_user.get("is_admin") else "pm")
+    actor_user_id = current_user.get("user_id", "")
+    project_row = _as_project_row(project)
+    session.add(
+        AgentChange(
+            project_id=project_row.id,
+            agent_id="gateway:operational-action-settings",
+            change_type="config_update",
+            description=f"Updated operational action settings for project {project_row.id!r}.",
+            diff_content=json.dumps(
+                {
+                    "event_type": "operational_action_settings_update",
+                    "project_id": project_row.id,
+                    "project_name": project_row.name,
+                    "operational_actions": payload,
+                    "actor_role": actor_role,
+                    "actor_user_id": actor_user_id,
+                    "external_writeback_enabled": False,
                 },
                 ensure_ascii=False,
                 sort_keys=True,
@@ -6406,6 +6598,74 @@ async def update_project_skill_policy(
     await session.commit()
 
     return _build_skill_policy_response(project_config)
+
+
+@router.get("/{project_id}/operational-action-settings", response_model=ProjectOperationalActionSettingsInfo)
+async def get_project_operational_action_settings(
+    project_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
+):
+    """Return project-level operational action pack and approval settings."""
+    project = await _get_project_for_user(project_id, current_user, session)
+    try:
+        project_config = _load_project_config_or_defaults(
+            project_id,
+            workspace=workspace,
+            project=project,
+        )
+    except ConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return _build_operational_action_settings_response(project_config)
+
+
+@router.put("/{project_id}/operational-action-settings", response_model=ProjectOperationalActionSettingsInfo)
+async def update_project_operational_action_settings(
+    project_id: str,
+    request: ProjectOperationalActionSettingsUpdateRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
+):
+    """Persist operational action pack and approval settings. Admin-only."""
+    project = await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Project operational action settings updates",
+    )
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Only admins may update operational action settings")
+
+    try:
+        project_config = _load_project_config_or_defaults(
+            project_id,
+            workspace=workspace,
+            project=project,
+        )
+    except ConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    payload = _serialize_operational_action_settings_update(request)
+    project_config["operational_actions"] = payload
+
+    project_dir = workspace / project_id
+    project_dir.mkdir(parents=True, exist_ok=True)
+    (project_dir / "config.yaml").write_text(
+        yaml.dump(project_config, allow_unicode=True, sort_keys=False),
+        encoding="utf-8",
+    )
+
+    _write_operational_action_settings_audit_event(
+        session=session,
+        current_user=current_user,
+        project=project,
+        payload=payload,
+    )
+    await session.commit()
+
+    return _build_operational_action_settings_response(project_config)
 
 
 @router.post("/{project_id}/skills/install", response_model=ProjectSkillInstallResponse)

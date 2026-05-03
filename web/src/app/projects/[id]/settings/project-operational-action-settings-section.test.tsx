@@ -1,0 +1,97 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { DashboardLanguageProvider } from "@/lib/dashboard-language-provider";
+import { ProjectOperationalActionSettingsSection } from "./project-operational-action-settings-section";
+
+const { projectsApi, useAuth } = vi.hoisted(() => ({
+  useAuth: vi.fn(() => ({ user: { role: "admin" } })),
+  projectsApi: {
+    getOperationalActionSettings: vi.fn(async () => ({
+      packs: [
+        {
+          pack_id: "customer_signal_triage",
+          display_name: "Customer Signal Triage",
+          enabled: true,
+          rule_count: 5,
+          sample_signal_count: 1,
+        },
+        {
+          pack_id: "policy_monitor",
+          display_name: "Policy Monitor",
+          enabled: false,
+          rule_count: 4,
+          sample_signal_count: 1,
+        },
+      ],
+      policy: {
+        approval_required: true,
+        required_role: "pm" as const,
+        connector_mode: "local_record_only" as const,
+        external_writeback_enabled: false,
+      },
+      boundary_notes: [
+        "The current connector mode is local_record_only; no external CRM, ticketing, chat, or policy system writeback is enabled.",
+      ],
+    })),
+    updateOperationalActionSettings: vi.fn(async (_projectId: string, request: object) => ({
+      packs: [],
+      policy: {
+        approval_required: true,
+        required_role: "admin" as const,
+        connector_mode: "local_record_only" as const,
+        external_writeback_enabled: false,
+      },
+      boundary_notes: [],
+      request,
+    })),
+  },
+}));
+
+vi.mock("@/lib/api", () => ({ projectsApi }));
+vi.mock("@/lib/auth-context", () => ({ useAuth }));
+
+describe("ProjectOperationalActionSettingsSection", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("lets admins enable packs and save approval ownership without external writeback", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<ProjectOperationalActionSettingsSection projectId="proj-123" />);
+
+    expect(await screen.findByText("Customer Signal Triage")).toBeInTheDocument();
+    expect(screen.getByText("Policy Monitor")).toBeInTheDocument();
+    expect(screen.getByText(/no external CRM/)).toBeInTheDocument();
+
+    await user.click(screen.getByLabelText(/Policy Monitor/));
+    await user.selectOptions(screen.getByRole("combobox"), "admin");
+    await user.click(screen.getByRole("button", { name: "Save operational settings" }));
+
+    await waitFor(() => {
+      expect(projectsApi.updateOperationalActionSettings).toHaveBeenCalledWith("proj-123", {
+        enabled_pack_ids: ["customer_signal_triage", "policy_monitor"],
+        approval_required: true,
+        required_role: "admin",
+      });
+    });
+  });
+});
+
+function renderWithProviders(ui: ReactNode) {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+      mutations: { retry: false },
+    },
+  });
+
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <DashboardLanguageProvider>{ui}</DashboardLanguageProvider>
+    </QueryClientProvider>,
+  );
+}

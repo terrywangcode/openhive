@@ -226,8 +226,10 @@ function OperationalActionInspector({
 
         <div className="grid gap-3 lg:grid-cols-2">
           <Panel title={t("exceptions.panel.actionTitle")}>
-            <KeyValue label="Target" value={JSON.stringify(proposal.target)} />
-            <KeyValue label="Payload" value={JSON.stringify(proposal.payload)} />
+            <KeyValue label="Target" value={actionTargetLabel(proposal)} />
+            <KeyValue label="Connector" value={actionConnectorLabel(proposal)} />
+            <KeyValue label="Local artifact" value={actionArtifactPath(proposal)} />
+            <KeyValue label="Preview" value={actionPreview(proposal)} />
           </Panel>
           <Panel title={t("exceptions.panel.policyTitle")}>
             <KeyValue label="Required role" value={stringValue(proposal.approval_policy?.required_role) || "none"} />
@@ -326,4 +328,35 @@ function objectValue(value: unknown): Record<string, unknown> {
 
 function stringValue(value: unknown): string {
   return typeof value === "string" ? value : "";
+}
+
+function actionTargetLabel(proposal: OperationalActionProposalRecord): string {
+  const target = objectValue(proposal.target);
+  return stringValue(target.label) || stringValue(target.system) || "Project workspace";
+}
+
+function actionConnectorLabel(proposal: OperationalActionProposalRecord): string {
+  return proposal.latest_execution?.connector_id
+    || stringValue(objectValue(proposal.target).system)
+    || "local_record";
+}
+
+function actionArtifactPath(proposal: OperationalActionProposalRecord): string {
+  const payload = objectValue(proposal.payload);
+  const application = objectValue(payload.application);
+  return stringValue(application.path) || stringValue(objectValue(proposal.latest_execution?.external_ref).label) || "pending approval";
+}
+
+function actionPreview(proposal: OperationalActionProposalRecord): string {
+  const dryRun = objectValue(proposal.latest_execution?.dry_run_result);
+  const dryRunPreview = objectValue(dryRun.redacted_payload_preview);
+  const previewPath = stringValue(dryRunPreview.path);
+  const previewMode = stringValue(dryRunPreview.mode);
+  if (previewPath) {
+    return previewMode ? `${previewMode} ${previewPath}` : previewPath;
+  }
+  const payload = objectValue(proposal.payload);
+  const application = objectValue(payload.application);
+  const path = stringValue(application.path);
+  return path ? `record approved action at ${path}` : proposal.summary;
 }

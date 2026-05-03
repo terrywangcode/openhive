@@ -39,6 +39,7 @@ import {
   mockPlatformExtensionGovernance,
   mockProjectDetail,
   mockProjectAiSettings,
+  mockProjectOperationalActionSettings,
   mockProjectSkillPolicy,
   mockProjectAgentTokenUsage,
   mockProjectRuns,
@@ -96,6 +97,7 @@ export async function mockApi(
     mockAiProviders,
     mockPlatformAiSettings,
     mockProjectAiSettings,
+    mockProjectOperationalActionSettings: overrides?.mockProjectOperationalActionSettings ?? mockProjectOperationalActionSettings,
     mockProjectSkillPolicy,
     mockEffectiveAgentAiSettings,
     mockPlatformExtensionEntitlements: overrides?.mockPlatformExtensionEntitlements ?? mockPlatformExtensionEntitlements,
@@ -252,6 +254,11 @@ export async function mockApi(
 
     if (path === `/api/projects/${mockPayload.mockProjectDetail.project_id}`) {
       await fulfillJson(mockPayload.mockProjectDetail);
+      return;
+    }
+
+    if (path.match(/^\/api\/projects\/[^/]+\/operational-action-settings$/)) {
+      await fulfillJson(mockPayload.mockProjectOperationalActionSettings);
       return;
     }
 

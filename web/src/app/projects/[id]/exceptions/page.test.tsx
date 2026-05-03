@@ -46,7 +46,7 @@ const actionPage: OperationalActionProposalPage = {
       summary: "Create a reviewed escalation note for the account owner.",
       action_type: "notify_owner",
       target: { system: "local_record", label: "Project workspace" },
-      payload: { application: { path: "actions/customer-signal-triage.md" } },
+      payload: { application: { path: "actions/customer-signal-triage.md" }, secret_token: "do-not-render" },
       approval_policy: {
         approval_required: true,
         required_role: "pm",
@@ -140,6 +140,8 @@ describe("ProjectExceptionsPage", () => {
     expect((await screen.findAllByText("Notify CSM and create escalation note")).length).toBeGreaterThan(0);
     expect(screen.getByText("The renewal window is short.")).toBeInTheDocument();
     expect(screen.getByText("Operator approval is required before this action can execute.")).toBeInTheDocument();
+    expect(screen.getByText("actions/customer-signal-triage.md")).toBeInTheDocument();
+    expect(screen.queryByText(/do-not-render/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Approve change" })).toBeInTheDocument();
   });
 

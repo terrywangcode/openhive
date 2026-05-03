@@ -29,6 +29,7 @@ import type {
   UpdateScoutRequest,
 } from "@/types/api";
 import { ProjectExtensionOperationsSection } from "./project-extension-operations-section";
+import { ProjectOperationalActionSettingsSection } from "./project-operational-action-settings-section";
 import { ProjectSkillGovernanceSection } from "./project-skill-governance-section";
 
 const FORM_TEXTAREA_CLASS =
@@ -94,6 +95,10 @@ export default function ProjectSettingsPage() {
       id: "project-skill-governance",
       title: t("projectSettings.skills.title"),
       description: t("projectSettings.skills.description"),
+    }, {
+      id: "project-operational-actions",
+      title: t("projectSettings.operationalActions.title"),
+      description: t("projectSettings.operationalActions.description"),
     }] : []),
     {
       id: "project-channels",
@@ -171,6 +176,13 @@ export default function ProjectSettingsPage() {
                 description={t("projectSettings.skills.description")}
               >
                 <ProjectSkillGovernanceSection projectId={projectId} project={project} surfaceId={undefined} />
+              </MobileCollapsedSettingsSection>
+              <MobileCollapsedSettingsSection
+                id="project-operational-actions"
+                title={t("projectSettings.operationalActions.title")}
+                description={t("projectSettings.operationalActions.description")}
+              >
+                <ProjectOperationalActionSettingsSection projectId={projectId} surfaceId={undefined} />
               </MobileCollapsedSettingsSection>
             </>
           ) : (
@@ -293,13 +305,22 @@ function ArchivedSettingsReadOnlySections({
         actions={<ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="subtle">{t("projectSettings.page.archivedOpenAudit")}</ActionLink>}
       />
       {showSkillGovernance ? (
-        <ReadOnlySettingsSection
-          id="project-skill-governance"
-          title={t("projectSettings.skills.title")}
-          description={t("projectSettings.skills.description")}
-          note={t("projectSettings.page.archivedSkillsNote")}
-          actions={<ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="subtle">{t("projectSettings.page.archivedOpenAudit")}</ActionLink>}
-        />
+        <>
+          <ReadOnlySettingsSection
+            id="project-skill-governance"
+            title={t("projectSettings.skills.title")}
+            description={t("projectSettings.skills.description")}
+            note={t("projectSettings.page.archivedSkillsNote")}
+            actions={<ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="subtle">{t("projectSettings.page.archivedOpenAudit")}</ActionLink>}
+          />
+          <ReadOnlySettingsSection
+            id="project-operational-actions"
+            title={t("projectSettings.operationalActions.title")}
+            description={t("projectSettings.operationalActions.description")}
+            note={t("projectSettings.page.archivedOperationalActionsNote")}
+            actions={<ActionLink href={`/projects/${projectId}/exceptions`} variant="subtle">{t("workspace.tabs.exceptions")}</ActionLink>}
+          />
+        </>
       ) : null}
       <div className="grid gap-6 xl:grid-cols-[1.05fr_0.95fr]">
         <ReadOnlySettingsSection

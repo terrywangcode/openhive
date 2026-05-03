@@ -251,7 +251,7 @@ def test_change_application_engine_rejects_missing_application_metadata(tmp_path
         )
 
 
-def test_change_application_engine_records_approved_business_action(tmp_path: Path) -> None:
+def test_change_application_engine_rejects_direct_business_action_application(tmp_path: Path) -> None:
     project_root = tmp_path / "proj1"
     project_root.mkdir(parents=True)
     (project_root / "README.md").write_text("# project\n", encoding="utf-8")
@@ -277,21 +277,14 @@ def test_change_application_engine_records_approved_business_action(tmp_path: Pa
     }
 
     engine = ChangeApplicationEngine(project_id="proj1", workspace=tmp_path)
-    result = engine.apply(
-        change_id=15,
-        change_type="business_action",
-        description="Renewal or churn risk detected",
-        proposal_metadata=metadata,
-    )
-
-    action_path = project_root / "actions" / "customer-signal-triage.md"
-    content = action_path.read_text(encoding="utf-8")
-    assert result.status == "applied"
-    assert result.commit_hash is not None
-    assert result.affected_paths == ("actions/customer-signal-triage.md",)
-    assert "Approved business action #15" in content
-    assert "Acme Retail" in content
-    assert "Please follow up today." in content
+    with pytest.raises(ChangeApplicationError, match="GovernedChangeService"):
+        engine.apply(
+            change_id=15,
+            change_type="business_action",
+            description="Renewal or churn risk detected",
+            proposal_metadata=metadata,
+        )
+    assert not (project_root / "actions").exists()
 
 
 def test_change_application_engine_rejects_business_action_path_traversal(tmp_path: Path) -> None:
