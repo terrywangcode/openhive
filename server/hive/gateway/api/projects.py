@@ -1237,9 +1237,12 @@ def _read_pipeline_config_for_prompt_review(
     *,
     workspace: Path,
     project_id: str,
+    allow_missing: bool = False,
 ) -> tuple[Path, dict[str, object]]:
     config_path = _pipeline_config_path(workspace=workspace, project_id=project_id)
     if not config_path.exists():
+        if allow_missing:
+            return config_path, {"pipeline_name": "not configured", "steps": []}
         raise HTTPException(
             status_code=404,
             detail="Pipeline config not found. Deploy a pipeline before creating prompt candidates.",
@@ -2431,6 +2434,7 @@ async def get_prompt_review_config(
     _, pipeline_config = _read_pipeline_config_for_prompt_review(
         workspace=workspace,
         project_id=project_id,
+        allow_missing=True,
     )
     return _build_prompt_review_config(project_id=project_id, pipeline_config=pipeline_config)
 

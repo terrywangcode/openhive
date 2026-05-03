@@ -211,6 +211,26 @@ async def test_get_prompt_review_config_returns_pipeline_steps(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_get_prompt_review_config_without_pipeline_returns_empty_config(tmp_path):
+    """GET /prompt-review/config lets projects without pipelines render the no-steps state."""
+    project = _make_project()
+    session = AsyncMock()
+    session.execute = AsyncMock(return_value=_project_result(project))
+
+    user = {"user_id": "ou_pm1", "is_admin": False}
+    client = _build_app(user, session, tmp_path)
+    resp = client.get("/api/projects/proj1/prompt-review/config")
+
+    assert resp.status_code == 200
+    assert resp.json() == {
+        "project_id": "proj1",
+        "pipeline_id": "pipeline:proj1",
+        "pipeline_name": "not configured",
+        "steps": [],
+    }
+
+
+@pytest.mark.asyncio
 async def test_update_prompt_candidate_writes_shadow_prompt_and_audit(tmp_path):
     """PUT /prompt-review/candidate writes a candidate without changing production."""
     project = _make_project()
@@ -242,6 +262,24 @@ async def test_update_prompt_candidate_writes_shadow_prompt_and_audit(tmp_path):
     audit_payload = json.loads(audit_row.diff_content)
     assert audit_payload["event_type"] == "prompt_candidate_update"
     assert audit_payload["step_id"] == "classify"
+
+
+@pytest.mark.asyncio
+async def test_update_prompt_candidate_without_pipeline_still_requires_pipeline(tmp_path):
+    """PUT /prompt-review/candidate stays fail-closed when there is no pipeline to edit."""
+    project = _make_project()
+    session = AsyncMock()
+    session.execute = AsyncMock(return_value=_project_result(project))
+
+    user = {"user_id": "ou_pm1", "is_admin": False}
+    client = _build_app(user, session, tmp_path)
+    resp = client.put(
+        "/api/projects/proj1/prompt-review/candidate",
+        json={"step_id": "classify", "shadow_prompt": "Candidate v2"},
+    )
+
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Pipeline config not found. Deploy a pipeline before creating prompt candidates."
 
 
 @pytest.mark.asyncio
