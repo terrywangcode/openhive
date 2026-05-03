@@ -6,7 +6,7 @@
     "node": ">=20.9.0"
   },
   "scripts": {
-    "dev": "./scripts/with-node.sh next dev",
+    "dev": "./scripts/with-node.sh next dev --webpack",
     "build": "./scripts/with-node.sh next build --webpack",
     "start": "./scripts/with-node.sh next start",
     "lint": "./scripts/with-node.sh eslint",
