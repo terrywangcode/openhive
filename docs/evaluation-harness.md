@@ -76,15 +76,18 @@ role-based regression pack that covers roughly forty cases across:
 - Scout routing, Local Chat, and reply semantics
 - pipeline, history, scheduler, and shadow-eval behavior
 
-The repo-native stable offline benchmark lane now has two complementary packs:
+The repo-native stable offline benchmark lane now has complementary packs:
 
 - `openhive-agent-scenarios` — the narrow deterministic regression pack for
   memory, issue triage, and dev-task approval branches
 - `openhive-dogfooding-core` — the smallest truthful OpenHive-on-OpenHive
   operating loop across Queen, Keeper, and Scouts
+- `openhive-customer-signal-triage` — the deterministic operational-action
+  loop for customer signal detection, PM-gated action proposals, local-record
+  execution, and idempotent replay
 
 The broader Monday-to-Sunday contract in `docs/dogfooding-test-scenario.md`
-still remains larger than either stable pack. `openhive-dogfooding-core` is
+still remains larger than these stable slices. `openhive-dogfooding-core` is
 not a claim that the full dogfooding week is benchmarked. The current
 issue-shaping proposal for the smallest truthful benchmark slice lives in
 `docs/issue-drafts/dogfooding-core-benchmark-slice.md`.
@@ -107,6 +110,12 @@ Run the dedicated repo-native dogfooding-core pack:
 
 ```bash
 make eval-dogfooding-core
+```
+
+Run the customer signal triage operational-action pack:
+
+```bash
+make eval-customer-signal-triage
 ```
 
 `make eval-live` now wraps the pack with `scripts/evals/run_live_pack.py`,
@@ -138,8 +147,9 @@ Run the stable offline suite without live samples:
 python3 scripts/evals/run_benchmark_suite.py --skip-live
 ```
 
-That offline-only suite now runs both `openhive-agent-scenarios` and
-`openhive-dogfooding-core` before refreshing the trend report.
+That offline-only suite now runs `openhive-agent-scenarios`,
+`openhive-dogfooding-core`, and `openhive-customer-signal-triage` before
+refreshing the trend report.
 
 Generate a benchmark-backed pack from a local export plus one execution profile:
 

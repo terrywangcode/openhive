@@ -1,0 +1,8 @@
+{
+  "pack_id": "openhive-customer-signal-triage",
+  "display_name": "OpenHive Customer Signal Triage",
+  "description": "Deterministic offline benchmark coverage for the customer-signal-triage operational action loop: signal processing, PM-gated proposal creation, local-record execution, and idempotent replay.",
+  "dataset_path": "evals/datasets/openhive_customer_signal_triage_v1.jsonl",
+  "default_timeout_sec": 300,
+  "record_root": ".artifacts/evals"
+}

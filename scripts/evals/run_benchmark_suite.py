@@ -41,6 +41,7 @@ from run_live_benchmark import run_live_benchmark  # noqa: E402
 STABLE_OFFLINE_PACK_PATHS = (
     "evals/packs/openhive-agent-scenarios.json",
     "evals/packs/openhive-dogfooding-core.json",
+    "evals/packs/openhive-customer-signal-triage.json",
 )
 DEFAULT_GENERATED_OUTPUT_ROOT = ".artifacts/evals/generated"
 DEFAULT_SAMPLE_WORKSPACE_ROOT = ".artifacts/evals/sample-workspaces"

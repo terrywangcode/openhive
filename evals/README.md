@@ -42,6 +42,7 @@ python3 scripts/evals/run.py --pack evals/packs/openhive-core-offline.json
 python3 scripts/evals/run.py --pack evals/packs/openhive-core-smoke.json
 python3 scripts/evals/run.py --pack evals/packs/openhive-agent-scenarios.json
 python3 scripts/evals/run.py --pack evals/packs/openhive-dogfooding-core.json
+python3 scripts/evals/run.py --pack evals/packs/openhive-customer-signal-triage.json
 python3 scripts/evals/run.py --pack evals/packs/openhive-live-operator.json --label local-live
 ```
 
@@ -76,11 +77,21 @@ OpenHive-on-OpenHive operating loop across Queen, Keeper, and Scouts:
 - Keeper signal-to-dev-task repair loop
 - Keeper delegation plus skill-evolution path
 
-These two repo-native packs have different scopes:
+The dedicated `openhive-customer-signal-triage` pack covers the current
+customer-signal operational-action loop:
+
+- signal processing into PM-gated findings and proposals
+- duplicate suppression when the same signal is reprocessed
+- approved local-record execution into the project action artifact
+- idempotent execution replay without duplicate action records
+
+These repo-native packs have different scopes:
 
 - `openhive-agent-scenarios` stays the narrow scenario regression pack
 - `openhive-dogfooding-core` is the smallest truthful internal benchmark slice
-- the full documented dogfooding week remains broader than either pack
+- `openhive-customer-signal-triage` is the smallest truthful customer-signal
+  operational-action benchmark slice
+- the full documented dogfooding week remains broader than these stable slices
 
 The current issue draft for the smallest truthful OpenHive-on-OpenHive
 benchmark slice lives in
@@ -181,11 +192,12 @@ That suite command will:
 
 1. run `evals/packs/openhive-agent-scenarios.json`
 2. run `evals/packs/openhive-dogfooding-core.json`
-3. materialize local sample workspaces under `.artifacts/evals/sample-workspaces/`
-4. run the GAIA, Keeper-web, Terminal-Bench, and SWE-Bench smoke samples against the live OpenHive APIs
-5. optionally run probe packs such as `gaia-memory-probes`
-6. refresh both `.artifacts/evals/sample-benchmark-report.md` and `.artifacts/evals/benchmark-trend-report.md`
-7. write a suite summary record under `.artifacts/evals/suites/`
+3. run `evals/packs/openhive-customer-signal-triage.json`
+4. materialize local sample workspaces under `.artifacts/evals/sample-workspaces/`
+5. run the GAIA, Keeper-web, Terminal-Bench, and SWE-Bench smoke samples against the live OpenHive APIs
+6. optionally run probe packs such as `gaia-memory-probes`
+7. refresh both `.artifacts/evals/sample-benchmark-report.md` and `.artifacts/evals/benchmark-trend-report.md`
+8. write a suite summary record under `.artifacts/evals/suites/`
 
 Profile templates now point at repo-native live runners:
 

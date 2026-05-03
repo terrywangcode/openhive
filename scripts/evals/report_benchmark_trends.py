@@ -21,6 +21,7 @@ from report_sample_benchmarks import (  # noqa: E402
 DEFAULT_PACK_IDS = (
     "openhive-agent-scenarios",
     "openhive-dogfooding-core",
+    "openhive-customer-signal-triage",
     *DEFAULT_SAMPLE_PACK_IDS,
 )
 
