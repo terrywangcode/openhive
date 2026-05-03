@@ -61,6 +61,13 @@ from packages.shared.api_types import (
     LocalChatRoomSummary,
     MetricsData,
     MetricsDataPoint,
+    OperationalActionAuditEventRecord,
+    OperationalActionExecutionPage,
+    OperationalActionExecutionRecord,
+    OperationalActionProposalPage,
+    OperationalActionProposalRecord,
+    OperationalFindingPage,
+    OperationalFindingRecord,
     PlatformAISettings,
     PostLocalChatRoomMessageRequest,
     PostRunReviewCandidate,
@@ -168,6 +175,8 @@ from hive.errors import ConfigError, NotFoundError
 from hive.extensions.policy import normalize_platform_extension_entitlement_rights
 from hive.governance.approval_results import ToolApprovalResult, ToolApprovalStatus
 from hive.governance.change_control import GovernedChangeService
+from hive.governance.operational_actions import parse_operational_action_metadata
+from hive.governance.operational_store import OperationalActionStore
 from hive.governance.post_run_review import (
     DurableFactCandidateGovernanceService,
     InstalledSkillPatchCandidateGovernanceService,
@@ -1193,6 +1202,219 @@ def _serialize_change(change: AgentChange) -> ChangeRecord:
     )
 
 
+def _row_datetime(row: Mapping[str, object], key: str) -> datetime:
+    value = row.get(key)
+    if isinstance(value, datetime):
+        return _as_utc_datetime(value)
+    return _as_utc_datetime(datetime.now(UTC))
+
+
+def _row_optional_datetime(row: Mapping[str, object], key: str) -> datetime | None:
+    value = row.get(key)
+    if isinstance(value, datetime):
+        return _as_utc_datetime(value)
+    return None
+
+
+def _row_optional_record_id(row: Mapping[str, object], key: str) -> str | None:
+    value = row.get(key)
+    if value is None:
+        return None
+    return _serialize_record_id(value)
+
+
+def _serialize_operational_finding_row(row: Mapping[str, object]) -> OperationalFindingRecord:
+    subject: JsonMap = {}
+    subject_kind = row.get("subject_kind")
+    subject_label = row.get("subject_label")
+    if isinstance(subject_kind, str) and subject_kind:
+        subject["kind"] = subject_kind
+    if isinstance(subject_label, str) and subject_label:
+        subject["label"] = subject_label
+    confidence_value = row.get("confidence")
+    confidence = float(confidence_value) if confidence_value is not None else None
+    return OperationalFindingRecord(
+        finding_id=_serialize_record_id(row.get("id")),
+        project_id=str(row.get("project_id") or ""),
+        finding_key=str(row.get("finding_key") or ""),
+        title=str(row.get("title") or ""),
+        summary=str(row.get("summary") or ""),
+        severity=str(row.get("severity") or "medium"),
+        confidence=confidence,
+        subject=subject,
+        status=str(row.get("status") or "open"),
+        evidence=_serialize_optional_json_map(row.get("evidence")) or {},
+        source_pack_id=cast(str | None, row.get("source_pack_id")),
+        rule_id=cast(str | None, row.get("rule_id")),
+        metadata=_serialize_optional_json_map(row.get("extra") or row.get("metadata")) or {},
+        created_at=_row_datetime(row, "created_at"),
+        updated_at=_row_optional_datetime(row, "updated_at"),
+    )
+
+
+def _serialize_operational_execution_row(row: Mapping[str, object]) -> OperationalActionExecutionRecord:
+    affected_paths_value = row.get("affected_paths")
+    affected_paths = [str(item) for item in affected_paths_value] if isinstance(affected_paths_value, list) else []
+    attempt_count_value = row.get("attempt_count")
+    attempt_count = int(attempt_count_value) if isinstance(attempt_count_value, (int, float)) else 0
+    return OperationalActionExecutionRecord(
+        execution_id=_serialize_record_id(row.get("id")),
+        project_id=str(row.get("project_id") or ""),
+        proposal_id=_serialize_record_id(row.get("proposal_id")),
+        change_id=_row_optional_record_id(row, "change_id"),
+        connector_id=str(row.get("connector_id") or ""),
+        idempotency_key=str(row.get("idempotency_key") or ""),
+        status=str(row.get("status") or "queued"),
+        dry_run_result=_serialize_optional_json_map(row.get("dry_run_result")),
+        result=_serialize_optional_json_map(row.get("result")),
+        external_ref=_serialize_optional_json_map(row.get("external_ref")),
+        affected_paths=affected_paths,
+        error_detail=cast(str | None, row.get("error_detail")),
+        attempt_count=attempt_count,
+        created_at=_row_datetime(row, "created_at"),
+        updated_at=_row_optional_datetime(row, "updated_at"),
+        completed_at=_row_optional_datetime(row, "completed_at"),
+    )
+
+
+def _serialize_operational_audit_event_row(row: Mapping[str, object]) -> OperationalActionAuditEventRecord:
+    return OperationalActionAuditEventRecord(
+        event_id=_serialize_record_id(row.get("id")),
+        project_id=str(row.get("project_id") or ""),
+        proposal_id=_row_optional_record_id(row, "proposal_id"),
+        execution_id=_row_optional_record_id(row, "execution_id"),
+        change_id=_row_optional_record_id(row, "change_id"),
+        event_type=str(row.get("event_type") or ""),
+        actor_id=cast(str | None, row.get("actor_id")),
+        message=str(row.get("message") or ""),
+        metadata=_serialize_optional_json_map(row.get("extra") or row.get("metadata")) or {},
+        created_at=_row_datetime(row, "created_at"),
+    )
+
+
+async def _serialize_operational_proposal_row(
+    row: Mapping[str, object],
+    store: OperationalActionStore,
+    *,
+    include_audit: bool = False,
+) -> OperationalActionProposalRecord:
+    proposal_id = _required_project_api_int(row.get("id"), "proposal id")
+    finding_id = _optional_project_api_int(row.get("finding_id"), "finding id")
+    finding = None
+    if finding_id is not None:
+        finding_row = await store.get_finding(finding_id)
+        if finding_row is not None:
+            finding = _serialize_operational_finding_row(finding_row)
+    latest_execution_row = await store.latest_execution_for_proposal(proposal_id)
+    latest_execution = (
+        _serialize_operational_execution_row(latest_execution_row)
+        if latest_execution_row is not None
+        else None
+    )
+    audit_events: list[OperationalActionAuditEventRecord] = []
+    if include_audit:
+        audit_events = [
+            _serialize_operational_audit_event_row(item)
+            for item in await store.list_audit_events(proposal_id=proposal_id)
+        ]
+    return OperationalActionProposalRecord(
+        proposal_id=_serialize_record_id(proposal_id),
+        project_id=str(row.get("project_id") or ""),
+        proposal_key=str(row.get("proposal_key") or ""),
+        finding_id=_row_optional_record_id(row, "finding_id"),
+        change_id=_row_optional_record_id(row, "change_id"),
+        title=str(row.get("title") or ""),
+        summary=str(row.get("summary") or ""),
+        action_type=str(row.get("action_type") or ""),
+        target=_serialize_optional_json_map(row.get("target")) or {},
+        payload=_serialize_optional_json_map(row.get("payload")) or {},
+        approval_policy=_serialize_optional_json_map(row.get("approval_policy")) or {},
+        status=str(row.get("status") or "pending"),
+        finding=finding,
+        latest_execution=latest_execution,
+        audit_events=audit_events,
+        created_at=_row_datetime(row, "created_at"),
+        updated_at=_row_optional_datetime(row, "updated_at"),
+    )
+
+
+def _serialize_legacy_operational_change_row(row: Mapping[str, object]) -> OperationalActionProposalRecord:
+    parsed = parse_operational_action_metadata(row.get("proposal_metadata"))
+    change_id = _serialize_record_id(row.get("id"))
+    status = str(row.get("status") or "pending")
+    if not parsed.is_valid or parsed.metadata is None:
+        return OperationalActionProposalRecord(
+            proposal_id=f"change:{change_id}",
+            project_id=str(row.get("project_id") or ""),
+            proposal_key=f"legacy-change:{change_id}",
+            change_id=change_id,
+            title=str(row.get("description") or "Legacy operational action"),
+            summary=parsed.reason or "Legacy business action metadata could not be parsed.",
+            action_type="legacy_business_action",
+            status=status,
+            created_at=_row_datetime(row, "created_at"),
+            updated_at=None,
+        )
+    metadata = parsed.metadata
+    finding = OperationalFindingRecord(
+        finding_id=f"change:{change_id}",
+        project_id=str(row.get("project_id") or ""),
+        finding_key=f"legacy-change:{change_id}",
+        title=metadata.finding.title,
+        summary=metadata.finding.summary,
+        severity=metadata.finding.severity,
+        confidence=metadata.finding.confidence,
+        subject=cast(JsonMap, metadata.finding.subject.model_dump(mode="json")),
+        status="open" if status == "pending" else status,
+        evidence=cast(JsonMap, metadata.evidence_packet.model_dump(mode="json")),
+        source_pack_id=cast(str | None, metadata.proposed_action.payload.get("demo_pack_id")),
+        rule_id=metadata.finding.type,
+        metadata={"proposal_schema": metadata.proposal_schema},
+        created_at=_row_datetime(row, "created_at"),
+        updated_at=None,
+    )
+    return OperationalActionProposalRecord(
+        proposal_id=f"change:{change_id}",
+        project_id=str(row.get("project_id") or ""),
+        proposal_key=f"legacy-change:{change_id}",
+        finding_id=finding.finding_id,
+        change_id=change_id,
+        title=metadata.proposed_action.title,
+        summary=metadata.proposed_action.summary,
+        action_type=metadata.proposed_action.type,
+        target=cast(JsonMap, metadata.proposed_action.target.model_dump(mode="json")),
+        payload={
+            **metadata.proposed_action.payload,
+            "application": cast(JsonMap, metadata.application.model_dump(mode="json")),
+        },
+        approval_policy={
+            "approval_required": metadata.proposed_action.requires_approval,
+            "auto_apply_allowed": False,
+            "required_role": "pm",
+        },
+        status=status,
+        finding=finding,
+        created_at=_row_datetime(row, "created_at"),
+        updated_at=None,
+    )
+
+
+def _required_project_api_int(value: object, label: str) -> int:
+    if isinstance(value, bool):
+        raise HTTPException(status_code=500, detail=f"{label} must be an integer")
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str) and value.isdigit():
+        return int(value)
+    raise HTTPException(status_code=500, detail=f"{label} must be an integer")
+
+
+def _optional_project_api_int(value: object, label: str) -> int | None:
+    if value is None:
+        return None
+    return _required_project_api_int(value, label)
+
+
 def _serialize_prompt_test(row: PromptTestResult) -> PromptTestRecord:
     test_row = _as_prompt_test_row(row)
     return PromptTestRecord(
@@ -2212,6 +2434,118 @@ async def review_project_change(
         message=result.message,
         affected_paths=list(result.affected_paths),
         commit_hash=result.commit_hash,
+    )
+
+
+def _build_operational_action_store(*, project_id: str, session: AsyncSession) -> OperationalActionStore:
+    scope = AgentScope(project_id=project_id, agent_id=f"gateway:operational-actions:{project_id}")
+
+    @asynccontextmanager
+    async def _session_factory():
+        yield session
+
+    return OperationalActionStore(ScopedDB(scope, _session_factory))
+
+
+@router.get("/{project_id}/operational-actions", response_model=OperationalActionProposalPage)
+async def list_project_operational_actions(
+    project_id: str,
+    status: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    include_legacy: bool = Query(default=True),
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """List first-class operational action proposals for one project."""
+    await _get_project_for_user(project_id, current_user, session)
+    store = _build_operational_action_store(project_id=project_id, session=session)
+    proposal_rows = await store.list_proposals(status=status)
+    items = [
+        await _serialize_operational_proposal_row(row, store)
+        for row in proposal_rows
+    ]
+    if include_legacy:
+        legacy_items = [
+            _serialize_legacy_operational_change_row(row)
+            for row in await store.list_legacy_changes_without_proposals()
+        ]
+        if status:
+            legacy_items = [item for item in legacy_items if item.status == status]
+        items.extend(legacy_items)
+    items = sorted(items, key=lambda item: item.created_at, reverse=True)
+    total_count = len(items)
+    return OperationalActionProposalPage(
+        items=items[offset : offset + limit],
+        total_count=total_count,
+    )
+
+
+@router.get("/{project_id}/operational-actions/{proposal_id}", response_model=OperationalActionProposalRecord)
+async def get_project_operational_action(
+    project_id: str,
+    proposal_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Get one first-class operational action proposal and its audit context."""
+    await _get_project_for_user(project_id, current_user, session)
+    store = _build_operational_action_store(project_id=project_id, session=session)
+    if proposal_id.startswith("change:"):
+        change_id = proposal_id.removeprefix("change:")
+        legacy_rows = await store.list_legacy_changes_without_proposals()
+        for row in legacy_rows:
+            if _serialize_record_id(row.get("id")) == change_id:
+                return _serialize_legacy_operational_change_row(row)
+        raise HTTPException(status_code=404, detail="Operational action not found")
+    proposal = await store.get_proposal(_required_project_api_int(proposal_id, "proposal id"))
+    if proposal is None:
+        legacy_rows = await store.list_legacy_changes_without_proposals()
+        for row in legacy_rows:
+            if _serialize_record_id(row.get("id")) == proposal_id:
+                return _serialize_legacy_operational_change_row(row)
+        raise HTTPException(status_code=404, detail="Operational action not found")
+    return await _serialize_operational_proposal_row(proposal, store, include_audit=True)
+
+
+@router.get("/{project_id}/operational-findings", response_model=OperationalFindingPage)
+async def list_project_operational_findings(
+    project_id: str,
+    status: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """List first-class operational findings/exceptions for one project."""
+    await _get_project_for_user(project_id, current_user, session)
+    store = _build_operational_action_store(project_id=project_id, session=session)
+    rows = await store.list_findings(status=status)
+    items = [_serialize_operational_finding_row(row) for row in rows]
+    return OperationalFindingPage(
+        items=items[offset : offset + limit],
+        total_count=len(items),
+    )
+
+
+@router.get("/{project_id}/operational-executions", response_model=OperationalActionExecutionPage)
+async def list_project_operational_executions(
+    project_id: str,
+    proposal_id: int | None = Query(default=None),
+    status: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """List safe execution attempts for operational action proposals."""
+    await _get_project_for_user(project_id, current_user, session)
+    store = _build_operational_action_store(project_id=project_id, session=session)
+    rows = await store.list_executions(proposal_id=proposal_id, status=status)
+    items = [_serialize_operational_execution_row(row) for row in rows]
+    return OperationalActionExecutionPage(
+        items=items[offset : offset + limit],
+        total_count=len(items),
     )
 
 

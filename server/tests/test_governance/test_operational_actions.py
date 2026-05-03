@@ -23,15 +23,31 @@ class FakeScopedDB:
     def __init__(self) -> None:
         self.signals: list[dict[str, Any]] = []
         self.changes: list[dict[str, Any]] = []
+        self.findings: list[dict[str, Any]] = []
+        self.proposals: list[dict[str, Any]] = []
+        self.executions: list[dict[str, Any]] = []
+        self.audit_events: list[dict[str, Any]] = []
         self.updated_signal_ids: list[int] = []
         self._next_signal_id = 1
         self._next_change_id = 100
+        self._next_finding_id = 200
+        self._next_proposal_id = 300
+        self._next_execution_id = 400
+        self._next_audit_event_id = 500
 
     async def query(self, table: str, **filters: object) -> list[dict[str, Any]]:
         if table == "signal_queue":
             rows = self.signals
         elif table == "agent_changes":
             rows = self.changes
+        elif table == "operational_findings":
+            rows = self.findings
+        elif table == "operational_action_proposals":
+            rows = self.proposals
+        elif table == "operational_action_executions":
+            rows = self.executions
+        elif table == "operational_action_audit_events":
+            rows = self.audit_events
         else:
             raise AssertionError(f"unexpected table {table}")
         return [row for row in rows if all(row.get(key) == value for key, value in filters.items())]
@@ -47,9 +63,35 @@ class FakeScopedDB:
             self._next_signal_id += 1
             self.signals.append(row)
             return row
+        if table == "operational_findings":
+            row = {"id": self._next_finding_id, **data}
+            self._next_finding_id += 1
+            self.findings.append(row)
+            return row
+        if table == "operational_action_proposals":
+            row = {"id": self._next_proposal_id, **data}
+            self._next_proposal_id += 1
+            self.proposals.append(row)
+            return row
+        if table == "operational_action_executions":
+            row = {"id": self._next_execution_id, **data}
+            self._next_execution_id += 1
+            self.executions.append(row)
+            return row
+        if table == "operational_action_audit_events":
+            row = {"id": self._next_audit_event_id, **data}
+            self._next_audit_event_id += 1
+            self.audit_events.append(row)
+            return row
         raise AssertionError(f"unexpected insert table {table}")
 
     async def update_one(self, table: str, row_id: object, **data: object) -> None:
+        if table == "operational_action_proposals":
+            for proposal in self.proposals:
+                if proposal["id"] == row_id:
+                    proposal.update(data)
+                    return
+            raise AssertionError(f"missing proposal {row_id}")
         if table != "signal_queue":
             raise AssertionError(f"unexpected update table {table}")
         self.updated_signal_ids.append(int(row_id))
@@ -157,6 +199,9 @@ async def test_rule_processor_generates_customer_and_policy_actions_from_same_en
     assert policy_db.changes[0]["change_type"] == "business_action"
     assert customer_db.changes[0]["proposal_metadata"]["display"]["subject_label"] == "Customer"
     assert policy_db.changes[0]["proposal_metadata"]["display"]["subject_label"] == "Policy"
+    assert customer_db.findings[0]["title"] == customer_db.changes[0]["description"]
+    assert customer_db.proposals[0]["change_id"] == customer_db.changes[0]["id"]
+    assert policy_db.proposals[0]["status"] == "pending"
     assert customer_db.updated_signal_ids == [1]
     assert policy_db.updated_signal_ids == [2]
 

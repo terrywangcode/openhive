@@ -86,6 +86,24 @@ def test_capability_bundle_assignments_are_project_scoped():
     assert result["project_id"] == "project_alpha"
 
 
+@pytest.mark.parametrize(
+    "table",
+    [
+        "operational_findings",
+        "operational_action_proposals",
+        "operational_action_executions",
+        "operational_action_audit_events",
+    ],
+)
+def test_operational_action_tables_are_project_scoped(table: str):
+    """Operational action product records must stay inside project scope."""
+    db = _db("project_alpha")
+    result = db._apply_scope(table, {})
+    assert result["project_id"] == "project_alpha"
+    with pytest.raises(ScopeViolationError):
+        db._apply_scope(table, {"project_id": "project_beta"})
+
+
 def test_resolve_model_unknown_table_raises():
     db = _db("test")
     with pytest.raises(ValueError, match="Unknown table"):

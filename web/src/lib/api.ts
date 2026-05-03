@@ -78,6 +78,10 @@ import type {
   LocalChatRoomSummary,
   LoginRequest,
   MetricsData,
+  OperationalActionExecutionPage,
+  OperationalActionProposalPage,
+  OperationalActionProposalRecord,
+  OperationalFindingPage,
   OrphanedProjectInfo,
   PlatformHealth,
   PostLocalChatRoomMessageRequest,
@@ -2849,6 +2853,66 @@ export const projectsApi = {
       },
     });
   },
+
+  listOperationalActions: (
+    id: string,
+    params?: {
+      status?: string;
+      limit?: number;
+      offset?: number;
+      includeLegacy?: boolean;
+    },
+  ): Promise<OperationalActionProposalPage> =>
+    apiClient.GET("/api/projects/{project_id}/operational-actions", {
+      params: {
+        path: { project_id: id },
+        query: {
+          status: params?.status,
+          limit: params?.limit,
+          offset: params?.offset,
+          include_legacy: params?.includeLegacy,
+        },
+      },
+    }),
+
+  getOperationalAction: (
+    id: string,
+    proposalId: string,
+  ): Promise<OperationalActionProposalRecord> =>
+    apiClient.GET("/api/projects/{project_id}/operational-actions/{proposal_id}", {
+      params: { path: { project_id: id, proposal_id: proposalId } },
+    }),
+
+  listOperationalFindings: (
+    id: string,
+    params?: { status?: string; limit?: number; offset?: number },
+  ): Promise<OperationalFindingPage> =>
+    apiClient.GET("/api/projects/{project_id}/operational-findings", {
+      params: {
+        path: { project_id: id },
+        query: {
+          status: params?.status,
+          limit: params?.limit,
+          offset: params?.offset,
+        },
+      },
+    }),
+
+  listOperationalExecutions: (
+    id: string,
+    params?: { proposalId?: number; status?: string; limit?: number; offset?: number },
+  ): Promise<OperationalActionExecutionPage> =>
+    apiClient.GET("/api/projects/{project_id}/operational-executions", {
+      params: {
+        path: { project_id: id },
+        query: {
+          proposal_id: params?.proposalId,
+          status: params?.status,
+          limit: params?.limit,
+          offset: params?.offset,
+        },
+      },
+    }),
 
   reviewChange: (
     id: string,

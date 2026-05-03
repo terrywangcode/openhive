@@ -247,6 +247,113 @@ class AgentChange(Base):
 
 
 # ---------------------------------------------------------------------------
+# operational action platform — first-class exception/action/audit records
+# ---------------------------------------------------------------------------
+
+
+class OperationalFinding(Base):
+    __tablename__ = "operational_findings"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
+    finding_key = Column(String(128), nullable=False)
+    source_pack_id = Column(String(128), nullable=True)
+    rule_id = Column(String(128), nullable=True)
+    title = Column(Text, nullable=False)
+    summary = Column(Text, nullable=False)
+    severity = Column(String(16), nullable=False)
+    confidence = Column(Numeric, nullable=True)
+    subject_kind = Column(String(64), nullable=True)
+    subject_label = Column(Text, nullable=True)
+    status = Column(String(32), nullable=False, default="open")
+    evidence = Column(JSONB, nullable=False, default=dict)
+    extra = Column("metadata", JSONB, nullable=False, default=dict)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+    deleted_at = Column(DateTime, nullable=True, default=None)
+
+    __table_args__ = (
+        UniqueConstraint("project_id", "finding_key", name="uq_operational_findings_project_key"),
+        Index("idx_operational_findings_project_status_created", "project_id", "status", "created_at"),
+    )
+
+
+class OperationalActionProposal(Base):
+    __tablename__ = "operational_action_proposals"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
+    finding_id = Column(BigInteger, ForeignKey("operational_findings.id"), nullable=True)
+    change_id = Column(BigInteger, ForeignKey("agent_changes.id"), nullable=True)
+    proposal_key = Column(String(128), nullable=False)
+    action_type = Column(String(128), nullable=False)
+    title = Column(Text, nullable=False)
+    summary = Column(Text, nullable=False)
+    target = Column(JSONB, nullable=False, default=dict)
+    payload = Column(JSONB, nullable=False, default=dict)
+    approval_policy = Column(JSONB, nullable=False, default=dict)
+    status = Column(String(32), nullable=False, default="pending")
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("project_id", "proposal_key", name="uq_operational_action_proposals_project_key"),
+        Index("idx_operational_action_proposals_project_status_created", "project_id", "status", "created_at"),
+        Index("idx_operational_action_proposals_project_change", "project_id", "change_id"),
+    )
+
+
+class OperationalActionExecution(Base):
+    __tablename__ = "operational_action_executions"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
+    proposal_id = Column(BigInteger, ForeignKey("operational_action_proposals.id"), nullable=False)
+    change_id = Column(BigInteger, ForeignKey("agent_changes.id"), nullable=True)
+    connector_id = Column(String(128), nullable=False)
+    idempotency_key = Column(String(256), nullable=False)
+    status = Column(String(32), nullable=False, default="queued")
+    dry_run_result = Column(JSONB, nullable=True)
+    result = Column(JSONB, nullable=True)
+    external_ref = Column(JSONB, nullable=True)
+    affected_paths = Column(JSONB, nullable=True)
+    error_detail = Column(Text, nullable=True)
+    attempt_count = Column(BigInteger, nullable=False, default=0)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+    completed_at = Column(DateTime, nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("project_id", "idempotency_key", name="uq_operational_action_executions_project_idempotency"),
+        Index("idx_operational_action_executions_project_status_created", "project_id", "status", "created_at"),
+        Index("idx_operational_action_executions_project_proposal", "project_id", "proposal_id"),
+        Index("idx_operational_action_executions_project_change", "project_id", "change_id"),
+    )
+
+
+class OperationalActionAuditEvent(Base):
+    __tablename__ = "operational_action_audit_events"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
+    proposal_id = Column(BigInteger, ForeignKey("operational_action_proposals.id"), nullable=True)
+    execution_id = Column(BigInteger, ForeignKey("operational_action_executions.id"), nullable=True)
+    change_id = Column(BigInteger, ForeignKey("agent_changes.id"), nullable=True)
+    event_type = Column(String(64), nullable=False)
+    actor_id = Column(String(128), nullable=True)
+    message = Column(Text, nullable=False)
+    extra = Column("metadata", JSONB, nullable=False, default=dict)
+    created_at = Column(DateTime, server_default=func.now())
+
+    __table_args__ = (
+        Index("idx_operational_action_audit_events_project_created", "project_id", "created_at"),
+        Index("idx_operational_action_audit_events_project_proposal", "project_id", "proposal_id"),
+        Index("idx_operational_action_audit_events_project_execution", "project_id", "execution_id"),
+        Index("idx_operational_action_audit_events_project_change", "project_id", "change_id"),
+    )
+
+
+# ---------------------------------------------------------------------------
 # platform_ai_config — admin-managed AI profiles and defaults
 # ---------------------------------------------------------------------------
 

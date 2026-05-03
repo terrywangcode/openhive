@@ -35,6 +35,10 @@ from hive.db.models import (
     InviteCode,
     LlmUsage,
     MemoryChunk,
+    OperationalActionAuditEvent,
+    OperationalActionExecution,
+    OperationalActionProposal,
+    OperationalFinding,
     PlatformAuthorizedUser,
     PlatformExtensionEntitlement,
     PlatformExtensionGovernance,
@@ -79,6 +83,10 @@ _TABLE_MAP: dict[str, Any] = {
     "platform_extension_entitlements": PlatformExtensionEntitlement,
     "invite_codes": InviteCode,
     "token_usage_rollups": TokenUsageRollup,
+    "operational_findings": OperationalFinding,
+    "operational_action_proposals": OperationalActionProposal,
+    "operational_action_executions": OperationalActionExecution,
+    "operational_action_audit_events": OperationalActionAuditEvent,
 }
 
 # Tables that are scoped by project_id
@@ -101,13 +109,17 @@ _PROJECT_SCOPED = {
     "capability_bundle_assignments",
     "extension_assignments",
     "project_extension_authorizations",
+    "operational_findings",
+    "operational_action_proposals",
+    "operational_action_executions",
+    "operational_action_audit_events",
 }
 
 # Tables that are additionally scoped by group_id (Scout-level isolation)
 _GROUP_SCOPED = {"scout_tasks", "signal_queue"}
 
 # Tables with soft-delete support (deleted_at column; query() auto-filters active rows)
-_SOFT_DELETE_TABLES = {"projects", "agents", "groups", "signal_queue"}
+_SOFT_DELETE_TABLES = {"projects", "agents", "groups", "signal_queue", "operational_findings"}
 
 
 class ScopedDB:

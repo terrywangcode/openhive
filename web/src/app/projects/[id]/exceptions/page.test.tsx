@@ -1,0 +1,166 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import ProjectExceptionsPage from "./page";
+import type { OperationalActionProposalPage, ProjectDetail } from "@/types/api";
+
+vi.mock("next/navigation", () => ({
+  useParams: () => ({ id: "proj-123" }),
+  usePathname: () => "/projects/proj-123/exceptions",
+}));
+
+const { projectsApi } = vi.hoisted(() => ({
+  projectsApi: {
+    get: vi.fn(),
+    listOperationalActions: vi.fn(),
+    getOperationalAction: vi.fn(),
+    reviewChange: vi.fn(),
+  },
+}));
+
+vi.mock("@/lib/api", () => ({ projectsApi }));
+
+const project: ProjectDetail = {
+  project_id: "proj-123",
+  project_name: "Operations Hub",
+  status: "active",
+  pm_user_id: "pm-alice",
+  created_at: "2026-05-03T00:00:00Z",
+  agents: [],
+  scouts: [],
+  recent_changes: [],
+};
+
+const actionPage: OperationalActionProposalPage = {
+  total_count: 1,
+  items: [
+    {
+      proposal_id: "20",
+      project_id: "proj-123",
+      proposal_key: "proposal:customer_signal_triage:churn_risk:notify_owner:31",
+      finding_id: "10",
+      change_id: "101",
+      title: "Notify CSM and create escalation note",
+      summary: "Create a reviewed escalation note for the account owner.",
+      action_type: "notify_owner",
+      target: { system: "local_record", label: "Project workspace" },
+      payload: { application: { path: "actions/customer-signal-triage.md" } },
+      approval_policy: {
+        approval_required: true,
+        required_role: "pm",
+        explanation: "Operator approval is required before this action can execute.",
+      },
+      status: "pending",
+      finding: {
+        finding_id: "10",
+        project_id: "proj-123",
+        finding_key: "finding:customer_signal_triage:churn_risk:31",
+        title: "Renewal risk detected",
+        summary: "The account may churn before renewal.",
+        severity: "high",
+        confidence: 0.86,
+        subject: { kind: "customer", label: "Acme Retail" },
+        status: "open",
+        evidence: {
+          why_it_matters: "The renewal window is short.",
+          excerpts: [{ text: "We may cancel before renewal.", sender: "Morgan Lee" }],
+          refs: [{ ref_type: "signal", ref_id: "31", label: "Signal 31" }],
+        },
+        source_pack_id: "customer_signal_triage",
+        rule_id: "churn_risk",
+        metadata: {},
+        created_at: "2026-05-03T00:00:00Z",
+        updated_at: "2026-05-03T00:00:00Z",
+      },
+      latest_execution: null,
+      audit_events: [],
+      created_at: "2026-05-03T00:00:00Z",
+      updated_at: "2026-05-03T00:00:00Z",
+    },
+  ],
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  projectsApi.get.mockResolvedValue(project);
+  projectsApi.listOperationalActions.mockResolvedValue(actionPage);
+  projectsApi.getOperationalAction.mockResolvedValue({
+    ...actionPage.items[0],
+    audit_events: [
+      {
+        event_id: "40",
+        project_id: "proj-123",
+        proposal_id: "20",
+        execution_id: null,
+        change_id: "101",
+        event_type: "proposal_materialized",
+        actor_id: null,
+        message: "Operational action proposal linked to governed change.",
+        metadata: {},
+        created_at: "2026-05-03T00:00:00Z",
+      },
+    ],
+  });
+  projectsApi.reviewChange.mockResolvedValue({
+    change_id: "101",
+    requested_decision: "approve",
+    result_status: "applied",
+    message: "Change #101 approved and applied.",
+    reviewed_change: {
+      change_id: "101",
+      project_id: "proj-123",
+      agent_id: "keeper:proj-123",
+      change_type: "business_action",
+      description: "Notify CSM and create escalation note",
+      triggered_by: "keeper",
+      status: "applied",
+      diff_content: null,
+      proposal_risk_level: "high",
+      proposal_auto_apply: false,
+      proposal_application_safe: true,
+      proposal_metadata: null,
+      shadow_test_result: null,
+      related_run_id: null,
+      related_trace_id: null,
+      created_at: "2026-05-03T00:00:00Z",
+      applied_at: "2026-05-03T00:01:00Z",
+    },
+    affected_paths: ["actions/customer-signal-triage.md"],
+    commit_hash: null,
+  });
+});
+
+describe("ProjectExceptionsPage", () => {
+  it("renders operational evidence, policy, and approval controls", async () => {
+    renderWithClient(<ProjectExceptionsPage />);
+
+    expect(await screen.findByRole("heading", { name: "Exceptions workspace" })).toBeInTheDocument();
+    expect((await screen.findAllByText("Notify CSM and create escalation note")).length).toBeGreaterThan(0);
+    expect(screen.getByText("The renewal window is short.")).toBeInTheDocument();
+    expect(screen.getByText("Operator approval is required before this action can execute.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve change" })).toBeInTheDocument();
+  });
+
+  it("submits approval through the governed review API", async () => {
+    const user = userEvent.setup();
+    renderWithClient(<ProjectExceptionsPage />);
+
+    await screen.findAllByText("Notify CSM and create escalation note");
+    await user.click(screen.getByRole("button", { name: "Approve change" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Approve change" }));
+
+    await waitFor(() => {
+      expect(projectsApi.reviewChange).toHaveBeenCalledWith("proj-123", "101", { approved: true });
+    });
+  });
+});
+
+function renderWithClient(ui: ReactNode) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  return render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>);
+}

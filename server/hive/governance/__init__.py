@@ -26,6 +26,13 @@ from .operational_actions import (
     parse_operational_action_metadata,
     validate_operational_action_metadata,
 )
+from .operational_execution import (
+    LocalRecordConnector,
+    OperationalActionExecutionService,
+    OperationalExecutionError,
+)
+from .operational_policy import ApprovalPolicy, ApprovalPolicyDecision, evaluate_approval_policy
+from .operational_store import OperationalActionStore, OperationalMaterializationResult
 
 __all__ = [
     "ChangeApplicationEngine",
@@ -40,7 +47,15 @@ __all__ = [
     "DemoPackError",
     "OperationalActionMetadata",
     "OperationalActionRuleProcessor",
+    "OperationalActionExecutionService",
     "OperationalActionSchemaError",
+    "OperationalActionStore",
+    "OperationalMaterializationResult",
+    "OperationalExecutionError",
+    "LocalRecordConnector",
+    "ApprovalPolicy",
+    "ApprovalPolicyDecision",
+    "evaluate_approval_policy",
     "approval_result_from_change_review",
     "approval_result_from_dev_task_decision",
     "approval_result_from_post_run_review",

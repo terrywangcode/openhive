@@ -339,7 +339,15 @@ class OperationalActionRuleProcessor:
                     triggered_by="keeper",
                     status="pending",
                 )
-                generated_ids.append(_required_int(change.get("id"), "change id"))
+                change_id = _required_int(change.get("id"), "change id")
+                from hive.governance.operational_store import OperationalActionStore
+
+                await OperationalActionStore(self.db).materialize_from_change(
+                    change_id=change_id,
+                    metadata=metadata.to_json_map(),
+                    status="pending",
+                )
+                generated_ids.append(change_id)
                 existing_keys.add(dedupe_key)
             await self.db.update_one(
                 "signal_queue",

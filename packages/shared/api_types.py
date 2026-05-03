@@ -266,6 +266,105 @@ class ChangeDecisionResult(BaseModel):
     commit_hash: str | None = None
 
 
+class OperationalFindingRecord(BaseModel):
+    """First-class operational finding/exception record."""
+
+    finding_id: str
+    project_id: str
+    finding_key: str
+    title: str
+    summary: str
+    severity: str
+    confidence: float | None = None
+    subject: JsonMap = Field(default_factory=dict)
+    status: str
+    evidence: JsonMap = Field(default_factory=dict)
+    source_pack_id: str | None = None
+    rule_id: str | None = None
+    metadata: JsonMap = Field(default_factory=dict)
+    created_at: datetime
+    updated_at: datetime | None = None
+
+
+class OperationalActionExecutionRecord(BaseModel):
+    """One safe execution attempt for an approved operational action."""
+
+    execution_id: str
+    project_id: str
+    proposal_id: str
+    change_id: str | None = None
+    connector_id: str
+    idempotency_key: str
+    status: str
+    dry_run_result: JsonMap | None = None
+    result: JsonMap | None = None
+    external_ref: JsonMap | None = None
+    affected_paths: list[str] = Field(default_factory=list)
+    error_detail: str | None = None
+    attempt_count: int = 0
+    created_at: datetime
+    updated_at: datetime | None = None
+    completed_at: datetime | None = None
+
+
+class OperationalActionAuditEventRecord(BaseModel):
+    """One immutable lifecycle/audit event for operational actions."""
+
+    event_id: str
+    project_id: str
+    proposal_id: str | None = None
+    execution_id: str | None = None
+    change_id: str | None = None
+    event_type: str
+    actor_id: str | None = None
+    message: str
+    metadata: JsonMap = Field(default_factory=dict)
+    created_at: datetime
+
+
+class OperationalActionProposalRecord(BaseModel):
+    """First-class proposed operational action linked to governed review."""
+
+    proposal_id: str
+    project_id: str
+    proposal_key: str
+    finding_id: str | None = None
+    change_id: str | None = None
+    title: str
+    summary: str
+    action_type: str
+    target: JsonMap = Field(default_factory=dict)
+    payload: JsonMap = Field(default_factory=dict)
+    approval_policy: JsonMap = Field(default_factory=dict)
+    status: str
+    finding: OperationalFindingRecord | None = None
+    latest_execution: OperationalActionExecutionRecord | None = None
+    audit_events: list[OperationalActionAuditEventRecord] = Field(default_factory=list)
+    created_at: datetime
+    updated_at: datetime | None = None
+
+
+class OperationalActionProposalPage(BaseModel):
+    """Paginated operational action proposal records."""
+
+    items: list[OperationalActionProposalRecord] = Field(default_factory=list)
+    total_count: int
+
+
+class OperationalFindingPage(BaseModel):
+    """Paginated operational finding records."""
+
+    items: list[OperationalFindingRecord] = Field(default_factory=list)
+    total_count: int
+
+
+class OperationalActionExecutionPage(BaseModel):
+    """Paginated operational action execution records."""
+
+    items: list[OperationalActionExecutionRecord] = Field(default_factory=list)
+    total_count: int
+
+
 class PostRunReviewEvidenceRef(BaseModel):
     """One bounded evidence pointer attached to a post-run review candidate."""
 

@@ -41,6 +41,7 @@ export function ProjectWorkspaceTabs({
       ? [{
         label: t("workspace.group.govern"),
         items: [
+          { label: t("workspace.tabs.exceptions"), href: `${basePath}/exceptions`, active: pathname.startsWith(`${basePath}/exceptions`) },
           { label: t("workspace.tabs.prompts"), href: `${basePath}/prompts`, active: pathname.startsWith(`${basePath}/prompts`) },
           { label: t("workspace.tabs.devTasks"), href: `${basePath}/dev-tasks`, active: pathname.startsWith(`${basePath}/dev-tasks`) },
         ],

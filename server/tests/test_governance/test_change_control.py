@@ -348,12 +348,15 @@ async def test_review_change_rejects_business_action_without_writing_artifact(tm
         }
     )
     service.db.update_one = AsyncMock(return_value=None)
+    service._operational_store.materialize_from_change = AsyncMock(return_value=None)
+    service._operational_store.update_proposals_for_change = AsyncMock(return_value=None)
 
     result = await service.review_change(change_id=17, approved=False, approved_by="pm@example.com")
 
     assert result.status == "rejected"
     assert not (project_root / "actions").exists()
     service.db.update_one.assert_awaited_once()
+    service._operational_store.update_proposals_for_change.assert_awaited_once()
 
 
 def test_change_application_engine_upgrades_group_skill_version(tmp_path: Path) -> None:

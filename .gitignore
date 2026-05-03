@@ -46,4 +46,4 @@ htmlcov/
 evals/generated/
 
 # Legacy repo-root runtime workspace
-projects/
+/projects/

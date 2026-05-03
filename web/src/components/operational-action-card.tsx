@@ -112,7 +112,7 @@ export function OperationalActionCard({ change }: { change: ChangeRecord }) {
             <div className="mt-3 space-y-2">
               {metadata.evidencePacket.excerpts.map((excerpt, index) => (
                 <blockquote key={`${excerpt.text}-${index}`} className="rounded-[0.85rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-3 py-2 text-sm leading-6 text-[var(--text-secondary)]">
-                  "{excerpt.text}"
+                  &ldquo;{excerpt.text}&rdquo;
                   {excerpt.sender ? <span className="mt-1 block text-xs text-[var(--text-tertiary)]">{excerpt.sender}</span> : null}
                 </blockquote>
               ))}

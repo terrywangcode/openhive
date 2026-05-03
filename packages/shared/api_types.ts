@@ -759,6 +759,91 @@ export interface MetricsDataPoint {
   value: number;
 }
 
+export interface OperationalActionAuditEventRecord {
+  actor_id?: string | null;
+  change_id?: string | null;
+  created_at: string;
+  event_id: string;
+  event_type: string;
+  execution_id?: string | null;
+  message: string;
+  metadata?: JsonMap;
+  project_id: string;
+  proposal_id?: string | null;
+}
+
+export interface OperationalActionExecutionPage {
+  items?: OperationalActionExecutionRecord[];
+  total_count: number;
+}
+
+export interface OperationalActionExecutionRecord {
+  affected_paths?: string[];
+  attempt_count?: number;
+  change_id?: string | null;
+  completed_at?: string | null;
+  connector_id: string;
+  created_at: string;
+  dry_run_result?: JsonMap | null;
+  error_detail?: string | null;
+  execution_id: string;
+  external_ref?: JsonMap | null;
+  idempotency_key: string;
+  project_id: string;
+  proposal_id: string;
+  result?: JsonMap | null;
+  status: string;
+  updated_at?: string | null;
+}
+
+export interface OperationalActionProposalPage {
+  items?: OperationalActionProposalRecord[];
+  total_count: number;
+}
+
+export interface OperationalActionProposalRecord {
+  action_type: string;
+  approval_policy?: JsonMap;
+  audit_events?: OperationalActionAuditEventRecord[];
+  change_id?: string | null;
+  created_at: string;
+  finding?: OperationalFindingRecord | null;
+  finding_id?: string | null;
+  latest_execution?: OperationalActionExecutionRecord | null;
+  payload?: JsonMap;
+  project_id: string;
+  proposal_id: string;
+  proposal_key: string;
+  status: string;
+  summary: string;
+  target?: JsonMap;
+  title: string;
+  updated_at?: string | null;
+}
+
+export interface OperationalFindingPage {
+  items?: OperationalFindingRecord[];
+  total_count: number;
+}
+
+export interface OperationalFindingRecord {
+  confidence?: number | null;
+  created_at: string;
+  evidence?: JsonMap;
+  finding_id: string;
+  finding_key: string;
+  metadata?: JsonMap;
+  project_id: string;
+  rule_id?: string | null;
+  severity: string;
+  source_pack_id?: string | null;
+  status: string;
+  subject?: JsonMap;
+  summary: string;
+  title: string;
+  updated_at?: string | null;
+}
+
 export interface OrphanedProjectInfo {
   config_path: string;
   created_at: string;
@@ -1843,6 +1928,13 @@ export interface components {
     MessageResponse: MessageResponse;
     MetricsData: MetricsData;
     MetricsDataPoint: MetricsDataPoint;
+    OperationalActionAuditEventRecord: OperationalActionAuditEventRecord;
+    OperationalActionExecutionPage: OperationalActionExecutionPage;
+    OperationalActionExecutionRecord: OperationalActionExecutionRecord;
+    OperationalActionProposalPage: OperationalActionProposalPage;
+    OperationalActionProposalRecord: OperationalActionProposalRecord;
+    OperationalFindingPage: OperationalFindingPage;
+    OperationalFindingRecord: OperationalFindingRecord;
     OrphanedProjectInfo: OrphanedProjectInfo;
     PlatformAISettings: PlatformAISettings;
     PlatformExtensionEntitlementRecord: PlatformExtensionEntitlementRecord;
@@ -2188,6 +2280,18 @@ export interface paths {
   };
   "/api/projects/{project_id}/metrics": {
     get: { parameters: { path: { project_id: string }; query?: { metric_name?: string; days?: number } }; responses: { 200: { content: { "application/json": MetricsData } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/operational-actions": {
+    get: { parameters: { path: { project_id: string }; query?: { status?: string | null; limit?: number; offset?: number; include_legacy?: boolean } }; responses: { 200: { content: { "application/json": OperationalActionProposalPage } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/operational-actions/{proposal_id}": {
+    get: { parameters: { path: { project_id: string; proposal_id: string } }; responses: { 200: { content: { "application/json": OperationalActionProposalRecord } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/operational-executions": {
+    get: { parameters: { path: { project_id: string }; query?: { proposal_id?: number | null; status?: string | null; limit?: number; offset?: number } }; responses: { 200: { content: { "application/json": OperationalActionExecutionPage } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/operational-findings": {
+    get: { parameters: { path: { project_id: string }; query?: { status?: string | null; limit?: number; offset?: number } }; responses: { 200: { content: { "application/json": OperationalFindingPage } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/post-run-review/candidates": {
     get: { parameters: { path: { project_id: string }; query?: { status?: _PostRunReviewCandidateStatus | null; candidate_type?: _PostRunReviewCandidateType | null; run_id?: string | null; limit?: number } }; responses: { 200: { content: { "application/json": PostRunReviewCandidate[] } }; 422: { content: { "application/json": HTTPValidationError } } } };

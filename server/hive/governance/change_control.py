@@ -14,6 +14,13 @@ import yaml
 from hive.agent.scope import AgentScope
 from hive.db.scoped import ScopedDB
 from hive.governance.operational_actions import OperationalActionSchemaError, validate_operational_action_metadata
+from hive.governance.operational_execution import (
+    BusinessActionExecutionRequest,
+    LocalRecordConnector,
+    OperationalActionExecutionService,
+    OperationalExecutionError,
+)
+from hive.governance.operational_store import OperationalActionStore
 from hive.runtime_workspace import default_projects_root
 from hive.skills.evolution import (
     ProjectInstalledSkillEditConflictError,
@@ -407,42 +414,41 @@ class ChangeApplicationEngine:
             operational_action = validate_operational_action_metadata(metadata)
         except OperationalActionSchemaError as exc:
             raise ChangeApplicationError(f"Invalid business action metadata: {exc}") from exc
-
-        application = operational_action.application
-        if application.action != "record_approved_action":
-            raise ChangeApplicationError(f"Unsupported business action application {application.action!r}.")
-
-        action_path, relative_path = self._resolve_project_relative_path(application.path)
-        existing = action_path.read_text(encoding="utf-8") if action_path.exists() else ""
-        record = _render_business_action_record(
-            change_id=change_id,
-            description=description,
-            metadata=metadata,
-        )
-        if application.mode == "append":
-            separator = "" if not existing or existing.endswith("\n") else "\n"
-            updated = f"{existing}{separator}{record}"
-        elif application.mode == "replace":
-            updated = record
-        else:
-            raise ChangeApplicationError(f"Unsupported business action mode {application.mode!r}.")
-
-        action_path.parent.mkdir(parents=True, exist_ok=True)
-        action_path.write_text(updated, encoding="utf-8")
-        commit_hash = _git_commit_paths(
-            self._project_dir,
-            f"governance: apply change #{change_id} ({description})",
-            (action_path,),
-        )
+        connector = LocalRecordConnector(project_id=self.project_id, workspace=self._workspace)
+        try:
+            request = BusinessActionExecutionRequest(
+                project_id=self.project_id,
+                proposal_id=str(change_id),
+                change_id=str(change_id),
+                connector_id=connector.connector_id,
+                action_type=operational_action.proposed_action.type,
+                target=operational_action.proposed_action.target.model_dump(mode="json"),
+                payload=operational_action.proposed_action.payload,
+                idempotency_key=f"engine:{self.project_id}:{change_id}",
+                approved_by=str(metadata.get("review", {}).get("approved_by", "unknown"))
+                if isinstance(metadata.get("review"), dict)
+                else "unknown",
+                approved_at=datetime.now(UTC),
+                metadata=metadata,
+                description=description,
+            )
+            execution_result = connector.execute(request)
+        except OperationalExecutionError as exc:
+            raise ChangeApplicationError(str(exc)) from exc
+        if execution_result.status != "succeeded":
+            raise ChangeApplicationError(
+                execution_result.error_detail or execution_result.summary
+            )
         return ChangeApplicationResult(
             status="applied",
-            affected_paths=(relative_path,),
-            commit_hash=commit_hash,
+            affected_paths=tuple(execution_result.affected_paths),
+            commit_hash=execution_result.commit_hash,
             details={
                 "change_type": "business_action",
-                "action": application.action,
-                "path": relative_path,
-                "mode": application.mode,
+                "connector_id": connector.connector_id,
+                "action": operational_action.application.action,
+                "path": operational_action.application.path,
+                "mode": operational_action.application.mode,
             },
         )
 
@@ -476,7 +482,9 @@ class GovernedChangeService:
     ) -> None:
         self.scope = scope or AgentScope(project_id=project_id, agent_id=f"governance:{project_id}")
         self.db = ScopedDB(self.scope, session_factory)
-        self._engine = ChangeApplicationEngine(project_id=project_id, workspace=workspace)
+        self._operational_store = OperationalActionStore(self.db)
+        self._workspace = workspace or default_projects_root()
+        self._engine = ChangeApplicationEngine(project_id=project_id, workspace=self._workspace)
 
     async def review_change(
         self,
@@ -522,6 +530,15 @@ class GovernedChangeService:
             approved_by=approved_by,
             comment=comment,
         )
+        if str(row.get("change_type") or "") == "business_action":
+            try:
+                await self._operational_store.materialize_from_change(
+                    change_id=change_id,
+                    metadata=metadata,
+                    status="pending",
+                )
+            except OperationalActionSchemaError:
+                pass
         await self.db.update_one(
             "agent_changes",
             change_id,
@@ -529,6 +546,14 @@ class GovernedChangeService:
             approved_by=approved_by,
             proposal_metadata=metadata,
         )
+        if str(row.get("change_type") or "") == "business_action":
+            await self._operational_store.update_proposals_for_change(
+                change_id=change_id,
+                status="rejected",
+                actor_id=approved_by,
+                message=f"Governed change #{change_id} rejected.",
+                metadata={"comment": comment} if comment else {},
+            )
         return ChangeReviewResult(
             change_id=change_id,
             status="rejected",
@@ -560,12 +585,31 @@ class GovernedChangeService:
         description = str(row.get("description") or f"change #{change_id}")
         change_type = str(row.get("change_type") or "")
         try:
-            result = self._engine.apply(
-                change_id=change_id,
-                change_type=change_type,
-                description=description,
-                proposal_metadata=metadata,
-            )
+            if change_type == "business_action":
+                execution_result = await OperationalActionExecutionService(
+                    project_id=self.scope.project_id,
+                    workspace=self._workspace,
+                    store=self._operational_store,
+                ).execute_approved_change(
+                    change_id=change_id,
+                    description=description,
+                    metadata=metadata,
+                    approved_by=approved_by,
+                )
+                result = ChangeApplicationResult(
+                    status=execution_result.status,
+                    affected_paths=execution_result.affected_paths,
+                    commit_hash=execution_result.commit_hash,
+                    details=execution_result.details,
+                    error_detail=execution_result.error_detail,
+                )
+            else:
+                result = self._engine.apply(
+                    change_id=change_id,
+                    change_type=change_type,
+                    description=description,
+                    proposal_metadata=metadata,
+                )
         except Exception as exc:
             failed_metadata = _merge_application_metadata(
                 metadata,
@@ -582,6 +626,14 @@ class GovernedChangeService:
                 approved_by=approved_by,
                 proposal_metadata=failed_metadata,
             )
+            if change_type == "business_action" and not isinstance(exc, OperationalExecutionError):
+                await self._operational_store.update_proposals_for_change(
+                    change_id=change_id,
+                    status="failed",
+                    actor_id=approved_by,
+                    message=f"Governed change #{change_id} application failed.",
+                    metadata={"error_detail": str(exc)},
+                )
             logger.warning(
                 "governance.change_application_failed",
                 project_id=self.scope.project_id,
@@ -611,6 +663,17 @@ class GovernedChangeService:
             git_commit_hash=result.commit_hash,
             proposal_metadata=applied_metadata,
         )
+        if change_type == "business_action" and result.details and not result.details.get("execution_id"):
+            await self._operational_store.update_proposals_for_change(
+                change_id=change_id,
+                status="applied",
+                actor_id=approved_by,
+                message=f"Governed change #{change_id} approved and applied.",
+                metadata={
+                    "affected_paths": list(result.affected_paths),
+                    "commit_hash": result.commit_hash,
+                },
+            )
         message = f"Change #{change_id} approved and applied."
         if result.commit_hash:
             message += f" Commit: {result.commit_hash}."

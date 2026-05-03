@@ -1,0 +1,184 @@
+"""Tests for connector-backed operational action execution."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from hive.governance.operational_actions import build_operational_action_metadata, load_demo_pack
+from hive.governance.operational_execution import (
+    LocalRecordConnector,
+    OperationalActionExecutionService,
+    compute_business_action_idempotency_key,
+)
+from hive.governance.operational_store import OperationalActionStore
+
+
+class FakeScopedDB:
+    def __init__(self) -> None:
+        self.rows: dict[str, list[dict[str, Any]]] = {
+            "operational_findings": [],
+            "operational_action_proposals": [],
+            "operational_action_executions": [],
+            "operational_action_audit_events": [],
+        }
+        self.next_ids = {
+            "operational_findings": 10,
+            "operational_action_proposals": 20,
+            "operational_action_executions": 30,
+            "operational_action_audit_events": 40,
+        }
+
+    async def query(self, table: str, **filters: object) -> list[dict[str, Any]]:
+        return [
+            row
+            for row in self.rows[table]
+            if all(row.get(key) == value for key, value in filters.items())
+        ]
+
+    async def insert(self, table: str, **data: object) -> dict[str, Any]:
+        row = {
+            "id": self.next_ids[table],
+            "project_id": "proj1",
+            "created_at": datetime(2026, 5, 3, tzinfo=UTC),
+            **data,
+        }
+        self.next_ids[table] += 1
+        self.rows[table].append(row)
+        return row
+
+    async def update_one(self, table: str, row_id: object, **data: object) -> None:
+        for row in self.rows[table]:
+            if row["id"] == row_id:
+                row.update(data)
+                return
+        raise AssertionError(f"missing {table} row {row_id}")
+
+    async def get_by_id(self, table: str, row_id: object) -> dict[str, Any] | None:
+        for row in self.rows[table]:
+            if row["id"] == row_id:
+                return row
+        return None
+
+
+def _metadata() -> dict[str, Any]:
+    pack = load_demo_pack("customer_signal_triage")
+    metadata = build_operational_action_metadata(
+        pack=pack,
+        rule=pack.exception_rules[0],
+        signal={
+            "id": 31,
+            "raw_content": "We may cancel before renewal next week.",
+            "signal_type": "local_chat",
+            "sender_name": "Morgan Lee",
+            "created_at": datetime(2026, 5, 3, tzinfo=UTC),
+            "extra": {"subject_label": "Acme Retail", "subject_kind": "customer"},
+        },
+    ).to_json_map()
+    metadata["review"] = {
+        "decision": "approved",
+        "approved_by": "pm@example.com",
+        "comment": None,
+        "reviewed_at": "2026-05-03T00:00:00+00:00",
+    }
+    return metadata
+
+
+@pytest.mark.asyncio
+async def test_execution_service_records_local_artifact_execution_and_audit(tmp_path: Path) -> None:
+    project_root = tmp_path / "proj1"
+    project_root.mkdir()
+    db = FakeScopedDB()
+    store = OperationalActionStore(db)  # type: ignore[arg-type]
+    metadata = _metadata()
+
+    result = await OperationalActionExecutionService(
+        project_id="proj1",
+        workspace=tmp_path,
+        store=store,
+    ).execute_approved_change(
+        change_id=101,
+        description="Renewal risk",
+        metadata=metadata,
+        approved_by="pm@example.com",
+    )
+
+    assert result.status == "applied"
+    assert result.affected_paths == ("actions/customer-signal-triage.md",)
+    assert (project_root / "actions" / "customer-signal-triage.md").exists()
+    assert db.rows["operational_action_executions"][0]["status"] == "succeeded"
+    assert db.rows["operational_action_proposals"][0]["status"] == "applied"
+    assert any(row["event_type"] == "execution_succeeded" for row in db.rows["operational_action_audit_events"])
+
+
+@pytest.mark.asyncio
+async def test_execution_service_skips_duplicate_success_by_idempotency_key(tmp_path: Path) -> None:
+    (tmp_path / "proj1").mkdir()
+    db = FakeScopedDB()
+    store = OperationalActionStore(db)  # type: ignore[arg-type]
+    metadata = _metadata()
+    service = OperationalActionExecutionService(project_id="proj1", workspace=tmp_path, store=store)
+
+    first = await service.execute_approved_change(
+        change_id=101,
+        description="Renewal risk",
+        metadata=metadata,
+        approved_by="pm@example.com",
+    )
+    second = await service.execute_approved_change(
+        change_id=101,
+        description="Renewal risk",
+        metadata=metadata,
+        approved_by="pm@example.com",
+    )
+
+    content = (tmp_path / "proj1" / "actions" / "customer-signal-triage.md").read_text(encoding="utf-8")
+    assert first.status == "applied"
+    assert second.details["idempotent_replay"] is True
+    assert content.count("Approved business action #101") == 1
+    assert len(db.rows["operational_action_executions"]) == 1
+
+
+def test_local_record_connector_dry_run_redacts_to_safe_preview(tmp_path: Path) -> None:
+    connector = LocalRecordConnector(project_id="proj1", workspace=tmp_path)
+    metadata = _metadata()
+    operational = build_operational_action_metadata(
+        pack=load_demo_pack("customer_signal_triage"),
+        rule=load_demo_pack("customer_signal_triage").exception_rules[0],
+        signal={
+            "id": 32,
+            "raw_content": "We may cancel before renewal next week.",
+            "extra": {"subject_label": "Acme Retail", "subject_kind": "customer"},
+        },
+    )
+    idempotency_key = compute_business_action_idempotency_key(
+        project_id="proj1",
+        change_id=102,
+        connector_id=connector.connector_id,
+        metadata=operational,
+    )
+
+    from hive.governance.operational_execution import BusinessActionExecutionRequest
+
+    preview = connector.dry_run(
+        BusinessActionExecutionRequest(
+            project_id="proj1",
+            proposal_id="20",
+            change_id="102",
+            connector_id=connector.connector_id,
+            action_type=operational.proposed_action.type,
+            target=operational.proposed_action.target.model_dump(mode="json"),
+            payload=operational.proposed_action.payload,
+            idempotency_key=idempotency_key,
+            approved_by="pm@example.com",
+            approved_at=datetime.now(UTC),
+            metadata=metadata,
+            description="Renewal risk",
+        )
+    )
+
+    assert preview.would_execute is True
+    assert preview.redacted_payload_preview["path"] == "actions/customer-signal-triage.md"
