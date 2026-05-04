@@ -14,6 +14,15 @@ import { PageLoader } from "@/components/ui/page-loader";
 import { Surface } from "@/components/ui/surface";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { projectsApi } from "@/lib/api";
+import type {
+  JsonMap,
+  packages__shared__api_types__DevTaskArtifactContent as DevTaskArtifactContent,
+  packages__shared__api_types__DevTaskArtifactInfo as DevTaskArtifactInfo,
+  packages__shared__api_types__DevTaskInfo as DevTaskInfo,
+  WorkRunArtifactContent,
+  WorkRunArtifactInfo,
+  WorkRunInfo,
+} from "@/types/api";
 import { formatErrorMessage, isSandboxUnavailableError, shouldRetryDevTasksQuery } from "./dev-task-query-utils";
 
 export default function ProjectDevTasksPage() {
@@ -35,8 +44,8 @@ export default function ProjectDevTasksPage() {
     error: tasksError,
     refetch: refetchTasks,
   } = useQuery({
-    queryKey: ["project-dev-tasks", projectId],
-    queryFn: () => projectsApi.listDevTasks(projectId, { limit: 100 }),
+    queryKey: ["project-work-runs", projectId],
+    queryFn: () => projectsApi.listWorkRuns(projectId, { limit: 100 }),
     enabled: !!project && project.status !== "archived",
     refetchInterval: (query) => query.state.error ? false : 5_000,
     refetchOnWindowFocus: false,
@@ -45,19 +54,19 @@ export default function ProjectDevTasksPage() {
 
   const preferredTaskId = useMemo(
     () =>
-      tasks?.find((task) => task.status === "awaiting_approval")?.id ??
-      tasks?.find((task) => task.status === "running")?.id ??
-      tasks?.[0]?.id ??
+      tasks?.find((task) => task.status === "awaiting_approval")?.work_run_id ??
+      tasks?.find((task) => task.status === "running")?.work_run_id ??
+      tasks?.[0]?.work_run_id ??
       null,
     [tasks],
   );
-  const selectedTaskId = tasks?.some((task) => task.id === manualSelectedTaskId)
+  const selectedTaskId = tasks?.some((task) => task.work_run_id === manualSelectedTaskId)
     ? manualSelectedTaskId
     : preferredTaskId;
 
   const { data: selectedTask } = useQuery({
-    queryKey: ["project-dev-task", projectId, selectedTaskId],
-    queryFn: () => projectsApi.getDevTask(projectId, selectedTaskId as string),
+    queryKey: ["project-work-run", projectId, selectedTaskId],
+    queryFn: () => projectsApi.getWorkRun(projectId, selectedTaskId as string),
     enabled: !!selectedTaskId && project?.status !== "archived",
     refetchInterval: (query) => {
       const taskStatus = query.state.data?.status;
@@ -66,44 +75,44 @@ export default function ProjectDevTasksPage() {
   });
 
   const { data: artifacts } = useQuery({
-    queryKey: ["project-dev-task-artifacts", projectId, selectedTaskId],
-    queryFn: () => projectsApi.listDevTaskArtifacts(projectId, selectedTaskId as string),
+    queryKey: ["project-work-run-artifacts", projectId, selectedTaskId],
+    queryFn: () => projectsApi.listWorkRunArtifacts(projectId, selectedTaskId as string),
     enabled: !!selectedTaskId && project?.status !== "archived",
   });
 
-  const summaryArtifactId = artifacts?.find((artifact) => artifact.kind === "summary")?.artifact_id ?? null;
-  const patchArtifactId = artifacts?.find((artifact) => artifact.kind === "patch")?.artifact_id ?? null;
+  const summaryArtifactId = artifacts?.find((artifact) => artifact.artifact_kind === "summary")?.artifact_id ?? null;
+  const patchArtifactId = artifacts?.find((artifact) => artifact.artifact_kind === "patch")?.artifact_id ?? null;
 
   const { data: summaryArtifact } = useQuery({
-    queryKey: ["project-dev-task-artifact-content", projectId, selectedTaskId, summaryArtifactId],
-    queryFn: () => projectsApi.getDevTaskArtifactContent(projectId, selectedTaskId as string, summaryArtifactId as string),
+    queryKey: ["project-work-run-artifact-content", projectId, selectedTaskId, summaryArtifactId],
+    queryFn: () => projectsApi.getWorkRunArtifactContent(projectId, selectedTaskId as string, summaryArtifactId as string),
     enabled: !!selectedTaskId && !!summaryArtifactId && project?.status !== "archived",
   });
 
   const { data: patchArtifact } = useQuery({
-    queryKey: ["project-dev-task-artifact-content", projectId, selectedTaskId, patchArtifactId],
-    queryFn: () => projectsApi.getDevTaskArtifactContent(projectId, selectedTaskId as string, patchArtifactId as string),
+    queryKey: ["project-work-run-artifact-content", projectId, selectedTaskId, patchArtifactId],
+    queryFn: () => projectsApi.getWorkRunArtifactContent(projectId, selectedTaskId as string, patchArtifactId as string),
     enabled: !!selectedTaskId && !!patchArtifactId && project?.status !== "archived",
   });
 
   const { data: runtimeEvents } = useQuery({
-    queryKey: ["project-dev-task-runtime-events", projectId, selectedTaskId],
-    queryFn: () => projectsApi.listDevTaskRuntimeEvents(projectId, selectedTaskId as string),
+    queryKey: ["project-work-run-runtime-events", projectId, selectedTaskId],
+    queryFn: () => projectsApi.listWorkRunRuntimeEvents(projectId, selectedTaskId as string),
     enabled: !!selectedTaskId && project?.status !== "archived",
     refetchInterval: selectedTask?.status === "queued" || selectedTask?.status === "running" ? 5_000 : false,
   });
 
   const approvalMutation = useMutation({
     mutationFn: ({ taskId, approved }: { taskId: string; approved: boolean }) =>
-      projectsApi.approveDevTask(projectId, taskId, {
-        approved,
-        approved_by: "dashboard",
+      projectsApi.reviewWorkRun(projectId, taskId, {
+        action: approved ? "accept" : "reject",
+        reviewed_by: "dashboard",
       }),
     onSuccess: (_, variables) => {
-      void queryClient.invalidateQueries({ queryKey: ["project-dev-tasks", projectId] });
-      void queryClient.invalidateQueries({ queryKey: ["project-dev-task", projectId, variables.taskId] });
-      void queryClient.invalidateQueries({ queryKey: ["project-dev-task-artifacts", projectId, variables.taskId] });
-      void queryClient.invalidateQueries({ queryKey: ["project-dev-task-runtime-events", projectId, variables.taskId] });
+      void queryClient.invalidateQueries({ queryKey: ["project-work-runs", projectId] });
+      void queryClient.invalidateQueries({ queryKey: ["project-work-run", projectId, variables.taskId] });
+      void queryClient.invalidateQueries({ queryKey: ["project-work-run-artifacts", projectId, variables.taskId] });
+      void queryClient.invalidateQueries({ queryKey: ["project-work-run-runtime-events", projectId, variables.taskId] });
     },
   });
 
@@ -249,8 +258,8 @@ export default function ProjectDevTasksPage() {
   const reviewCount = visibleTasks.filter((task) => task.status === "awaiting_approval").length;
   const effectiveSelectedTaskId = selectedTaskId ?? null;
   const effectiveTasks = visibleTasks.map((task) => (
-    task.id === selectedTask?.id ? selectedTask : task
-  ));
+    task.work_run_id === selectedTask?.work_run_id ? selectedTask : task
+  )).map(workRunToDevTask);
 
   return (
     <ProjectWorkspaceShell
@@ -307,9 +316,9 @@ export default function ProjectDevTasksPage() {
             tasks={effectiveTasks}
             selectedTaskId={effectiveSelectedTaskId}
             onSelectTask={setManualSelectedTaskId}
-            artifacts={artifacts ?? []}
-            summaryArtifact={summaryArtifact ?? null}
-            patchArtifact={patchArtifact ?? null}
+            artifacts={(artifacts ?? []).map(workRunArtifactToDevTaskArtifact)}
+            summaryArtifact={summaryArtifact ? workRunArtifactContentToDevTaskArtifactContent(summaryArtifact) : null}
+            patchArtifact={patchArtifact ? workRunArtifactContentToDevTaskArtifactContent(patchArtifact) : null}
             runtimeEvents={runtimeEvents?.items ?? []}
             busy={approvalMutation.isPending}
             onApprove={async (taskId) => {
@@ -323,4 +332,65 @@ export default function ProjectDevTasksPage() {
       </Surface>
     </ProjectWorkspaceShell>
   );
+}
+
+function workRunToDevTask(workRun: WorkRunInfo): DevTaskInfo {
+  return {
+    id: workRun.work_run_id,
+    project_id: workRun.project_id,
+    requested_by: workRun.requested_by,
+    requested_via_agent_id: workRun.requested_via_agent_id,
+    backend: workRun.backend,
+    task_type: workRun.run_kind,
+    status: workRun.status,
+    network_mode: workRun.network_mode,
+    recipe_id: workRun.recipe_id,
+    execution_profile_id: workRun.execution_profile_id,
+    workspace_path: workRun.workspace_path,
+    target_paths: workRun.target_paths ?? [],
+    prompt: workRun.prompt,
+    acceptance_criteria: workRun.acceptance_criteria ?? [],
+    result_summary: workRun.result_summary,
+    patch_manifest: getJsonMap(workRun.artifact_manifest, "patch"),
+    test_summary: getJsonMap(workRun.artifact_manifest, "test_summary"),
+    created_at: workRun.created_at,
+    started_at: workRun.started_at,
+    finished_at: workRun.finished_at,
+    latest_event: workRun.latest_event,
+    runtime: workRun.runtime,
+  };
+}
+
+function workRunArtifactToDevTaskArtifact(artifact: WorkRunArtifactInfo): DevTaskArtifactInfo {
+  return {
+    artifact_id: artifact.artifact_id,
+    kind: artifact.artifact_kind,
+    path: artifact.path,
+    size_bytes: artifact.size_bytes,
+    summary: artifact.summary,
+    metadata: artifact.metadata,
+  };
+}
+
+function workRunArtifactContentToDevTaskArtifactContent(content: WorkRunArtifactContent): DevTaskArtifactContent {
+  return {
+    artifact_id: content.artifact_id,
+    kind: content.artifact_kind,
+    encoding: content.encoding,
+    content: content.content,
+    size_bytes: content.size_bytes,
+    metadata: content.metadata,
+  };
+}
+
+function getJsonMap(value: JsonMap | undefined | null, key: string): JsonMap | null {
+  if (!value) {
+    return null;
+  }
+  const item = value[key];
+  return isJsonMap(item) ? item : null;
+}
+
+function isJsonMap(value: unknown): value is JsonMap {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

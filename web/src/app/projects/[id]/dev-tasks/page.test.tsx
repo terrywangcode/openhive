@@ -6,11 +6,11 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import ProjectDevTasksPage from "./page";
 import { shouldRetryDevTasksQuery } from "./dev-task-query-utils";
 import type {
-  DevTaskRuntimeEventPage,
+  WorkRunRuntimeEventPage,
   ProjectDetail,
-  packages__shared__api_types__DevTaskArtifactContent as DevTaskArtifactContent,
-  packages__shared__api_types__DevTaskArtifactInfo as DevTaskArtifactInfo,
-  packages__shared__api_types__DevTaskInfo as DevTaskInfo,
+  WorkRunArtifactContent,
+  WorkRunArtifactInfo,
+  WorkRunInfo,
 } from "@/types/api";
 
 vi.mock("next/navigation", () => ({
@@ -34,12 +34,12 @@ const { MockApiError, projectsApi } = vi.hoisted(() => {
     MockApiError,
     projectsApi: {
       get: vi.fn(),
-      listDevTasks: vi.fn(),
-      getDevTask: vi.fn(),
-      listDevTaskArtifacts: vi.fn(),
-      getDevTaskArtifactContent: vi.fn(),
-      listDevTaskRuntimeEvents: vi.fn(),
-      approveDevTask: vi.fn(),
+      listWorkRuns: vi.fn(),
+      getWorkRun: vi.fn(),
+      listWorkRunArtifacts: vi.fn(),
+      getWorkRunArtifactContent: vi.fn(),
+      listWorkRunRuntimeEvents: vi.fn(),
+      reviewWorkRun: vi.fn(),
     },
   };
 });
@@ -68,14 +68,15 @@ const project: ProjectDetail = {
   recent_changes: [],
 };
 
-const awaitingTask: DevTaskInfo = {
-  id: "task-2",
+const awaitingTask: WorkRunInfo = {
+  work_run_id: "task-2",
   project_id: "proj-123",
   requested_by: "pm-alice",
   requested_via_agent_id: "keeper:proj-123",
   backend: "codex",
-  task_type: "modify_project_asset",
+  run_kind: "modify_project_asset",
   status: "awaiting_approval",
+  review_status: "awaiting_review",
   network_mode: "disabled",
   recipe_id: null,
   execution_profile_id: null,
@@ -87,12 +88,14 @@ const awaitingTask: DevTaskInfo = {
     "PMs can approve or reject from the project page",
   ],
   result_summary: "Ready to apply the patch.",
-  patch_manifest: {
-    changed_files: ["web/src/app/projects/[id]/dev-tasks/page.tsx"],
-    artifact_count: 2,
-  },
-  test_summary: {
-    summary: "vitest passes",
+  artifact_manifest: {
+    patch: {
+      changed_files: ["web/src/app/projects/[id]/dev-tasks/page.tsx"],
+      artifact_count: 2,
+    },
+    test_summary: {
+      summary: "vitest passes",
+    },
   },
   created_at: "2026-04-16T10:00:00Z",
   started_at: "2026-04-16T10:00:05Z",
@@ -118,14 +121,15 @@ const awaitingTask: DevTaskInfo = {
   },
 };
 
-const runningTask: DevTaskInfo = {
-  id: "task-1",
+const runningTask: WorkRunInfo = {
+  work_run_id: "task-1",
   project_id: "proj-123",
   requested_by: "pm-alice",
   requested_via_agent_id: "keeper:proj-123",
   backend: "codex",
-  task_type: "analysis",
+  run_kind: "analysis",
   status: "running",
+  review_status: "not_ready",
   network_mode: "disabled",
   recipe_id: "recipe.tabular_analysis",
   execution_profile_id: "profile.tabular_transform",
@@ -134,8 +138,7 @@ const runningTask: DevTaskInfo = {
   prompt: "Summarize the remaining sandbox product gaps.",
   acceptance_criteria: ["Document the missing dashboard surface"],
   result_summary: "Collecting evidence.",
-  patch_manifest: null,
-  test_summary: null,
+  artifact_manifest: {},
   created_at: "2026-04-16T09:50:00Z",
   started_at: "2026-04-16T09:50:10Z",
   finished_at: null,
@@ -160,10 +163,10 @@ const runningTask: DevTaskInfo = {
   },
 };
 
-const artifacts: DevTaskArtifactInfo[] = [
+const artifacts: WorkRunArtifactInfo[] = [
   {
     artifact_id: "summary",
-    kind: "summary",
+    artifact_kind: "summary",
     path: "/sandbox/tasks/task-2/artifacts/summary.md",
     size_bytes: 42,
     summary: "Task summary",
@@ -171,7 +174,7 @@ const artifacts: DevTaskArtifactInfo[] = [
   },
   {
     artifact_id: "patch",
-    kind: "patch",
+    artifact_kind: "patch",
     path: "/sandbox/tasks/task-2/artifacts/changes.patch",
     size_bytes: 120,
     summary: "Patch preview",
@@ -179,25 +182,25 @@ const artifacts: DevTaskArtifactInfo[] = [
   },
 ];
 
-const summaryArtifact: DevTaskArtifactContent = {
+const summaryArtifact: WorkRunArtifactContent = {
   artifact_id: "summary",
-  kind: "summary",
+  artifact_kind: "summary",
   encoding: "utf-8",
   content: "Implemented a project review surface and approval controls.",
   size_bytes: 42,
   metadata: {},
 };
 
-const patchArtifact: DevTaskArtifactContent = {
+const patchArtifact: WorkRunArtifactContent = {
   artifact_id: "patch",
-  kind: "patch",
+  artifact_kind: "patch",
   encoding: "utf-8",
   content: "diff --git a/web/src/components/project-workspace-tabs.tsx b/web/src/components/project-workspace-tabs.tsx",
   size_bytes: 120,
   metadata: {},
 };
 
-const runtimeEvents: DevTaskRuntimeEventPage = {
+const runtimeEvents: WorkRunRuntimeEventPage = {
   items: [
     {
       sequence_no: 1,
@@ -218,22 +221,22 @@ const runtimeEvents: DevTaskRuntimeEventPage = {
 describe("ProjectDevTasksPage", () => {
   beforeEach(() => {
     projectsApi.get.mockReset();
-    projectsApi.listDevTasks.mockReset();
-    projectsApi.getDevTask.mockReset();
-    projectsApi.listDevTaskArtifacts.mockReset();
-    projectsApi.getDevTaskArtifactContent.mockReset();
-    projectsApi.listDevTaskRuntimeEvents.mockReset();
-    projectsApi.approveDevTask.mockReset();
+    projectsApi.listWorkRuns.mockReset();
+    projectsApi.getWorkRun.mockReset();
+    projectsApi.listWorkRunArtifacts.mockReset();
+    projectsApi.getWorkRunArtifactContent.mockReset();
+    projectsApi.listWorkRunRuntimeEvents.mockReset();
+    projectsApi.reviewWorkRun.mockReset();
 
     projectsApi.get.mockResolvedValue(project);
-    projectsApi.listDevTasks.mockResolvedValue([awaitingTask, runningTask]);
-    projectsApi.getDevTask.mockResolvedValue(awaitingTask);
-    projectsApi.listDevTaskArtifacts.mockResolvedValue(artifacts);
-    projectsApi.getDevTaskArtifactContent.mockImplementation((_projectId: string, _taskId: string, artifactId: string) => {
+    projectsApi.listWorkRuns.mockResolvedValue([awaitingTask, runningTask]);
+    projectsApi.getWorkRun.mockResolvedValue(awaitingTask);
+    projectsApi.listWorkRunArtifacts.mockResolvedValue(artifacts);
+    projectsApi.getWorkRunArtifactContent.mockImplementation((_projectId: string, _taskId: string, artifactId: string) => {
       return Promise.resolve(artifactId === "summary" ? summaryArtifact : patchArtifact);
     });
-    projectsApi.listDevTaskRuntimeEvents.mockResolvedValue(runtimeEvents);
-    projectsApi.approveDevTask.mockResolvedValue({
+    projectsApi.listWorkRunRuntimeEvents.mockResolvedValue(runtimeEvents);
+    projectsApi.reviewWorkRun.mockResolvedValue({
       ...awaitingTask,
       status: "applied",
     });
@@ -251,7 +254,7 @@ describe("ProjectDevTasksPage", () => {
 
     expect(await screen.findByRole("heading", { name: "Archived project inspection only" })).toBeInTheDocument();
     expect(screen.getByText("Work Run approvals are unavailable for archived projects")).toBeInTheDocument();
-    expect(projectsApi.listDevTasks).not.toHaveBeenCalled();
+    expect(projectsApi.listWorkRuns).not.toHaveBeenCalled();
   });
 
   it("renders the selected awaiting-approval task with evidence previews", async () => {
@@ -274,7 +277,7 @@ describe("ProjectDevTasksPage", () => {
   });
 
   it("explains how to recover when the sandbox API is unavailable", async () => {
-    projectsApi.listDevTasks.mockRejectedValue(new MockApiError(503, "Sandbox unavailable: All connection attempts failed"));
+    projectsApi.listWorkRuns.mockRejectedValue(new MockApiError(503, "Sandbox unavailable: All connection attempts failed"));
 
     renderWithClient(<ProjectDevTasksPage />);
 
@@ -306,9 +309,9 @@ describe("ProjectDevTasksPage", () => {
     await user.click(within(dialog).getByRole("button", { name: "Reject patch" }));
 
     await waitFor(() => {
-      expect(projectsApi.approveDevTask).toHaveBeenCalledWith("proj-123", "task-2", {
-        approved: false,
-        approved_by: "dashboard",
+      expect(projectsApi.reviewWorkRun).toHaveBeenCalledWith("proj-123", "task-2", {
+        action: "reject",
+        reviewed_by: "dashboard",
       });
     });
   });
