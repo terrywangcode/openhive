@@ -22,6 +22,12 @@ import type {
   ProjectAISettings,
   ProjectAISettingsResponse,
   ProjectConnectorSettingsInfo,
+  ProjectEntityAliasCreateRequest,
+  ProjectEntityAliasRecord,
+  ProjectEntityCreateRequest,
+  ProjectEntityPage,
+  ProjectEntityRecord,
+  ProjectEntityUpdateRequest,
   ProjectInstalledSkillContentInfo,
   ProjectInstalledSkillContentUpdateRequest,
   ProjectSkillCatalogItem,
@@ -3013,6 +3019,46 @@ export const projectsApi = {
   ): Promise<ConnectorTargetBindingRecord> =>
     apiClient.PATCH("/api/projects/{project_id}/connectors/target-bindings/{binding_id}", {
       params: { path: { project_id: id, binding_id: bindingId } },
+      body: request,
+    }),
+
+  listEntities: (
+    id: string,
+    params?: { entityType?: string },
+  ): Promise<ProjectEntityPage> =>
+    apiClient.GET("/api/projects/{project_id}/entities", {
+      params: {
+        path: { project_id: id },
+        query: { entity_type: params?.entityType },
+      },
+    }),
+
+  createEntity: (
+    id: string,
+    request: ProjectEntityCreateRequest,
+  ): Promise<ProjectEntityRecord> =>
+    apiClient.POST("/api/projects/{project_id}/entities", {
+      params: { path: { project_id: id } },
+      body: request,
+    }),
+
+  updateEntity: (
+    id: string,
+    entityId: string,
+    request: ProjectEntityUpdateRequest,
+  ): Promise<ProjectEntityRecord> =>
+    apiClient.PATCH("/api/projects/{project_id}/entities/{entity_id}", {
+      params: { path: { project_id: id, entity_id: entityId } },
+      body: request,
+    }),
+
+  createEntityAlias: (
+    id: string,
+    entityId: string,
+    request: ProjectEntityAliasCreateRequest,
+  ): Promise<ProjectEntityAliasRecord> =>
+    apiClient.POST("/api/projects/{project_id}/entities/{entity_id}/aliases", {
+      params: { path: { project_id: id, entity_id: entityId } },
       body: request,
     }),
 

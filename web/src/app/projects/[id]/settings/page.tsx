@@ -30,6 +30,7 @@ import type {
 } from "@/types/api";
 import { ProjectExtensionOperationsSection } from "./project-extension-operations-section";
 import { ProjectConnectorSettingsSection } from "./project-connector-settings-section";
+import { ProjectEntityRegistrySettingsSection } from "./project-entity-registry-settings-section";
 import { ProjectOperationalActionSettingsSection } from "./project-operational-action-settings-section";
 import { ProjectSkillGovernanceSection } from "./project-skill-governance-section";
 
@@ -104,6 +105,10 @@ export default function ProjectSettingsPage() {
       id: "project-connectors",
       title: t("projectSettings.connectors.title"),
       description: t("projectSettings.connectors.description"),
+    }, {
+      id: "project-entities",
+      title: t("projectSettings.entities.title"),
+      description: t("projectSettings.entities.description"),
     }] : []),
     {
       id: "project-channels",
@@ -195,6 +200,13 @@ export default function ProjectSettingsPage() {
                 description={t("projectSettings.connectors.description")}
               >
                 <ProjectConnectorSettingsSection projectId={projectId} surfaceId={undefined} />
+              </MobileCollapsedSettingsSection>
+              <MobileCollapsedSettingsSection
+                id="project-entities"
+                title={t("projectSettings.entities.title")}
+                description={t("projectSettings.entities.description")}
+              >
+                <ProjectEntityRegistrySettingsSection projectId={projectId} surfaceId={undefined} />
               </MobileCollapsedSettingsSection>
             </>
           ) : (
@@ -337,6 +349,13 @@ function ArchivedSettingsReadOnlySections({
             title={t("projectSettings.connectors.title")}
             description={t("projectSettings.connectors.description")}
             note={t("projectSettings.page.archivedConnectorsNote")}
+            actions={<ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="subtle">{t("projectSettings.page.archivedOpenAudit")}</ActionLink>}
+          />
+          <ReadOnlySettingsSection
+            id="project-entities"
+            title={t("projectSettings.entities.title")}
+            description={t("projectSettings.entities.description")}
+            note={t("projectSettings.page.archivedEntitiesNote")}
             actions={<ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="subtle">{t("projectSettings.page.archivedOpenAudit")}</ActionLink>}
           />
         </>
