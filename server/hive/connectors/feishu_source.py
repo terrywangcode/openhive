@@ -6,9 +6,21 @@ from collections.abc import Mapping
 from datetime import UTC, datetime
 
 from hive.channels import ConversationKind, InboundMessage
+from hive.connectors.models import ConnectorDescriptor
 from hive.connectors.source import NormalizedSignal, SignalActor, SignalConversation
 
 FEISHU_GROUP_MESSAGE_SOURCE_CONNECTOR_ID = "feishu.group_message.source"
+FEISHU_GROUP_MESSAGE_SOURCE_DESCRIPTOR = ConnectorDescriptor(
+    connector_id=FEISHU_GROUP_MESSAGE_SOURCE_CONNECTOR_ID,
+    connector_type="source",
+    display_name="Feishu group message source",
+    capabilities=["group_message.read"],
+    supports_dry_run=False,
+    supports_idempotency=True,
+    supports_status_sync=False,
+    external_write=False,
+    credential_classes=["feishu.channel"],
+)
 
 
 class FeishuGroupMessageSourceConnector:

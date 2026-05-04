@@ -9,8 +9,10 @@ from hive.connectors.models import (
     ConnectorDescriptor,
     ConnectorFactoryContext,
 )
+from hive.connectors.source import SignalSourceConnector
 
 ActionConnectorFactory = Callable[[ConnectorFactoryContext], BusinessActionConnector]
+SourceConnectorFactory = Callable[[], SignalSourceConnector]
 
 
 class ConnectorRegistryError(Exception):
@@ -23,6 +25,7 @@ class ConnectorRegistry:
     def __init__(self) -> None:
         self._descriptors: dict[str, ConnectorDescriptor] = {}
         self._action_factories: dict[str, ActionConnectorFactory] = {}
+        self._source_factories: dict[str, SourceConnectorFactory] = {}
 
     def register_action_connector(
         self,
@@ -38,6 +41,19 @@ class ConnectorRegistry:
             raise ConnectorRegistryError(f"Connector {descriptor.connector_id!r} is already registered.")
         self._descriptors[descriptor.connector_id] = descriptor
         self._action_factories[descriptor.connector_id] = factory
+
+    def register_source_connector(
+        self,
+        descriptor: ConnectorDescriptor,
+        factory: SourceConnectorFactory,
+    ) -> None:
+        """Register a deterministic source connector factory by descriptor."""
+        if descriptor.connector_type != "source":
+            raise ConnectorRegistryError(f"Connector {descriptor.connector_id!r} is not a source connector.")
+        if descriptor.connector_id in self._descriptors:
+            raise ConnectorRegistryError(f"Connector {descriptor.connector_id!r} is already registered.")
+        self._descriptors[descriptor.connector_id] = descriptor
+        self._source_factories[descriptor.connector_id] = factory
 
     def list_descriptors(self) -> list[ConnectorDescriptor]:
         """Return registered connector descriptors sorted by connector id."""
@@ -62,3 +78,13 @@ class ConnectorRegistry:
         except KeyError as exc:
             raise ConnectorRegistryError(f"Connector {connector_id!r} has no action factory.") from exc
         return factory(context)
+
+    def create_source_connector(self, connector_id: str) -> SignalSourceConnector:
+        descriptor = self.get_descriptor(connector_id)
+        if descriptor.connector_type != "source":
+            raise ConnectorRegistryError(f"Connector {connector_id!r} cannot normalize source signals.")
+        try:
+            factory = self._source_factories[connector_id]
+        except KeyError as exc:
+            raise ConnectorRegistryError(f"Connector {connector_id!r} has no source factory.") from exc
+        return factory()

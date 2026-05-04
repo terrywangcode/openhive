@@ -192,12 +192,19 @@ def default_local_record_target_binding(project_id: str) -> ConnectorTargetBindi
 
 def build_default_connector_registry() -> ConnectorRegistry:
     """Build a registry with built-in scenario-agnostic connectors."""
+    from hive.connectors.feishu_source import (
+        FEISHU_GROUP_MESSAGE_SOURCE_DESCRIPTOR,
+        FeishuGroupMessageSourceConnector,
+    )
     from hive.connectors.fixture_action import (
         FIXTURE_EXTERNAL_ACTION_DESCRIPTOR,
         fixture_external_action_factory,
     )
+    from hive.connectors.source import FIXTURE_SOURCE_DESCRIPTOR, FixtureSourceConnector
 
     registry = ConnectorRegistry()
+    registry.register_source_connector(FEISHU_GROUP_MESSAGE_SOURCE_DESCRIPTOR, FeishuGroupMessageSourceConnector)
+    registry.register_source_connector(FIXTURE_SOURCE_DESCRIPTOR, FixtureSourceConnector)
     registry.register_action_connector(
         LOCAL_RECORD_DESCRIPTOR,
         lambda context: LocalRecordConnector(

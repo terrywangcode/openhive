@@ -10,6 +10,7 @@ from uuid import uuid4
 from packages.shared.api_types import JsonMap
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from hive.connectors.models import ConnectorDescriptor
 from hive.db.scoped import ScopedDB
 
 
@@ -22,6 +23,18 @@ class SourceBindingStoreError(Exception):
 
 
 _SENSITIVE_KEY_FRAGMENTS = ("secret", "token", "password", "api_key", "apikey", "credential")
+FIXTURE_SOURCE_CONNECTOR_ID = "fixture.source"
+FIXTURE_SOURCE_DESCRIPTOR = ConnectorDescriptor(
+    connector_id=FIXTURE_SOURCE_CONNECTOR_ID,
+    connector_type="source",
+    display_name="Fixture source",
+    capabilities=["fixture.read", "market_signal.read"],
+    supports_dry_run=False,
+    supports_idempotency=True,
+    supports_status_sync=False,
+    external_write=False,
+    credential_classes=[],
+)
 
 
 class SignalActor(BaseModel):
@@ -298,7 +311,7 @@ class NormalizedSignalIngestionService:
 class FixtureSourceConnector:
     """Deterministic source connector for fixture-backed tests and demos."""
 
-    connector_id = "fixture.source"
+    connector_id = FIXTURE_SOURCE_CONNECTOR_ID
 
     def normalize(self, payload: Mapping[str, object]) -> list[NormalizedSignal]:
         return [

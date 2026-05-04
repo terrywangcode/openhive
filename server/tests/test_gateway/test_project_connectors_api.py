@@ -113,7 +113,9 @@ def test_project_connectors_lists_registry_and_scoped_bindings() -> None:
     assert response.status_code == 200
     payload = response.json()
     assert [item["connector_id"] for item in payload["connectors"]] == [
+        "feishu.group_message.source",
         "fixture.external_action",
+        "fixture.source",
         LOCAL_RECORD_CONNECTOR_ID,
     ]
     assert payload["installations"] == [

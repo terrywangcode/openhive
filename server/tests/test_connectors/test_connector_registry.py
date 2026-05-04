@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from hive.connectors.feishu_source import FEISHU_GROUP_MESSAGE_SOURCE_CONNECTOR_ID
 from hive.connectors.fixture_action import (
     FIXTURE_EXTERNAL_ACTION_CAPABILITY_ID,
     FIXTURE_EXTERNAL_ACTION_CONNECTOR_ID,
@@ -18,11 +19,30 @@ from hive.connectors.local_record import (
     build_default_connector_registry,
     default_local_record_target_binding,
 )
-from hive.connectors.models import ConnectorTargetBinding
+from hive.connectors.models import ConnectorFactoryContext, ConnectorTargetBinding
 from hive.connectors.registry import ConnectorRegistry, ConnectorRegistryError
+from hive.connectors.source import FIXTURE_SOURCE_CONNECTOR_ID
 from hive.governance.operational_execution import OperationalActionExecutionService, OperationalExecutionError
 from hive.governance.operational_store import OperationalActionStore
 from tests.test_governance.test_operational_execution import FakeScopedDB, _metadata
+
+
+def _connector_context(*, project_id: str, connector_id: str) -> ConnectorFactoryContext:
+    return ConnectorFactoryContext(
+        project_id=project_id,
+        workspace=Path("/tmp/openhive-registry-test"),
+        target_binding=ConnectorTargetBinding(
+            binding_id="fixture.binding",
+            project_id=project_id,
+            connector_id=connector_id,
+            capability_id="fixture.read",
+            target_type="fixture",
+            target_ref={},
+            display_name="Fixture binding",
+            allowed_actions=[],
+            enabled=True,
+        ),
+    )
 
 
 def test_registry_lists_local_record_descriptor() -> None:
@@ -31,7 +51,9 @@ def test_registry_lists_local_record_descriptor() -> None:
     descriptors = registry.list_descriptors()
 
     assert [descriptor.connector_id for descriptor in descriptors] == [
+        FEISHU_GROUP_MESSAGE_SOURCE_CONNECTOR_ID,
         FIXTURE_EXTERNAL_ACTION_CONNECTOR_ID,
+        FIXTURE_SOURCE_CONNECTOR_ID,
         LOCAL_RECORD_CONNECTOR_ID,
     ]
     descriptor = registry.get_descriptor(LOCAL_RECORD_CONNECTOR_ID)
@@ -44,6 +66,23 @@ def test_registry_lists_local_record_descriptor() -> None:
     assert fixture_descriptor.external_write is True
     assert fixture_descriptor.supports_dry_run is True
     assert fixture_descriptor.supports_status_sync is True
+    source_descriptor = registry.get_descriptor(FIXTURE_SOURCE_CONNECTOR_ID)
+    assert source_descriptor.connector_type == "source"
+    assert source_descriptor.external_write is False
+    assert "market_signal.read" in source_descriptor.capabilities
+
+
+def test_registry_resolves_source_connectors_and_keeps_them_action_fail_closed() -> None:
+    registry = build_default_connector_registry()
+
+    connector = registry.create_source_connector(FIXTURE_SOURCE_CONNECTOR_ID)
+
+    assert connector.connector_id == FIXTURE_SOURCE_CONNECTOR_ID
+    with pytest.raises(ConnectorRegistryError, match="cannot execute business actions"):
+        registry.create_action_connector(
+            FIXTURE_SOURCE_CONNECTOR_ID,
+            _connector_context(project_id="proj1", connector_id=FIXTURE_SOURCE_CONNECTOR_ID),
+        )
 
 
 def test_registry_unknown_connector_fails_closed() -> None:
