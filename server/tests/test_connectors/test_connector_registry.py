@@ -6,6 +6,11 @@ from pathlib import Path
 
 import pytest
 
+from hive.connectors.fixture_action import (
+    FIXTURE_EXTERNAL_ACTION_CAPABILITY_ID,
+    FIXTURE_EXTERNAL_ACTION_CONNECTOR_ID,
+    FIXTURE_EXTERNAL_ALLOWED_ACTION,
+)
 from hive.connectors.local_record import (
     LOCAL_RECORD_ALLOWED_ACTION,
     LOCAL_RECORD_CAPABILITY_ID,
@@ -25,13 +30,19 @@ def test_registry_lists_local_record_descriptor() -> None:
 
     descriptors = registry.list_descriptors()
 
-    assert [descriptor.connector_id for descriptor in descriptors] == [LOCAL_RECORD_CONNECTOR_ID]
+    assert [descriptor.connector_id for descriptor in descriptors] == [
+        FIXTURE_EXTERNAL_ACTION_CONNECTOR_ID,
+        LOCAL_RECORD_CONNECTOR_ID,
+    ]
     descriptor = registry.get_descriptor(LOCAL_RECORD_CONNECTOR_ID)
     assert descriptor.capabilities == [LOCAL_RECORD_CAPABILITY_ID]
     assert descriptor.external_write is False
     assert descriptor.supports_dry_run is True
     assert descriptor.supports_idempotency is True
     assert descriptor.credential_classes == []
+    fixture_descriptor = registry.get_descriptor(FIXTURE_EXTERNAL_ACTION_CONNECTOR_ID)
+    assert fixture_descriptor.external_write is True
+    assert fixture_descriptor.supports_dry_run is True
 
 
 def test_registry_unknown_connector_fails_closed() -> None:
@@ -165,3 +176,83 @@ async def test_local_record_binding_redacts_target_ref_sentinel(tmp_path: Path) 
         "mode": "append",
         "target_binding_id": "local_record.fixture",
     }
+
+
+@pytest.mark.asyncio
+async def test_fixture_external_connector_requires_explicit_target_binding(tmp_path: Path) -> None:
+    (tmp_path / "proj1").mkdir()
+    db = FakeScopedDB()
+    store = OperationalActionStore(db)  # type: ignore[arg-type]
+
+    with pytest.raises(OperationalExecutionError, match="requires an enabled project target binding"):
+        await OperationalActionExecutionService(
+            project_id="proj1",
+            workspace=tmp_path,
+            store=store,
+            connector_id=FIXTURE_EXTERNAL_ACTION_CONNECTOR_ID,
+        ).execute_approved_change(
+            change_id=101,
+            description="Renewal risk",
+            metadata=_metadata(),
+            approved_by="pm@example.com",
+        )
+
+    execution = db.rows["operational_action_executions"][0]
+    assert execution["connector_id"] == FIXTURE_EXTERNAL_ACTION_CONNECTOR_ID
+    assert execution["status"] == "failed"
+
+
+@pytest.mark.asyncio
+async def test_fixture_external_connector_executes_with_redacted_result_and_idempotency(tmp_path: Path) -> None:
+    (tmp_path / "proj1").mkdir()
+    db = FakeScopedDB()
+    store = OperationalActionStore(db)  # type: ignore[arg-type]
+    sentinel = "fixture-secret-DO-NOT-PERSIST"
+    binding = ConnectorTargetBinding(
+        binding_id="fixture_binding",
+        project_id="proj1",
+        connector_id=FIXTURE_EXTERNAL_ACTION_CONNECTOR_ID,
+        capability_id=FIXTURE_EXTERNAL_ACTION_CAPABILITY_ID,
+        target_type="fixture_task_space",
+        target_ref={"external_ref": "fixture-space", "sentinel": sentinel},
+        display_name="Fixture task target",
+        allowed_actions=[FIXTURE_EXTERNAL_ALLOWED_ACTION],
+        credential_ref="credential-handle://fixture",
+        enabled=True,
+    )
+    service = OperationalActionExecutionService(
+        project_id="proj1",
+        workspace=tmp_path,
+        store=store,
+        connector_id=FIXTURE_EXTERNAL_ACTION_CONNECTOR_ID,
+        target_binding=binding,
+    )
+
+    first = await service.execute_approved_change(
+        change_id=101,
+        description="Renewal risk",
+        metadata=_metadata(),
+        approved_by="pm@example.com",
+    )
+    second = await service.execute_approved_change(
+        change_id=101,
+        description="Renewal risk",
+        metadata=_metadata(),
+        approved_by="pm@example.com",
+    )
+
+    execution = db.rows["operational_action_executions"][0]
+    persisted = f"{execution!r}\n{db.rows['operational_action_audit_events']!r}"
+    assert first.status == "applied"
+    assert second.details["idempotent_replay"] is True
+    assert len(db.rows["operational_action_executions"]) == 1
+    assert execution["status"] == "succeeded"
+    assert execution["affected_paths"] == []
+    assert execution["external_ref"]["system"] == FIXTURE_EXTERNAL_ACTION_CONNECTOR_ID
+    assert execution["dry_run_result"]["redacted_payload_preview"] == {
+        "target_binding_id": "fixture_binding",
+        "target_type": "fixture_task_space",
+        "action_type": "notify_owner",
+    }
+    assert execution["result"]["target_binding_id"] == "fixture_binding"
+    assert sentinel not in persisted

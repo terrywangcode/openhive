@@ -192,6 +192,11 @@ def default_local_record_target_binding(project_id: str) -> ConnectorTargetBindi
 
 def build_default_connector_registry() -> ConnectorRegistry:
     """Build a registry with built-in scenario-agnostic connectors."""
+    from hive.connectors.fixture_action import (
+        FIXTURE_EXTERNAL_ACTION_DESCRIPTOR,
+        fixture_external_action_factory,
+    )
+
     registry = ConnectorRegistry()
     registry.register_action_connector(
         LOCAL_RECORD_DESCRIPTOR,
@@ -201,6 +206,7 @@ def build_default_connector_registry() -> ConnectorRegistry:
             target_binding=context.target_binding,
         ),
     )
+    registry.register_action_connector(FIXTURE_EXTERNAL_ACTION_DESCRIPTOR, fixture_external_action_factory)
     return registry
 
 
