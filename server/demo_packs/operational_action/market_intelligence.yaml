@@ -67,6 +67,31 @@ operational_pack:
           run_kind: market_intelligence_report
           artifact_kind: report
           requires_review_before_publish: true
+    - id: reviewed_report_publish_proposal
+      rule_type: publish_proposal
+      match:
+        fields:
+          extra.signal_label: reviewed_report_ready
+      finding_template:
+        title: Reviewed report ready for publish proposal
+        summary: A reviewed report artifact is ready for a separate governed publish decision.
+        severity: medium
+        confidence: 0.8
+      evidence_template:
+        why_it_matters: Publishing generated analysis must remain a separate approved action with a bound target.
+        include_excerpt: true
+        include_sender: true
+      action_template:
+        type: propose_publish_report
+        title: Propose report publication
+        summary: Create a governed publish proposal for a reviewed report artifact; do not publish automatically.
+        target_label: Approved publish target
+        application_path: actions/market-intelligence.md
+        payload:
+          artifact_kind: report
+          publish_policy: separate_approval_required
+          requires_review_before_publish: true
+          requires_target_binding: true
   approval_defaults:
     required_role: pm
   dashboard:

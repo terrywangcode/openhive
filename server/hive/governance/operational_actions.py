@@ -333,7 +333,7 @@ OperationalPackRuleType = Literal[
     "publish_proposal",
 ]
 _SINGLE_SIGNAL_RULE_TYPES: frozenset[str] = frozenset(
-    {"single_signal_match", "structured_field_match", "work_run_trigger"}
+    {"single_signal_match", "structured_field_match", "work_run_trigger", "publish_proposal"}
 )
 
 
@@ -350,6 +350,11 @@ class OperationalPackRuleConfig(_StrictModel):
     def _validate_rule_shape(self) -> OperationalPackRuleConfig:
         if self.rule_type == "aggregate_threshold" and self.aggregate is None:
             raise ValueError("aggregate_threshold rules require aggregate config")
+        if self.rule_type == "publish_proposal":
+            if self.action_template.payload.get("requires_review_before_publish") is not True:
+                raise ValueError("publish_proposal rules require payload.requires_review_before_publish=true")
+            if self.action_template.payload.get("requires_target_binding") is not True:
+                raise ValueError("publish_proposal rules require payload.requires_target_binding=true")
         return self
 
 

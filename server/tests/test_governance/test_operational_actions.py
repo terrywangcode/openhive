@@ -281,6 +281,38 @@ operational_pack:
         load_operational_pack("bad_rule", packs_root=packs_root)
 
 
+def test_publish_proposal_rule_requires_review_and_target_binding_flags() -> None:
+    with pytest.raises(ValueError, match="requires_review_before_publish"):
+        OperationalPackConfig.model_validate(
+            {
+                "schema_version": "operational_pack.v1",
+                "id": "unsafe_publish",
+                "version": "1.0.0",
+                "display_name": "Unsafe Publish",
+                "description": "Fixture with missing publish safeguards.",
+                "rules": [
+                    {
+                        "id": "publish_now",
+                        "rule_type": "publish_proposal",
+                        "match": {"fields": {"extra.signal_label": "report_ready"}},
+                        "finding_template": {
+                            "title": "Report ready",
+                            "summary": "Report ready.",
+                            "severity": "medium",
+                        },
+                        "evidence_template": {"why_it_matters": "Publishing must be governed."},
+                        "action_template": {
+                            "type": "publish_report",
+                            "title": "Publish report",
+                            "summary": "Publish report.",
+                            "payload": {"requires_target_binding": True},
+                        },
+                    }
+                ],
+            }
+        )
+
+
 @pytest.mark.asyncio
 async def test_operational_pack_aggregate_threshold_materializes_one_proposal() -> None:
     pack = OperationalPackConfig.model_validate(
@@ -396,6 +428,42 @@ async def test_market_intelligence_fixture_pack_triggers_alert_and_report_work_r
     assert report_metadata["proposed_action"]["payload"]["run_kind"] == "market_intelligence_report"
     assert report_metadata["proposed_action"]["payload"]["requires_review_before_publish"] is True
     assert report_metadata["display"]["inbox_title"] == "Market Intelligence Inbox"
+
+
+@pytest.mark.asyncio
+async def test_market_intelligence_publish_rule_creates_governed_proposal_only() -> None:
+    pack = load_operational_pack("market_intelligence")
+    db = FakeScopedDB()
+    db.signals.append(
+        {
+            "id": 9,
+            "project_id": "demo",
+            "group_id": "market-fixture-feed",
+            "raw_content": "Reviewed market report artifact is ready for a publish decision with citations.",
+            "signal_type": "market_signal",
+            "sender_name": "Fixture analyst",
+            "extra": {
+                "subject_label": "Reviewed Market Brief",
+                "subject_kind": "report",
+                "signal_label": "reviewed_report_ready",
+            },
+            "processed": False,
+            "created_at": datetime(2026, 5, 4, 12, 0, tzinfo=UTC),
+        }
+    )
+
+    result = await OperationalActionRuleProcessor(project_id="demo", db=db).process_operational_pack(pack)
+
+    assert result.generated_change_ids == (100,)
+    assert result.processed_signal_ids == (9,)
+    assert db.executions == []
+    metadata = db.changes[0]["proposal_metadata"]
+    assert metadata["finding"]["type"] == "reviewed_report_publish_proposal"
+    assert metadata["proposed_action"]["type"] == "propose_publish_report"
+    assert metadata["proposed_action"]["target"]["label"] == "Approved publish target"
+    assert metadata["proposed_action"]["payload"]["requires_review_before_publish"] is True
+    assert metadata["proposed_action"]["payload"]["requires_target_binding"] is True
+    assert metadata["application"]["path"] == "actions/market-intelligence.md"
 
 
 @pytest.mark.asyncio
