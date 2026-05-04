@@ -278,6 +278,57 @@ class NormalizedSourceEvent(Base):
 
 
 # ---------------------------------------------------------------------------
+# connector installations / target bindings — project-scoped connector admin
+# ---------------------------------------------------------------------------
+
+
+class ConnectorInstallation(Base):
+    __tablename__ = "connector_installations"
+
+    id = Column(String(64), primary_key=True)
+    project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
+    connector_id = Column(String(128), nullable=False)
+    version = Column(String(64), nullable=False, default="builtin")
+    status = Column(String(32), nullable=False, default="enabled")
+    installed_by = Column(String(128), nullable=True)
+    installed_at = Column(DateTime, nullable=False)
+    config = Column(JSONB, nullable=False, default=dict)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+    deleted_at = Column(DateTime, nullable=True, default=None)
+
+    __table_args__ = (
+        UniqueConstraint("project_id", "connector_id", name="uq_connector_installations_project_connector"),
+        Index("idx_connector_installations_project_status", "project_id", "status"),
+    )
+
+
+class ConnectorTargetBinding(Base):
+    __tablename__ = "connector_target_bindings"
+
+    id = Column(String(64), primary_key=True)
+    project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
+    connector_id = Column(String(128), nullable=False)
+    capability_id = Column(String(128), nullable=False)
+    target_type = Column(String(64), nullable=False)
+    target_ref = Column(JSONB, nullable=False, default=dict)
+    display_name = Column(String(128), nullable=False)
+    allowed_actions = Column(JSONB, nullable=False, default=list)
+    credential_ref = Column(String(160), nullable=True)
+    approval_policy = Column(JSONB, nullable=False, default=dict)
+    enabled = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+    deleted_at = Column(DateTime, nullable=True, default=None)
+
+    __table_args__ = (
+        Index("idx_connector_target_bindings_project_connector", "project_id", "connector_id"),
+        Index("idx_connector_target_bindings_project_capability", "project_id", "capability_id"),
+        Index("idx_connector_target_bindings_project_enabled", "project_id", "enabled"),
+    )
+
+
+# ---------------------------------------------------------------------------
 # project entity registry — generic project data for pack-owned semantics
 # ---------------------------------------------------------------------------
 

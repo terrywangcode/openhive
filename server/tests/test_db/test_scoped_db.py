@@ -96,6 +96,8 @@ def test_capability_bundle_assignments_are_project_scoped():
         "operational_action_outcomes",
         "source_bindings",
         "normalized_source_events",
+        "connector_installations",
+        "connector_target_bindings",
         "project_entities",
         "project_entity_aliases",
     ],
