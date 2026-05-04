@@ -8,10 +8,12 @@ not in this runtime module.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from pathlib import Path
 from typing import Literal, cast
 
@@ -332,6 +334,30 @@ class TrendBaselineConfig(_StrictModel):
     mark_current_signals_processed: bool = True
 
 
+class DedupeSuppressionConfig(_StrictModel):
+    window_minutes: int = Field(default=1440, ge=1)
+    key_fields: list[str] = Field(default_factory=lambda: ["extra.subject_kind", "extra.subject_label"])
+    mark_created_signals_processed: bool = True
+    mark_suppressed_signals_processed: bool = True
+
+    @field_validator("key_fields")
+    @classmethod
+    def _validate_key_fields(cls, value: list[str]) -> list[str]:
+        cleaned: list[str] = []
+        seen: set[str] = set()
+        for item in value:
+            normalized = item.strip()
+            if not normalized:
+                raise ValueError("dedupe key_fields entries must be non-empty")
+            if normalized in seen:
+                continue
+            seen.add(normalized)
+            cleaned.append(normalized)
+        if not cleaned:
+            raise ValueError("dedupe key_fields must include at least one field")
+        return cleaned
+
+
 OperationalPackRuleType = Literal[
     "single_signal_match",
     "structured_field_match",
@@ -355,6 +381,7 @@ class OperationalPackRuleConfig(_StrictModel):
     action_template: ActionTemplateConfig
     aggregate: AggregateThresholdConfig | None = None
     trend: TrendBaselineConfig | None = None
+    dedupe: DedupeSuppressionConfig | None = None
 
     @model_validator(mode="after")
     def _validate_rule_shape(self) -> OperationalPackRuleConfig:
@@ -362,6 +389,8 @@ class OperationalPackRuleConfig(_StrictModel):
             raise ValueError("aggregate_threshold rules require aggregate config")
         if self.rule_type == "trend_baseline" and self.trend is None:
             raise ValueError("trend_baseline rules require trend config")
+        if self.rule_type == "dedupe_suppression" and self.dedupe is None:
+            raise ValueError("dedupe_suppression rules require dedupe config")
         if self.rule_type == "publish_proposal":
             if self.action_template.payload.get("requires_review_before_publish") is not True:
                 raise ValueError("publish_proposal rules require payload.requires_review_before_publish=true")
@@ -550,6 +579,14 @@ class TrendBaselineMatch:
     baseline_count: int
 
 
+@dataclass(frozen=True)
+class DedupeSuppressionRecord:
+    pack_id: str
+    rule_id: str
+    key_hash: str
+    created_at: datetime
+
+
 class OperationalActionRuleProcessor:
     """Deterministically convert scoped signal rows into governed action proposals."""
 
@@ -615,7 +652,9 @@ class OperationalActionRuleProcessor:
             if any(rule.rule_type == "trend_baseline" for rule in pack.rules)
             else signals
         )
-        existing_keys = await self._existing_dedupe_keys()
+        business_action_rows = await self._existing_business_action_rows()
+        existing_keys = _dedupe_keys_from_changes(business_action_rows)
+        suppression_records = _dedupe_suppression_records_from_changes(business_action_rows)
         generated_ids: list[int] = []
         processed_ids: set[int] = set()
         duplicate_ids: set[int] = set()
@@ -640,6 +679,50 @@ class OperationalActionRuleProcessor:
                     generated_ids.append(await self._create_pending_business_action(metadata))
                     existing_keys.add(dedupe_key)
                     processed_ids.add(signal_id)
+            elif rule.rule_type == "dedupe_suppression":
+                if rule.dedupe is None:
+                    continue
+                for signal in signals:
+                    signal_id = _required_int(signal.get("id"), "signal id")
+                    if not _operational_rule_matches(rule, signal):
+                        continue
+                    key_hash = _dedupe_suppression_key_hash(rule, signal)
+                    signal_time = _signal_created_at(signal)
+                    cutoff = signal_time - timedelta(minutes=rule.dedupe.window_minutes)
+                    if _has_recent_suppression(
+                        suppression_records,
+                        pack_id=pack.id,
+                        rule_id=rule.id,
+                        key_hash=key_hash,
+                        cutoff=cutoff,
+                    ):
+                        duplicate_ids.add(signal_id)
+                        if rule.dedupe.mark_suppressed_signals_processed:
+                            processed_ids.add(signal_id)
+                        continue
+                    metadata = build_operational_action_metadata_from_operational_rule(
+                        pack=pack,
+                        rule=rule,
+                        signals=[signal],
+                        computed_payload={
+                            "dedupe_suppression": {
+                                "key_hash": key_hash,
+                                "window_minutes": rule.dedupe.window_minutes,
+                                "key_fields": list(rule.dedupe.key_fields),
+                            }
+                        },
+                    )
+                    generated_ids.append(await self._create_pending_business_action(metadata))
+                    suppression_records.append(
+                        DedupeSuppressionRecord(
+                            pack_id=pack.id,
+                            rule_id=rule.id,
+                            key_hash=key_hash,
+                            created_at=signal_time,
+                        )
+                    )
+                    if rule.dedupe.mark_created_signals_processed:
+                        processed_ids.add(signal_id)
             elif rule.rule_type == "aggregate_threshold":
                 matched_signals = _aggregate_window_matches(rule, signals)
                 if len(matched_signals) < _aggregate_threshold_count(rule):
@@ -734,19 +817,26 @@ class OperationalActionRuleProcessor:
         return change_id
 
     async def _existing_dedupe_keys(self) -> set[str]:
-        rows = await self.db.query("agent_changes", change_type="business_action")
-        keys: set[str] = set()
-        for row in rows:
-            metadata = row.get("proposal_metadata")
-            parsed = parse_operational_action_metadata(metadata)
-            if not parsed.is_valid or parsed.metadata is None:
-                continue
-            pack_id = _metadata_text(metadata, "demo_pack_id") or _metadata_text(metadata, "operational_pack_id")
-            rule_id = parsed.metadata.finding.type
-            signal_ids = parsed.metadata.evidence_packet.source_signal_ids
-            if pack_id:
-                keys.add(_dedupe_key(pack_id, rule_id, signal_ids))
-        return keys
+        rows = await self._existing_business_action_rows()
+        return _dedupe_keys_from_changes(rows)
+
+    async def _existing_business_action_rows(self) -> list[dict[str, object]]:
+        return await self.db.query("agent_changes", change_type="business_action")
+
+
+def _dedupe_keys_from_changes(rows: Iterable[Mapping[str, object]]) -> set[str]:
+    keys: set[str] = set()
+    for row in rows:
+        metadata = row.get("proposal_metadata")
+        parsed = parse_operational_action_metadata(metadata)
+        if not parsed.is_valid or parsed.metadata is None:
+            continue
+        pack_id = _metadata_text(metadata, "demo_pack_id") or _metadata_text(metadata, "operational_pack_id")
+        rule_id = parsed.metadata.finding.type
+        signal_ids = parsed.metadata.evidence_packet.source_signal_ids
+        if pack_id:
+            keys.add(_dedupe_key(pack_id, rule_id, signal_ids))
+    return keys
 
 
 def build_operational_action_metadata(
@@ -1017,6 +1107,85 @@ def _excerpt(text: str, limit: int = 500) -> str:
 def _dedupe_key(pack_id: str, rule_id: str, signal_ids: Iterable[int | str]) -> str:
     joined_ids = ",".join(str(item) for item in sorted(signal_ids, key=lambda value: str(value)))
     return f"{pack_id}:{rule_id}:{joined_ids}"
+
+
+def _dedupe_suppression_records_from_changes(
+    rows: Iterable[Mapping[str, object]],
+) -> list[DedupeSuppressionRecord]:
+    records: list[DedupeSuppressionRecord] = []
+    for row in rows:
+        metadata = row.get("proposal_metadata")
+        parsed = parse_operational_action_metadata(metadata)
+        if not parsed.is_valid or parsed.metadata is None:
+            continue
+        pack_id = _metadata_text(metadata, "operational_pack_id") or _metadata_text(metadata, "demo_pack_id")
+        created_at = _change_created_at(row)
+        payload = _proposal_payload(metadata)
+        suppression = payload.get("dedupe_suppression")
+        if not isinstance(pack_id, str) or created_at is None or not isinstance(suppression, Mapping):
+            continue
+        key_hash = suppression.get("key_hash")
+        if isinstance(key_hash, str) and key_hash:
+            records.append(
+                DedupeSuppressionRecord(
+                    pack_id=pack_id,
+                    rule_id=parsed.metadata.finding.type,
+                    key_hash=key_hash,
+                    created_at=created_at,
+                )
+            )
+    return records
+
+
+def _dedupe_suppression_key_hash(rule: OperationalPackRuleConfig, signal: Mapping[str, object]) -> str:
+    fields = rule.dedupe.key_fields if rule.dedupe else ["extra.subject_kind", "extra.subject_label"]
+    parts = [
+        f"{field}={_stable_key_value(_nested_signal_value(signal, field))}"
+        for field in fields
+    ]
+    return sha256("\n".join(parts).encode("utf-8")).hexdigest()[:24]
+
+
+def _has_recent_suppression(
+    records: Iterable[DedupeSuppressionRecord],
+    *,
+    pack_id: str,
+    rule_id: str,
+    key_hash: str,
+    cutoff: datetime,
+) -> bool:
+    return any(
+        record.pack_id == pack_id
+        and record.rule_id == rule_id
+        and record.key_hash == key_hash
+        and record.created_at >= cutoff
+        for record in records
+    )
+
+
+def _stable_key_value(value: object) -> str:
+    return json.dumps(value, sort_keys=True, default=str, separators=(",", ":"))
+
+
+def _proposal_payload(metadata: object) -> Mapping[str, object]:
+    if not isinstance(metadata, Mapping):
+        return {}
+    proposed_action = metadata.get("proposed_action")
+    if not isinstance(proposed_action, Mapping):
+        return {}
+    payload = proposed_action.get("payload")
+    if not isinstance(payload, Mapping):
+        return {}
+    return payload
+
+
+def _change_created_at(row: Mapping[str, object]) -> datetime | None:
+    created_at = row.get("created_at")
+    if not isinstance(created_at, datetime):
+        return None
+    if created_at.tzinfo is None:
+        return created_at.replace(tzinfo=UTC)
+    return created_at.astimezone(UTC)
 
 
 def _metadata_text(metadata: object, key: str) -> str | None:

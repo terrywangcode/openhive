@@ -344,6 +344,37 @@ def test_trend_baseline_rule_requires_trend_config() -> None:
         )
 
 
+def test_dedupe_suppression_rule_requires_dedupe_config() -> None:
+    with pytest.raises(ValueError, match="dedupe_suppression rules require dedupe config"):
+        OperationalPackConfig.model_validate(
+            {
+                "schema_version": "operational_pack.v1",
+                "id": "dedupe_fixture",
+                "version": "1.0.0",
+                "display_name": "Dedupe Fixture",
+                "description": "Fixture with missing dedupe config.",
+                "rules": [
+                    {
+                        "id": "repeat_topic",
+                        "rule_type": "dedupe_suppression",
+                        "match": {"fields": {"extra.signal_label": "repeat_topic"}},
+                        "finding_template": {
+                            "title": "Repeated topic",
+                            "summary": "Repeated topic detected.",
+                            "severity": "medium",
+                        },
+                        "evidence_template": {"why_it_matters": "Repeated topics need one governed follow-up."},
+                        "action_template": {
+                            "type": "review_topic",
+                            "title": "Review repeated topic",
+                            "summary": "Create one review note.",
+                        },
+                    }
+                ],
+            }
+        )
+
+
 @pytest.mark.asyncio
 async def test_operational_pack_aggregate_threshold_materializes_one_proposal() -> None:
     pack = OperationalPackConfig.model_validate(
@@ -753,6 +784,76 @@ async def test_operational_pack_trend_baseline_uses_processed_history() -> None:
         "increase_factor": 2.0,
         "minimum_delta_count": 1,
     }
+
+
+@pytest.mark.asyncio
+async def test_operational_pack_dedupe_suppression_suppresses_same_key_within_window() -> None:
+    pack = OperationalPackConfig.model_validate(
+        {
+            "schema_version": "operational_pack.v1",
+            "id": "dedupe_fixture",
+            "version": "1.0.0",
+            "display_name": "Dedupe Fixture",
+            "description": "Dedupe suppression fixture.",
+            "rules": [
+                {
+                    "id": "repeat_topic",
+                    "rule_type": "dedupe_suppression",
+                    "match": {"fields": {"extra.signal_label": "repeat_topic"}},
+                    "dedupe": {
+                        "window_minutes": 120,
+                        "key_fields": ["extra.subject_kind", "extra.subject_label", "extra.subject_label"],
+                    },
+                    "finding_template": {
+                        "title": "Repeated topic",
+                        "summary": "Repeated topic detected.",
+                        "severity": "medium",
+                        "confidence": 0.81,
+                    },
+                    "evidence_template": {"why_it_matters": "Repeated topics need one governed follow-up."},
+                    "action_template": {
+                        "type": "review_topic",
+                        "title": "Review repeated topic",
+                        "summary": "Create one review note.",
+                        "application_path": "actions/dedupe-fixture.md",
+                    },
+                }
+            ],
+        }
+    )
+    db = FakeScopedDB()
+    base_time = datetime(2026, 5, 4, 12, 0, tzinfo=UTC)
+    for signal_id, minutes_ago in [(31, 15), (32, 0)]:
+        db.signals.append(
+            {
+                "id": signal_id,
+                "project_id": "demo",
+                "group_id": "dedupe-feed",
+                "raw_content": f"Repeated topic sample {signal_id}.",
+                "signal_type": "topic_signal",
+                "sender_name": "Fixture source",
+                "extra": {
+                    "subject_label": "Configurable Topic",
+                    "subject_kind": "topic",
+                    "signal_label": "repeat_topic",
+                },
+                "processed": False,
+                "created_at": base_time - timedelta(minutes=minutes_ago),
+            }
+        )
+
+    result = await OperationalActionRuleProcessor(project_id="demo", db=db).process_operational_pack(pack)
+
+    assert result.generated_change_ids == (100,)
+    assert result.processed_signal_ids == (31, 32)
+    assert result.skipped_duplicate_signal_ids == (32,)
+    metadata = db.changes[0]["proposal_metadata"]
+    suppression = metadata["proposed_action"]["payload"]["dedupe_suppression"]
+    assert suppression["window_minutes"] == 120
+    assert suppression["key_fields"] == ["extra.subject_kind", "extra.subject_label"]
+    assert len(suppression["key_hash"]) == 24
+    assert "Configurable Topic" not in suppression["key_hash"]
+    assert metadata["evidence_packet"]["source_signal_ids"] == [31]
 
 
 @pytest.mark.asyncio
