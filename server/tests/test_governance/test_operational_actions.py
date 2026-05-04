@@ -467,6 +467,60 @@ async def test_market_intelligence_publish_rule_creates_governed_proposal_only()
 
 
 @pytest.mark.asyncio
+async def test_intelligence_briefing_fixture_pack_triggers_briefing_and_publish_proposals() -> None:
+    pack = load_operational_pack("intelligence_briefing")
+    db = FakeScopedDB()
+    base_signal = {
+        "project_id": "demo",
+        "group_id": "briefing-fixture-feed",
+        "signal_type": "briefing_source",
+        "sender_name": "Fixture briefing feed",
+        "processed": False,
+        "created_at": datetime(2026, 5, 4, 12, 0, tzinfo=UTC),
+    }
+    db.signals.extend(
+        [
+            {
+                **base_signal,
+                "id": 11,
+                "raw_content": "Morning source set is ready with citations for the operations briefing.",
+                "extra": {
+                    "subject_label": "Operations Watchlist",
+                    "subject_kind": "topic",
+                    "signal_label": "briefing_window_ready",
+                },
+            },
+            {
+                **base_signal,
+                "id": 12,
+                "raw_content": "Reviewed briefing artifact is ready for a publish decision.",
+                "extra": {
+                    "subject_label": "Operations Watchlist",
+                    "subject_kind": "topic",
+                    "signal_label": "reviewed_briefing_ready",
+                },
+            },
+        ]
+    )
+
+    result = await OperationalActionRuleProcessor(project_id="demo", db=db).process_operational_pack(pack)
+
+    assert result.generated_change_ids == (100, 101)
+    assert result.processed_signal_ids == (11, 12)
+    assert db.executions == []
+    briefing_metadata = db.changes[0]["proposal_metadata"]
+    publish_metadata = db.changes[1]["proposal_metadata"]
+    assert briefing_metadata["finding"]["type"] == "briefing_generation_trigger"
+    assert briefing_metadata["proposed_action"]["type"] == "start_work_run_briefing"
+    assert briefing_metadata["proposed_action"]["payload"]["run_kind"] == "intelligence_briefing"
+    assert briefing_metadata["proposed_action"]["payload"]["citation_required"] is True
+    assert publish_metadata["finding"]["type"] == "reviewed_briefing_publish_proposal"
+    assert publish_metadata["proposed_action"]["type"] == "propose_publish_briefing"
+    assert publish_metadata["proposed_action"]["payload"]["requires_target_binding"] is True
+    assert publish_metadata["display"]["inbox_title"] == "Intelligence Briefing Inbox"
+
+
+@pytest.mark.asyncio
 async def test_operational_pack_aggregate_threshold_deduplicates_existing_window() -> None:
     pack = OperationalPackConfig.model_validate(
         {

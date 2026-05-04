@@ -1,0 +1,75 @@
+operational_pack:
+  schema_version: operational_pack.v1
+  id: intelligence_briefing
+  version: 0.1.0-fixture
+  display_name: Intelligence Briefing
+  description: Generic fixture pack for scheduled, cited briefing generation and governed publication.
+  source_requirements:
+    - capability: briefing_source.read
+      recommended_connectors: [fixture.source.briefing_feed]
+    - capability: schedule.trigger
+      recommended_connectors: [fixture.source.schedule]
+  entity_requirements:
+    - entity_type: topic
+      required: false
+    - entity_type: region
+      required: false
+    - entity_type: audience
+      required: false
+  rules:
+    - id: briefing_generation_trigger
+      rule_type: work_run_trigger
+      match:
+        fields:
+          extra.signal_label: briefing_window_ready
+      finding_template:
+        title: Briefing window ready
+        summary: Authorized source items are ready for a cited briefing Work Run.
+        severity: medium
+        confidence: 0.82
+      evidence_template:
+        why_it_matters: Briefings should preserve source refs and require review before publication.
+        include_excerpt: true
+        include_sender: true
+      action_template:
+        type: start_work_run_briefing
+        title: Generate cited briefing
+        summary: Propose a Work Run that creates a cited briefing artifact for operator review.
+        target_label: Work Run briefing
+        application_path: actions/intelligence-briefing.md
+        payload:
+          run_kind: intelligence_briefing
+          artifact_kind: briefing
+          citation_required: true
+          requires_review_before_publish: true
+    - id: reviewed_briefing_publish_proposal
+      rule_type: publish_proposal
+      match:
+        fields:
+          extra.signal_label: reviewed_briefing_ready
+      finding_template:
+        title: Reviewed briefing ready for publish proposal
+        summary: A reviewed briefing artifact is ready for a separate governed publish decision.
+        severity: medium
+        confidence: 0.8
+      evidence_template:
+        why_it_matters: Publishing a briefing must remain connector-bound, audited, and approved separately.
+        include_excerpt: true
+        include_sender: true
+      action_template:
+        type: propose_publish_briefing
+        title: Propose briefing publication
+        summary: Create a governed publish proposal for a reviewed briefing artifact; do not publish automatically.
+        target_label: Approved briefing target
+        application_path: actions/intelligence-briefing.md
+        payload:
+          artifact_kind: briefing
+          publish_policy: separate_approval_required
+          requires_review_before_publish: true
+          requires_target_binding: true
+  approval_defaults:
+    required_role: pm
+  dashboard:
+    inbox_title: Intelligence Briefing Inbox
+    subject_label: Topic
+    action_label: Next governed step
