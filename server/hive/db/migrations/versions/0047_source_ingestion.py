@@ -1,6 +1,6 @@
 """Add deterministic source ingestion records.
 
-Revision ID: 0047_deterministic_source_ingestion
+Revision ID: 0047_source_ingestion
 Revises: 0046_operational_action_records
 Create Date: 2026-05-04
 """
@@ -12,7 +12,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine.reflection import Inspector
 
-revision = "0047_deterministic_source_ingestion"
+revision = "0047_source_ingestion"
 down_revision = "0046_operational_action_records"
 branch_labels = None
 depends_on = None
@@ -55,7 +55,12 @@ def upgrade() -> None:
             sa.Column("deleted_at", sa.DateTime(), nullable=True),
             sa.ForeignKeyConstraint(["project_id"], ["projects.id"]),
             sa.PrimaryKeyConstraint("id"),
-            sa.UniqueConstraint("project_id", "connector_id", "external_ref", name="uq_source_bindings_project_external"),
+            sa.UniqueConstraint(
+                "project_id",
+                "connector_id",
+                "external_ref",
+                name="uq_source_bindings_project_external",
+            ),
         )
         inspector = sa.inspect(bind)
     _create_index_if_missing(

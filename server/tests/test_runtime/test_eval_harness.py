@@ -4503,12 +4503,14 @@ def test_run_benchmark_suite_offline_only_writes_reports(
     assert [row["pack_id"] for row in result["offline_runs"]] == [
         "openhive-agent-scenarios",
         "openhive-dogfooding-core",
+        "openhive-customer-signal-triage",
     ]
     assert result["live_runs"] == []
     assert Path(tmp_path / result["suite_summary_path"]).exists()
     assert [Path(path).name for path in captured["pack_paths"]] == [
         "openhive-agent-scenarios.json",
         "openhive-dogfooding-core.json",
+        "openhive-customer-signal-triage.json",
     ]
 
 
@@ -4595,6 +4597,7 @@ def test_run_benchmark_suite_live_path_ensures_services_and_sets_timeout_env(
     assert [row["pack_id"] for row in result["offline_runs"]] == [
         "openhive-agent-scenarios",
         "openhive-dogfooding-core",
+        "openhive-customer-signal-triage",
     ]
     assert len(result["live_runs"]) == 8
 
@@ -4665,6 +4668,7 @@ def test_run_benchmark_suite_agent_only_skips_workspace_materialization(
     assert [row["pack_id"] for row in result["offline_runs"]] == [
         "openhive-agent-scenarios",
         "openhive-dogfooding-core",
+        "openhive-customer-signal-triage",
     ]
     assert observed["pack_ids"] == [
         "gaia-smoke-samples",

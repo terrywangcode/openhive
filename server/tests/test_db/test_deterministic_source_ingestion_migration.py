@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib
 from unittest.mock import MagicMock, patch
 
-migration = importlib.import_module("hive.db.migrations.versions.0047_deterministic_source_ingestion")
+migration = importlib.import_module("hive.db.migrations.versions.0047_source_ingestion")
 
 _TABLES = {"source_bindings", "normalized_source_events"}
 _INDEXES = {

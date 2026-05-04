@@ -1,7 +1,7 @@
 """Add generic project entity registry.
 
-Revision ID: 0048_project_entity_registry
-Revises: 0047_deterministic_source_ingestion
+Revision ID: 0048_project_entities
+Revises: 0047_source_ingestion
 Create Date: 2026-05-04
 """
 
@@ -12,8 +12,8 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine.reflection import Inspector
 
-revision = "0048_project_entity_registry"
-down_revision = "0047_deterministic_source_ingestion"
+revision = "0048_project_entities"
+down_revision = "0047_source_ingestion"
 branch_labels = None
 depends_on = None
 

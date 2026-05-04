@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib
 from unittest.mock import MagicMock, patch
 
-migration = importlib.import_module("hive.db.migrations.versions.0048_project_entity_registry")
+migration = importlib.import_module("hive.db.migrations.versions.0048_project_entities")
 
 _TABLES = {"project_entities", "project_entity_aliases"}
 _INDEXES = {
