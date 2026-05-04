@@ -584,6 +584,14 @@ class OperationalActionProcessingResult:
 class TrendBaselineMatch:
     current_signals: list[dict[str, object]]
     baseline_count: int
+    entity_match: ProjectEntityAliasMatch | None = None
+
+
+@dataclass(frozen=True)
+class RuleSignalGroup:
+    key: str
+    signals: list[dict[str, object]]
+    entity_match: ProjectEntityAliasMatch | None = None
 
 
 @dataclass(frozen=True)
@@ -662,7 +670,8 @@ class OperationalActionRuleProcessor:
         business_action_rows = await self._existing_business_action_rows()
         existing_keys = _dedupe_keys_from_changes(business_action_rows)
         suppression_records = _dedupe_suppression_records_from_changes(business_action_rows)
-        entity_matches_by_signal_id = await self._entity_matches_by_signal_id(signals, pack)
+        entity_match_signals = all_signals if any(rule.match.entity_types for rule in pack.rules) else signals
+        entity_matches_by_signal_id = await self._entity_matches_by_signal_id(entity_match_signals, pack)
         generated_ids: list[int] = []
         processed_ids: set[int] = set()
         duplicate_ids: set[int] = set()
@@ -736,56 +745,66 @@ class OperationalActionRuleProcessor:
                     if rule.dedupe.mark_created_signals_processed:
                         processed_ids.add(signal_id)
             elif rule.rule_type == "aggregate_threshold":
-                matched_signals = _aggregate_window_matches(rule, signals)
-                if len(matched_signals) < _aggregate_threshold_count(rule):
-                    continue
-                signal_ids = [_required_int(signal.get("id"), "signal id") for signal in matched_signals]
-                dedupe_key = _dedupe_key(pack.id, rule.id, signal_ids)
-                if dedupe_key in existing_keys:
-                    duplicate_ids.update(signal_ids)
-                    processed_ids.update(signal_ids)
-                    continue
-                metadata = build_operational_action_metadata_from_operational_rule(
-                    pack=pack,
-                    rule=rule,
-                    signals=matched_signals,
-                )
-                generated_ids.append(await self._create_pending_business_action(metadata))
-                existing_keys.add(dedupe_key)
-                if rule.aggregate and rule.aggregate.mark_matched_signals_processed:
-                    processed_ids.update(signal_ids)
+                for match_group in _aggregate_window_match_groups(
+                    rule,
+                    signals,
+                    entity_matches_by_signal_id=entity_matches_by_signal_id,
+                ):
+                    matched_signals = match_group.signals
+                    if len(matched_signals) < _aggregate_threshold_count(rule):
+                        continue
+                    signal_ids = [_required_int(signal.get("id"), "signal id") for signal in matched_signals]
+                    dedupe_key = _dedupe_key(pack.id, rule.id, signal_ids)
+                    if dedupe_key in existing_keys:
+                        duplicate_ids.update(signal_ids)
+                        processed_ids.update(signal_ids)
+                        continue
+                    metadata = build_operational_action_metadata_from_operational_rule(
+                        pack=pack,
+                        rule=rule,
+                        signals=matched_signals,
+                        entity_match=match_group.entity_match,
+                    )
+                    generated_ids.append(await self._create_pending_business_action(metadata))
+                    existing_keys.add(dedupe_key)
+                    if rule.aggregate and rule.aggregate.mark_matched_signals_processed:
+                        processed_ids.update(signal_ids)
             elif rule.rule_type == "trend_baseline":
-                trend_match = _trend_baseline_match(rule, all_signals=all_signals, pending_signals=signals)
-                if trend_match is None:
-                    continue
-                signal_ids = [
-                    _required_int(signal.get("id"), "signal id") for signal in trend_match.current_signals
-                ]
-                pending_current_ids = [signal_id for signal_id in signal_ids if signal_id in pending_signal_ids]
-                dedupe_key = _dedupe_key(pack.id, rule.id, signal_ids)
-                if dedupe_key in existing_keys:
-                    duplicate_ids.update(pending_current_ids)
-                    processed_ids.update(pending_current_ids)
-                    continue
-                metadata = build_operational_action_metadata_from_operational_rule(
-                    pack=pack,
-                    rule=rule,
-                    signals=trend_match.current_signals,
-                    computed_payload={
-                        "trend_baseline": {
-                            "current_count": len(trend_match.current_signals),
-                            "baseline_count": trend_match.baseline_count,
-                            "current_window_minutes": rule.trend.current_window_minutes if rule.trend else None,
-                            "baseline_window_minutes": rule.trend.baseline_window_minutes if rule.trend else None,
-                            "increase_factor": rule.trend.increase_factor if rule.trend else None,
-                            "minimum_delta_count": rule.trend.minimum_delta_count if rule.trend else None,
-                        }
-                    },
-                )
-                generated_ids.append(await self._create_pending_business_action(metadata))
-                existing_keys.add(dedupe_key)
-                if rule.trend and rule.trend.mark_current_signals_processed:
-                    processed_ids.update(pending_current_ids)
+                for trend_match in _trend_baseline_matches(
+                    rule,
+                    all_signals=all_signals,
+                    pending_signals=signals,
+                    entity_matches_by_signal_id=entity_matches_by_signal_id,
+                ):
+                    signal_ids = [
+                        _required_int(signal.get("id"), "signal id") for signal in trend_match.current_signals
+                    ]
+                    pending_current_ids = [signal_id for signal_id in signal_ids if signal_id in pending_signal_ids]
+                    dedupe_key = _dedupe_key(pack.id, rule.id, signal_ids)
+                    if dedupe_key in existing_keys:
+                        duplicate_ids.update(pending_current_ids)
+                        processed_ids.update(pending_current_ids)
+                        continue
+                    metadata = build_operational_action_metadata_from_operational_rule(
+                        pack=pack,
+                        rule=rule,
+                        signals=trend_match.current_signals,
+                        entity_match=trend_match.entity_match,
+                        computed_payload={
+                            "trend_baseline": {
+                                "current_count": len(trend_match.current_signals),
+                                "baseline_count": trend_match.baseline_count,
+                                "current_window_minutes": rule.trend.current_window_minutes if rule.trend else None,
+                                "baseline_window_minutes": rule.trend.baseline_window_minutes if rule.trend else None,
+                                "increase_factor": rule.trend.increase_factor if rule.trend else None,
+                                "minimum_delta_count": rule.trend.minimum_delta_count if rule.trend else None,
+                            }
+                        },
+                    )
+                    generated_ids.append(await self._create_pending_business_action(metadata))
+                    existing_keys.add(dedupe_key)
+                    if rule.trend and rule.trend.mark_current_signals_processed:
+                        processed_ids.update(pending_current_ids)
             else:
                 continue
 
@@ -1061,17 +1080,33 @@ def _first_rule_entity_match(
     return None
 
 
-def _aggregate_window_matches(
+def _aggregate_window_match_groups(
     rule: OperationalPackRuleConfig,
     signals: list[dict[str, object]],
-) -> list[dict[str, object]]:
-    matched = [signal for signal in signals if _operational_rule_matches(rule, signal)]
-    if not matched or rule.aggregate is None:
+    *,
+    entity_matches_by_signal_id: Mapping[int, list[ProjectEntityAliasMatch]],
+) -> list[RuleSignalGroup]:
+    matched_groups = _rule_matching_signal_groups(
+        rule,
+        signals,
+        entity_matches_by_signal_id=entity_matches_by_signal_id,
+    )
+    if not matched_groups or rule.aggregate is None:
         return []
-    anchor = max(_signal_created_at(signal) for signal in matched)
-    start = anchor - timedelta(minutes=rule.aggregate.window_minutes)
-    windowed = [signal for signal in matched if _signal_created_at(signal) >= start]
-    return sorted(windowed, key=lambda signal: _required_int(signal.get("id"), "signal id"))
+    windowed_groups: list[RuleSignalGroup] = []
+    for group in matched_groups:
+        anchor = max(_signal_created_at(signal) for signal in group.signals)
+        start = anchor - timedelta(minutes=rule.aggregate.window_minutes)
+        windowed = [signal for signal in group.signals if _signal_created_at(signal) >= start]
+        if windowed:
+            windowed_groups.append(
+                RuleSignalGroup(
+                    key=group.key,
+                    signals=sorted(windowed, key=lambda signal: _required_int(signal.get("id"), "signal id")),
+                    entity_match=group.entity_match,
+                )
+            )
+    return windowed_groups
 
 
 def _aggregate_threshold_count(rule: OperationalPackRuleConfig) -> int:
@@ -1080,40 +1115,91 @@ def _aggregate_threshold_count(rule: OperationalPackRuleConfig) -> int:
     return rule.aggregate.threshold_count
 
 
-def _trend_baseline_match(
+def _trend_baseline_matches(
     rule: OperationalPackRuleConfig,
     *,
     all_signals: list[dict[str, object]],
     pending_signals: list[dict[str, object]],
-) -> TrendBaselineMatch | None:
+    entity_matches_by_signal_id: Mapping[int, list[ProjectEntityAliasMatch]],
+) -> list[TrendBaselineMatch]:
     if rule.trend is None:
-        return None
-    pending_matches = [signal for signal in pending_signals if _operational_rule_matches(rule, signal)]
-    if not pending_matches:
-        return None
-    anchor = max(_signal_created_at(signal) for signal in pending_matches)
-    current_start = anchor - timedelta(minutes=rule.trend.current_window_minutes)
-    baseline_start = current_start - timedelta(minutes=rule.trend.baseline_window_minutes)
-    matched = [signal for signal in all_signals if _operational_rule_matches(rule, signal)]
-    current_signals = [
-        signal
-        for signal in matched
-        if current_start <= _signal_created_at(signal) <= anchor
-    ]
-    baseline_count = sum(
-        1
-        for signal in matched
-        if baseline_start <= _signal_created_at(signal) < current_start
+        return []
+    pending_groups = _rule_matching_signal_groups(
+        rule,
+        pending_signals,
+        entity_matches_by_signal_id=entity_matches_by_signal_id,
     )
-    current_count = len(current_signals)
-    if current_count < rule.trend.minimum_current_count:
-        return None
-    required_current_count = (baseline_count * rule.trend.increase_factor) + rule.trend.minimum_delta_count
-    if current_count < required_current_count:
-        return None
-    return TrendBaselineMatch(
-        current_signals=sorted(current_signals, key=lambda signal: _required_int(signal.get("id"), "signal id")),
-        baseline_count=baseline_count,
+    if not pending_groups:
+        return []
+    all_groups = {
+        group.key: group
+        for group in _rule_matching_signal_groups(
+            rule,
+            all_signals,
+            entity_matches_by_signal_id=entity_matches_by_signal_id,
+        )
+    }
+    matches: list[TrendBaselineMatch] = []
+    for pending_group in pending_groups:
+        anchor = max(_signal_created_at(signal) for signal in pending_group.signals)
+        current_start = anchor - timedelta(minutes=rule.trend.current_window_minutes)
+        baseline_start = current_start - timedelta(minutes=rule.trend.baseline_window_minutes)
+        matched = all_groups[pending_group.key].signals
+        current_signals = [
+            signal
+            for signal in matched
+            if current_start <= _signal_created_at(signal) <= anchor
+        ]
+        baseline_count = sum(
+            1
+            for signal in matched
+            if baseline_start <= _signal_created_at(signal) < current_start
+        )
+        current_count = len(current_signals)
+        if current_count < rule.trend.minimum_current_count:
+            continue
+        required_current_count = (baseline_count * rule.trend.increase_factor) + rule.trend.minimum_delta_count
+        if current_count < required_current_count:
+            continue
+        matches.append(
+            TrendBaselineMatch(
+                current_signals=sorted(
+                    current_signals,
+                    key=lambda signal: _required_int(signal.get("id"), "signal id"),
+                ),
+                baseline_count=baseline_count,
+                entity_match=pending_group.entity_match,
+            )
+        )
+    return matches
+
+
+def _rule_matching_signal_groups(
+    rule: OperationalPackRuleConfig,
+    signals: list[dict[str, object]],
+    *,
+    entity_matches_by_signal_id: Mapping[int, list[ProjectEntityAliasMatch]],
+) -> list[RuleSignalGroup]:
+    grouped: dict[str, RuleSignalGroup] = {}
+    for signal in signals:
+        signal_id = _required_int(signal.get("id"), "signal id")
+        entity_matches = entity_matches_by_signal_id.get(signal_id, [])
+        if not _operational_rule_matches(rule, signal, entity_matches=entity_matches):
+            continue
+        entity_match = _first_rule_entity_match(rule, entity_matches)
+        group_key = entity_match.entity_id if entity_match is not None else "__all__"
+        existing = grouped.get(group_key)
+        if existing is None:
+            grouped[group_key] = RuleSignalGroup(
+                key=group_key,
+                signals=[signal],
+                entity_match=entity_match,
+            )
+        else:
+            existing.signals.append(signal)
+    return sorted(
+        grouped.values(),
+        key=lambda group: min(_required_int(signal.get("id"), "signal id") for signal in group.signals),
     )
 
 

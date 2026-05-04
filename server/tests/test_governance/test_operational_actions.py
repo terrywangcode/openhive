@@ -610,6 +610,95 @@ async def test_operational_pack_entity_alias_match_sets_subject_and_entity_ref()
 
 
 @pytest.mark.asyncio
+async def test_operational_pack_aggregate_threshold_groups_by_entity_alias() -> None:
+    pack = OperationalPackConfig.model_validate(
+        {
+            "schema_version": "operational_pack.v1",
+            "id": "entity_aggregate_fixture",
+            "version": "1.0.0",
+            "display_name": "Entity Aggregate Fixture",
+            "description": "Entity-aware aggregate threshold fixture.",
+            "rules": [
+                {
+                    "id": "brand_spike",
+                    "rule_type": "aggregate_threshold",
+                    "match": {"entity_types": ["brand"]},
+                    "aggregate": {"threshold_count": 2, "window_minutes": 60},
+                    "finding_template": {
+                        "title": "Brand signal spike",
+                        "summary": "Multiple signals appeared for the same configured entity.",
+                        "severity": "medium",
+                    },
+                    "evidence_template": {"why_it_matters": "Entity-specific spikes need focused review."},
+                    "action_template": {
+                        "type": "review_entity_spike",
+                        "title": "Review entity spike",
+                        "summary": "Create a review note for the entity spike.",
+                    },
+                }
+            ],
+        }
+    )
+    db = FakeScopedDB()
+    db.entities.extend(
+        [
+            {
+                "id": "ent_acme",
+                "project_id": "demo",
+                "entity_type": "brand",
+                "entity_key": "acme",
+                "display_name": "Acme Brand",
+                "attributes": {},
+                "status": "active",
+            },
+            {
+                "id": "ent_bravo",
+                "project_id": "demo",
+                "entity_type": "brand",
+                "entity_key": "bravo",
+                "display_name": "Bravo Brand",
+                "attributes": {},
+                "status": "active",
+            },
+        ]
+    )
+    db.entity_aliases.extend(
+        [
+            {"id": 1, "project_id": "demo", "entity_id": "ent_acme", "alias": "Acme"},
+            {"id": 2, "project_id": "demo", "entity_id": "ent_bravo", "alias": "Bravo"},
+        ]
+    )
+    base_time = datetime(2026, 5, 4, 12, 0, tzinfo=UTC)
+    for signal_id, text, minutes_ago in [
+        (61, "Acme appeared in an authorized source.", 50),
+        (62, "Bravo appeared in an authorized source.", 20),
+        (63, "Another Acme mention in an authorized source.", 0),
+    ]:
+        db.signals.append(
+            {
+                "id": signal_id,
+                "project_id": "demo",
+                "group_id": "entity-aggregate-feed",
+                "raw_content": text,
+                "signal_type": "fixture_signal",
+                "sender_name": "Fixture source",
+                "extra": {"subject_label": "Fallback Subject", "subject_kind": "topic"},
+                "processed": False,
+                "created_at": base_time - timedelta(minutes=minutes_ago),
+            }
+        )
+
+    result = await OperationalActionRuleProcessor(project_id="demo", db=db).process_operational_pack(pack)
+
+    assert result.generated_change_ids == (100,)
+    assert result.processed_signal_ids == (61, 63)
+    metadata = db.changes[0]["proposal_metadata"]
+    assert metadata["finding"]["subject"] == {"kind": "brand", "label": "Acme Brand"}
+    assert metadata["evidence_packet"]["source_signal_ids"] == [61, 63]
+    assert metadata["proposed_action"]["payload"]["entity_ref"]["entity_id"] == "ent_acme"
+
+
+@pytest.mark.asyncio
 async def test_market_intelligence_fixture_pack_triggers_alert_and_report_work_run() -> None:
     pack = load_operational_pack("market_intelligence")
     db = FakeScopedDB()
@@ -958,6 +1047,95 @@ async def test_operational_pack_trend_baseline_uses_processed_history() -> None:
         "increase_factor": 2.0,
         "minimum_delta_count": 1,
     }
+
+
+@pytest.mark.asyncio
+async def test_operational_pack_trend_baseline_matches_entity_aliases() -> None:
+    pack = OperationalPackConfig.model_validate(
+        {
+            "schema_version": "operational_pack.v1",
+            "id": "entity_trend_fixture",
+            "version": "1.0.0",
+            "display_name": "Entity Trend Fixture",
+            "description": "Entity-aware trend baseline fixture.",
+            "rules": [
+                {
+                    "id": "brand_trend",
+                    "rule_type": "trend_baseline",
+                    "match": {"entity_types": ["brand"]},
+                    "trend": {
+                        "current_window_minutes": 60,
+                        "baseline_window_minutes": 240,
+                        "minimum_current_count": 3,
+                        "increase_factor": 2.0,
+                        "minimum_delta_count": 1,
+                    },
+                    "finding_template": {
+                        "title": "Brand trend increase",
+                        "summary": "Current entity mentions are elevated against the baseline.",
+                        "severity": "medium",
+                    },
+                    "evidence_template": {"why_it_matters": "Entity-specific trends need focused review."},
+                    "action_template": {
+                        "type": "review_entity_trend",
+                        "title": "Review entity trend",
+                        "summary": "Create an entity trend review note.",
+                    },
+                }
+            ],
+        }
+    )
+    db = FakeScopedDB()
+    db.entities.append(
+        {
+            "id": "ent_acme",
+            "project_id": "demo",
+            "entity_type": "brand",
+            "entity_key": "acme",
+            "display_name": "Acme Brand",
+            "attributes": {},
+            "status": "active",
+        }
+    )
+    db.entity_aliases.append({"id": 1, "project_id": "demo", "entity_id": "ent_acme", "alias": "Acme"})
+    base_time = datetime(2026, 5, 4, 12, 0, tzinfo=UTC)
+    db.signals.append(
+        {
+            "id": 71,
+            "project_id": "demo",
+            "group_id": "entity-trend-feed",
+            "raw_content": "Historical Acme mention in the baseline window.",
+            "signal_type": "fixture_signal",
+            "sender_name": "Fixture source",
+            "extra": {"subject_label": "Fallback Subject", "subject_kind": "topic"},
+            "processed": True,
+            "created_at": base_time - timedelta(minutes=120),
+        }
+    )
+    for signal_id, minutes_ago in [(72, 50), (73, 20), (74, 0)]:
+        db.signals.append(
+            {
+                "id": signal_id,
+                "project_id": "demo",
+                "group_id": "entity-trend-feed",
+                "raw_content": f"Current Acme mention sample {signal_id}.",
+                "signal_type": "fixture_signal",
+                "sender_name": "Fixture source",
+                "extra": {"subject_label": "Fallback Subject", "subject_kind": "topic"},
+                "processed": False,
+                "created_at": base_time - timedelta(minutes=minutes_ago),
+            }
+        )
+
+    result = await OperationalActionRuleProcessor(project_id="demo", db=db).process_operational_pack(pack)
+
+    assert result.generated_change_ids == (100,)
+    assert result.processed_signal_ids == (72, 73, 74)
+    metadata = db.changes[0]["proposal_metadata"]
+    assert metadata["finding"]["subject"] == {"kind": "brand", "label": "Acme Brand"}
+    assert metadata["evidence_packet"]["source_signal_ids"] == [72, 73, 74]
+    assert metadata["proposed_action"]["payload"]["entity_ref"]["entity_id"] == "ent_acme"
+    assert metadata["proposed_action"]["payload"]["trend_baseline"]["baseline_count"] == 1
 
 
 @pytest.mark.asyncio
