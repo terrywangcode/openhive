@@ -14,6 +14,8 @@ const { projectsApi, useAuth } = vi.hoisted(() => ({
     installConnector: vi.fn(),
     createConnectorTargetBinding: vi.fn(),
     updateConnectorTargetBinding: vi.fn(),
+    createSourceBinding: vi.fn(),
+    updateSourceBinding: vi.fn(),
   },
 }));
 
@@ -74,6 +76,21 @@ const connectorSettings = {
       enabled: true,
     },
   ],
+  source_bindings: [
+    {
+      binding_id: "fixture.source.default",
+      project_id: "proj-123",
+      connector_id: "fixture.source",
+      source_type: "market_signal",
+      external_ref: { feed_id: "fixture.default" },
+      display_name: "Fixture source",
+      pack_ids: ["market_intelligence"],
+      entity_hint_config: {},
+      enabled: true,
+      created_at: "2026-05-04T09:00:00Z",
+      updated_at: "2026-05-04T09:00:00Z",
+    },
+  ],
   boundary_notes: [
     "Connector settings list handles only; raw secrets never leave gateway-controlled storage.",
   ],
@@ -93,9 +110,14 @@ describe("ProjectConnectorSettingsSection", () => {
       ...connectorSettings.target_bindings[0],
       enabled: false,
     });
+    projectsApi.createSourceBinding.mockResolvedValue(connectorSettings.source_bindings[0]);
+    projectsApi.updateSourceBinding.mockResolvedValue({
+      ...connectorSettings.source_bindings[0],
+      enabled: false,
+    });
   });
 
-  it("renders connector descriptors, target bindings, and boundary notes", async () => {
+  it("renders connector descriptors, target bindings, source bindings, and boundary notes", async () => {
     renderWithProviders(<ProjectConnectorSettingsSection projectId="proj-123" />);
 
     expect(await screen.findByText("Fixture external action")).toBeInTheDocument();
@@ -103,6 +125,9 @@ describe("ProjectConnectorSettingsSection", () => {
     expect(screen.getByText("External write")).toBeInTheDocument();
     expect(screen.getByText("Local only")).toBeInTheDocument();
     expect(screen.getByText("Project workspace approval record")).toBeInTheDocument();
+    expect(screen.getByText("Source bindings")).toBeInTheDocument();
+    expect(screen.getByText("Fixture source")).toBeInTheDocument();
+    expect(screen.getByText("Packs: market_intelligence")).toBeInTheDocument();
     expect(screen.getByText(/raw secrets never leave/)).toBeInTheDocument();
   });
 
@@ -151,12 +176,53 @@ describe("ProjectConnectorSettingsSection", () => {
     renderWithProviders(<ProjectConnectorSettingsSection projectId="proj-123" />);
 
     await screen.findByText("Project workspace approval record");
-    await user.click(screen.getByRole("button", { name: "Disable" }));
+    await user.click(screen.getAllByRole("button", { name: "Disable" })[0]);
 
     await waitFor(() => {
       expect(projectsApi.updateConnectorTargetBinding).toHaveBeenCalledWith(
         "proj-123",
         "local_record.default",
+        { enabled: false },
+      );
+    });
+  });
+
+  it("creates the fixture source binding through the project API layer", async () => {
+    const user = userEvent.setup();
+    projectsApi.getConnectors.mockResolvedValue({
+      ...connectorSettings,
+      source_bindings: [],
+    });
+    renderWithProviders(<ProjectConnectorSettingsSection projectId="proj-123" />);
+
+    await screen.findByText("No source bindings");
+    await user.click(screen.getByRole("button", { name: "Create fixture source binding" }));
+
+    await waitFor(() => {
+      expect(projectsApi.createSourceBinding).toHaveBeenCalledWith("proj-123", {
+        binding_id: "fixture.source.default",
+        connector_id: "fixture.source",
+        source_type: "market_signal",
+        external_ref: { feed_id: "fixture.default" },
+        display_name: "Fixture source",
+        pack_ids: ["market_intelligence"],
+        entity_hint_config: {},
+        enabled: true,
+      });
+    });
+  });
+
+  it("toggles a source binding enabled state", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<ProjectConnectorSettingsSection projectId="proj-123" />);
+
+    await screen.findByText("Fixture source");
+    await user.click(screen.getAllByRole("button", { name: "Disable" })[1]);
+
+    await waitFor(() => {
+      expect(projectsApi.updateSourceBinding).toHaveBeenCalledWith(
+        "proj-123",
+        "fixture.source.default",
         { enabled: false },
       );
     });

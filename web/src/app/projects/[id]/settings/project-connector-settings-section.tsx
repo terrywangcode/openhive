@@ -8,12 +8,16 @@ import { Surface } from "@/components/ui/surface";
 import { projectsApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
-import type { ConnectorDescriptorRecord, ConnectorTargetBindingRecord } from "@/types/api";
+import type { ConnectorDescriptorRecord, ConnectorTargetBindingRecord, SourceBindingRecord } from "@/types/api";
 
 const LOCAL_RECORD_CONNECTOR_ID = "local_record";
 const LOCAL_RECORD_CAPABILITY_ID = "local_record.action";
 const LOCAL_RECORD_ALLOWED_ACTION = "record_approved_action";
 const DEFAULT_LOCAL_RECORD_BINDING_ID = "local_record.default";
+const FIXTURE_SOURCE_CONNECTOR_ID = "fixture.source";
+const FIXTURE_SOURCE_BINDING_ID = "fixture.source.default";
+const FIXTURE_SOURCE_TYPE = "market_signal";
+const FIXTURE_SOURCE_PACK_ID = "market_intelligence";
 
 export function ProjectConnectorSettingsSection({
   projectId,
@@ -34,6 +38,9 @@ export function ProjectConnectorSettingsSection({
   const installedConnectorIds = new Set((settings?.installations ?? []).map((item) => item.connector_id));
   const localRecordBinding = (settings?.target_bindings ?? []).find(
     (binding) => binding.binding_id === DEFAULT_LOCAL_RECORD_BINDING_ID,
+  );
+  const fixtureSourceBinding = (settings?.source_bindings ?? []).find(
+    (binding) => binding.binding_id === FIXTURE_SOURCE_BINDING_ID,
   );
 
   const refresh = async () => {
@@ -66,9 +73,38 @@ export function ProjectConnectorSettingsSection({
     ),
     onSuccess: refresh,
   });
+  const createFixtureSourceBindingMutation = useMutation({
+    mutationFn: () => projectsApi.createSourceBinding(projectId, {
+      binding_id: FIXTURE_SOURCE_BINDING_ID,
+      connector_id: FIXTURE_SOURCE_CONNECTOR_ID,
+      source_type: FIXTURE_SOURCE_TYPE,
+      external_ref: { feed_id: "fixture.default" },
+      display_name: t("projectSettings.connectors.fixtureSourceDefaultName"),
+      pack_ids: [FIXTURE_SOURCE_PACK_ID],
+      entity_hint_config: {},
+      enabled: true,
+    }),
+    onSuccess: refresh,
+  });
+  const toggleSourceBindingMutation = useMutation({
+    mutationFn: (binding: SourceBindingRecord) => projectsApi.updateSourceBinding(
+      projectId,
+      binding.binding_id,
+      { enabled: !binding.enabled },
+    ),
+    onSuccess: refresh,
+  });
 
-  const busy = installMutation.isPending || createLocalBindingMutation.isPending || toggleBindingMutation.isPending;
-  const error = installMutation.error ?? createLocalBindingMutation.error ?? toggleBindingMutation.error;
+  const busy = installMutation.isPending
+    || createLocalBindingMutation.isPending
+    || toggleBindingMutation.isPending
+    || createFixtureSourceBindingMutation.isPending
+    || toggleSourceBindingMutation.isPending;
+  const error = installMutation.error
+    ?? createLocalBindingMutation.error
+    ?? toggleBindingMutation.error
+    ?? createFixtureSourceBindingMutation.error
+    ?? toggleSourceBindingMutation.error;
 
   return (
     <Surface id={surfaceId} className="space-y-5 scroll-mt-24">
@@ -82,6 +118,7 @@ export function ProjectConnectorSettingsSection({
         <div className="flex flex-wrap gap-2">
           <Chip tone="info">{t("projectSettings.connectors.installedCount", { count: settings?.installations?.length ?? 0 })}</Chip>
           <Chip tone="neutral">{t("projectSettings.connectors.bindingCount", { count: settings?.target_bindings?.length ?? 0 })}</Chip>
+          <Chip tone="neutral">{t("projectSettings.connectors.sourceBindingCount", { count: settings?.source_bindings?.length ?? 0 })}</Chip>
         </div>
       </div>
 
@@ -150,6 +187,40 @@ export function ProjectConnectorSettingsSection({
             )}
           </div>
 
+          <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-4 py-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold text-[var(--text-primary)]">{t("projectSettings.connectors.sourceBindingsTitle")}</p>
+                <p className="mt-1 text-sm leading-6 text-[var(--text-secondary)]">
+                  {t("projectSettings.connectors.sourceBindingsDescription")}
+                </p>
+              </div>
+              {isAdmin && !fixtureSourceBinding ? (
+                <Button type="button" disabled={busy} onClick={() => createFixtureSourceBindingMutation.mutate()}>
+                  {t("projectSettings.connectors.createFixtureSourceBinding")}
+                </Button>
+              ) : null}
+            </div>
+            {(settings.source_bindings ?? []).length > 0 ? (
+              <div className="mt-3 space-y-2">
+                {settings.source_bindings?.map((binding) => (
+                  <SourceBindingCard
+                    key={binding.binding_id}
+                    binding={binding}
+                    disabled={busy}
+                    canToggle={isAdmin}
+                    onToggle={() => toggleSourceBindingMutation.mutate(binding)}
+                  />
+                ))}
+              </div>
+            ) : (
+              <EmptyState
+                title={t("projectSettings.connectors.noSourceBindingsTitle")}
+                description={t("projectSettings.connectors.noSourceBindingsDescription")}
+              />
+            )}
+          </div>
+
           <ul className="space-y-1 text-sm leading-6 text-[var(--text-secondary)]">
             {(settings.boundary_notes ?? []).map((note) => <li key={note}>- {note}</li>)}
           </ul>
@@ -157,6 +228,46 @@ export function ProjectConnectorSettingsSection({
         </>
       ) : null}
     </Surface>
+  );
+}
+
+function SourceBindingCard({
+  binding,
+  disabled,
+  canToggle,
+  onToggle,
+}: {
+  binding: SourceBindingRecord;
+  disabled: boolean;
+  canToggle: boolean;
+  onToggle: () => void;
+}) {
+  const { t } = useDashboardLanguage();
+  const packList = (binding.pack_ids ?? []).join(", ") || t("projectSettings.connectors.noSourcePacks");
+  return (
+    <div className="rounded-[0.9rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-[var(--text-primary)]">{binding.display_name}</p>
+          <p className="mt-1 text-xs leading-5 text-[var(--text-tertiary)] [overflow-wrap:anywhere]">
+            {binding.connector_id} / {binding.source_type} / {binding.binding_id}
+          </p>
+          <p className="mt-1 text-xs leading-5 text-[var(--text-secondary)] [overflow-wrap:anywhere]">
+            {t("projectSettings.connectors.sourcePacks", { packs: packList })}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Chip tone={binding.enabled ? "success" : "neutral"}>
+            {binding.enabled ? t("projectSettings.connectors.enabled") : t("projectSettings.connectors.disabled")}
+          </Chip>
+          {canToggle ? (
+            <Button type="button" variant="secondary" disabled={disabled} onClick={onToggle}>
+              {binding.enabled ? t("projectSettings.connectors.disable") : t("projectSettings.connectors.enable")}
+            </Button>
+          ) : null}
+        </div>
+      </div>
+    </div>
   );
 }
 
