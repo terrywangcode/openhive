@@ -359,6 +359,7 @@ function OperationalActionInspector({
   const auditEvents = proposal.audit_events ?? [];
   const change = proposalToChangeRecord(proposal, projectId);
   const reviewable = !!proposal.change_id && !archived;
+  const canCreateWorkRun = !archived && proposal.status === "applied" && proposal.action_type.startsWith("start_work_run");
   const outcomeMutation = useMutation({
     mutationFn: (status: string) => {
       if (!proposal.latest_execution) {
@@ -378,6 +379,15 @@ function OperationalActionInspector({
         queryClient.invalidateQueries({ queryKey: ["operational-actions", projectId] }),
         queryClient.invalidateQueries({ queryKey: ["operational-action", projectId, proposal.proposal_id] }),
       ]);
+    },
+  });
+  const workRunMutation = useMutation({
+    mutationFn: async () => {
+      const intent = await projectsApi.getOperationalActionWorkRunIntent(projectId, proposal.proposal_id);
+      return projectsApi.createWorkRun(projectId, intent.work_run_request);
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["work-runs", projectId] });
     },
   });
 
@@ -414,6 +424,35 @@ function OperationalActionInspector({
             <KeyValue label="Connector" value={actionConnectorLabel(proposal)} />
             <KeyValue label="Local artifact" value={actionArtifactPath(proposal)} />
             <KeyValue label="Preview" value={actionPreview(proposal)} />
+            {proposal.action_type.startsWith("start_work_run") ? (
+              <div className="mt-3 space-y-2">
+                <button
+                  type="button"
+                  className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-60"
+                  disabled={!canCreateWorkRun || workRunMutation.isPending}
+                  onClick={() => workRunMutation.mutate()}
+                >
+                  {workRunMutation.isPending
+                    ? t("exceptions.panel.startWorkRunPending")
+                    : t("exceptions.panel.startWorkRun")}
+                </button>
+                {!canCreateWorkRun ? (
+                  <p className="text-xs leading-5 text-[var(--text-tertiary)]">{t("exceptions.panel.startWorkRunDisabled")}</p>
+                ) : null}
+                {workRunMutation.data ? (
+                  <p className="text-xs leading-5 text-[var(--success-primary)]">
+                    {t("exceptions.panel.startWorkRunSuccess", { id: workRunMutation.data.work_run_id })}
+                  </p>
+                ) : null}
+                {workRunMutation.error ? (
+                  <p className="text-xs leading-5 text-[var(--danger-primary)]">
+                    {workRunMutation.error instanceof Error
+                      ? workRunMutation.error.message
+                      : t("exceptions.panel.startWorkRunFailed")}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
           </Panel>
           <Panel title={t("exceptions.panel.policyTitle")}>
             <KeyValue label="Required role" value={stringValue(proposal.approval_policy?.required_role) || "none"} />

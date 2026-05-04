@@ -16,8 +16,10 @@ const { projectsApi } = vi.hoisted(() => ({
     get: vi.fn(),
     listOperationalActions: vi.fn(),
     getOperationalAction: vi.fn(),
+    getOperationalActionWorkRunIntent: vi.fn(),
     reviewChange: vi.fn(),
     recordOperationalOutcome: vi.fn(),
+    createWorkRun: vi.fn(),
   },
 }));
 
@@ -268,6 +270,48 @@ beforeEach(() => {
     metadata: {},
     observed_at: "2026-05-03T00:02:00Z",
   });
+  projectsApi.getOperationalActionWorkRunIntent.mockResolvedValue({
+    proposal_id: "21",
+    project_id: "proj-123",
+    action_type: "start_work_run_report",
+    source_refs: [{ ref_type: "signal", ref_id: "88", label: "Authorized social feed" }],
+    safety_notes: ["Intent generation does not start a Work Run by itself."],
+    work_run_request: {
+      project_id: "proj-123",
+      requested_by: "dashboard",
+      requested_via_agent_id: "keeper:proj-123",
+      backend: "codex",
+      run_kind: "market_intelligence_report",
+      network_mode: "disabled",
+      prompt: "Generate a cited report.",
+      acceptance_criteria: ["Do not publish."],
+      target_paths: [],
+    },
+  });
+  projectsApi.createWorkRun.mockResolvedValue({
+    work_run_id: "work-run-21",
+    project_id: "proj-123",
+    requested_by: "dashboard",
+    requested_via_agent_id: "keeper:proj-123",
+    backend: "codex",
+    run_kind: "market_intelligence_report",
+    status: "queued",
+    review_status: "not_ready",
+    network_mode: "disabled",
+    recipe_id: null,
+    execution_profile_id: null,
+    workspace_path: null,
+    target_paths: [],
+    prompt: "Generate a cited report.",
+    acceptance_criteria: ["Do not publish."],
+    result_summary: null,
+    artifact_manifest: {},
+    created_at: "2026-05-03T00:06:00Z",
+    started_at: null,
+    finished_at: null,
+    latest_event: null,
+    runtime: null,
+  });
 });
 
 describe("ProjectExceptionsPage", () => {
@@ -366,6 +410,43 @@ describe("ProjectExceptionsPage", () => {
     expect(screen.getByText("market_intelligence · Authorized social feed")).toBeInTheDocument();
     expect(screen.getByText("Analyst requested a deeper source review.")).toBeInTheDocument();
     expect(screen.queryByText(/do-not-render/)).not.toBeInTheDocument();
+  });
+
+  it("starts a Work Run from an approved Work Run proposal through the intent API", async () => {
+    const user = userEvent.setup();
+    const workRunProposal: OperationalActionProposalRecord = {
+      ...marketIntelProposal,
+      action_type: "start_work_run_report",
+      status: "applied",
+      latest_execution: null,
+      latest_outcome: null,
+    };
+    projectsApi.listOperationalActions.mockResolvedValue({
+      total_count: 1,
+      items: [workRunProposal],
+    });
+    projectsApi.getOperationalAction.mockResolvedValue(workRunProposal);
+
+    renderWithClient(<ProjectExceptionsPage />);
+
+    await screen.findAllByText("Generate competitor launch brief");
+    await user.click(screen.getByRole("button", { name: "Start Work Run" }));
+
+    await waitFor(() => {
+      expect(projectsApi.getOperationalActionWorkRunIntent).toHaveBeenCalledWith("proj-123", "21");
+      expect(projectsApi.createWorkRun).toHaveBeenCalledWith("proj-123", {
+        project_id: "proj-123",
+        requested_by: "dashboard",
+        requested_via_agent_id: "keeper:proj-123",
+        backend: "codex",
+        run_kind: "market_intelligence_report",
+        network_mode: "disabled",
+        prompt: "Generate a cited report.",
+        acceptance_criteria: ["Do not publish."],
+        target_paths: [],
+      });
+    });
+    expect(screen.getByText("Work Run started: work-run-21")).toBeInTheDocument();
   });
 });
 
