@@ -1619,6 +1619,77 @@ export interface SignalRecord {
   status: "ignored" | "pending" | "processed";
 }
 
+export interface SkillEvolutionCandidate {
+  agent_id: string;
+  candidate_id: string;
+  candidate_type: string;
+  confidence?: number | null;
+  created_at: string;
+  detail_payload?: PostRunReviewCandidateDetailPayload | null;
+  detail_payload_ref?: string | null;
+  evidence_refs?: SkillEvolutionEvidenceRef[];
+  expired_at?: string | null;
+  expires_at?: string | null;
+  last_reviewed_at?: string | null;
+  project_id: string;
+  rationale?: string | null;
+  review_count?: number;
+  run_id?: string | null;
+  source_message_count?: number;
+  source_tool_result_count?: number;
+  state_classification: string;
+  status: "applied" | "approved" | "expired" | "failed" | "pending" | "rejected";
+  summary: string;
+  target_surface: string;
+  trace_id: string;
+}
+
+export interface SkillEvolutionDecisionRequest {
+  approved: boolean;
+  comment?: string | null;
+}
+
+export interface SkillEvolutionDecisionResult {
+  affected_paths?: string[];
+  candidate_id: string;
+  candidate_type: string;
+  change_id?: string | null;
+  change_status?: "applied" | "approved" | "failed" | "noop" | "pending" | "rejected" | null;
+  commit_hash?: string | null;
+  message: string;
+  requested_decision: "approve" | "reject";
+  result_status: "applied" | "approved" | "failed" | "noop" | "rejected" | "unavailable";
+  reviewed_candidate: SkillEvolutionCandidate;
+}
+
+export interface SkillEvolutionEvidenceRef {
+  excerpt?: string | null;
+  label?: string | null;
+  ref_id: string;
+  ref_type: "conversation_message" | "memory_entry" | "message" | "run_event" | "tool_artifact";
+}
+
+export interface SkillEvolutionQueueSummary {
+  generated_at: string;
+  total_expired?: number;
+  total_pending?: number;
+  total_stale?: number;
+  type_stats?: SkillEvolutionQueueTypeStats[];
+}
+
+export interface SkillEvolutionQueueTypeStats {
+  candidate_type: string;
+  expired_count?: number;
+  failed_count?: number;
+  pending_count?: number;
+  promoted_count?: number;
+  promotion_rate?: number;
+  rejected_count?: number;
+  reviewed_count?: number;
+  stale_count?: number;
+  total_count?: number;
+}
+
 export interface SkippedOrphanedProjectResult {
   message: string;
   project_id: string;
@@ -2317,6 +2388,12 @@ export interface components {
     SetExtensionEnabledRequest: SetExtensionEnabledRequest;
     SetExtensionEnabledResponse: SetExtensionEnabledResponse;
     SignalRecord: SignalRecord;
+    SkillEvolutionCandidate: SkillEvolutionCandidate;
+    SkillEvolutionDecisionRequest: SkillEvolutionDecisionRequest;
+    SkillEvolutionDecisionResult: SkillEvolutionDecisionResult;
+    SkillEvolutionEvidenceRef: SkillEvolutionEvidenceRef;
+    SkillEvolutionQueueSummary: SkillEvolutionQueueSummary;
+    SkillEvolutionQueueTypeStats: SkillEvolutionQueueTypeStats;
     SkippedOrphanedProjectResult: SkippedOrphanedProjectResult;
     SourceBindingCreateRequest: SourceBindingCreateRequest;
     SourceBindingRecord: SourceBindingRecord;
@@ -2723,6 +2800,18 @@ export interface paths {
   };
   "/api/projects/{project_id}/signals": {
     get: { parameters: { path: { project_id: string }; query?: { status?: string | null; limit?: number } }; responses: { 200: { content: { "application/json": SignalRecord[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/skill-evolution/candidates": {
+    get: { parameters: { path: { project_id: string }; query?: { status?: _PostRunReviewCandidateStatus | null; candidate_type?: _PostRunReviewCandidateType | null; run_id?: string | null; limit?: number } }; responses: { 200: { content: { "application/json": SkillEvolutionCandidate[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/skill-evolution/candidates/{candidate_id}": {
+    get: { parameters: { path: { project_id: string; candidate_id: string } }; responses: { 200: { content: { "application/json": SkillEvolutionCandidate } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/skill-evolution/candidates/{candidate_id}/review": {
+    post: { parameters: { path: { project_id: string; candidate_id: string } }; requestBody: { content: { "application/json": SkillEvolutionDecisionRequest } }; responses: { 200: { content: { "application/json": SkillEvolutionDecisionResult } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/skill-evolution/summary": {
+    get: { parameters: { path: { project_id: string } }; responses: { 200: { content: { "application/json": SkillEvolutionQueueSummary } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/skill-policy": {
     get: { parameters: { path: { project_id: string } }; responses: { 200: { content: { "application/json": ProjectSkillPolicyInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };

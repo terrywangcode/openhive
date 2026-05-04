@@ -9630,6 +9630,454 @@
         "title": "SignalRecord",
         "type": "object"
       },
+      "SkillEvolutionCandidate": {
+        "description": "Product-facing Skill Evolution candidate over governed post-run review records.",
+        "properties": {
+          "agent_id": {
+            "title": "Agent Id",
+            "type": "string"
+          },
+          "candidate_id": {
+            "title": "Candidate Id",
+            "type": "string"
+          },
+          "candidate_type": {
+            "title": "Candidate Type",
+            "type": "string"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "detail_payload": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PostRunReviewCandidateDetailPayload"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "detail_payload_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail Payload Ref"
+          },
+          "evidence_refs": {
+            "items": {
+              "$ref": "#/components/schemas/SkillEvolutionEvidenceRef"
+            },
+            "title": "Evidence Refs",
+            "type": "array"
+          },
+          "expired_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expired At"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "last_reviewed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Reviewed At"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "rationale": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rationale"
+          },
+          "review_count": {
+            "default": 0,
+            "title": "Review Count",
+            "type": "integer"
+          },
+          "run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Run Id"
+          },
+          "source_message_count": {
+            "default": 0,
+            "title": "Source Message Count",
+            "type": "integer"
+          },
+          "source_tool_result_count": {
+            "default": 0,
+            "title": "Source Tool Result Count",
+            "type": "integer"
+          },
+          "state_classification": {
+            "title": "State Classification",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "applied",
+              "approved",
+              "expired",
+              "failed",
+              "pending",
+              "rejected"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "string"
+          },
+          "target_surface": {
+            "title": "Target Surface",
+            "type": "string"
+          },
+          "trace_id": {
+            "title": "Trace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_id",
+          "candidate_id",
+          "candidate_type",
+          "created_at",
+          "project_id",
+          "state_classification",
+          "status",
+          "summary",
+          "target_surface",
+          "trace_id"
+        ],
+        "title": "SkillEvolutionCandidate",
+        "type": "object"
+      },
+      "SkillEvolutionDecisionRequest": {
+        "description": "Typed operator review request for one Skill Evolution candidate.",
+        "properties": {
+          "approved": {
+            "title": "Approved",
+            "type": "boolean"
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          }
+        },
+        "required": [
+          "approved"
+        ],
+        "title": "SkillEvolutionDecisionRequest",
+        "type": "object"
+      },
+      "SkillEvolutionDecisionResult": {
+        "description": "Typed operator review outcome for one Skill Evolution candidate.",
+        "properties": {
+          "affected_paths": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Affected Paths",
+            "type": "array"
+          },
+          "candidate_id": {
+            "title": "Candidate Id",
+            "type": "string"
+          },
+          "candidate_type": {
+            "title": "Candidate Type",
+            "type": "string"
+          },
+          "change_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Id"
+          },
+          "change_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "applied",
+                  "approved",
+                  "failed",
+                  "noop",
+                  "pending",
+                  "rejected"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Status"
+          },
+          "commit_hash": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commit Hash"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "requested_decision": {
+            "enum": [
+              "approve",
+              "reject"
+            ],
+            "title": "Requested Decision",
+            "type": "string"
+          },
+          "result_status": {
+            "enum": [
+              "applied",
+              "approved",
+              "failed",
+              "noop",
+              "rejected",
+              "unavailable"
+            ],
+            "title": "Result Status",
+            "type": "string"
+          },
+          "reviewed_candidate": {
+            "$ref": "#/components/schemas/SkillEvolutionCandidate"
+          }
+        },
+        "required": [
+          "candidate_id",
+          "candidate_type",
+          "message",
+          "requested_decision",
+          "result_status",
+          "reviewed_candidate"
+        ],
+        "title": "SkillEvolutionDecisionResult",
+        "type": "object"
+      },
+      "SkillEvolutionEvidenceRef": {
+        "description": "Semantic evidence pointer for one Skill Evolution candidate.",
+        "properties": {
+          "excerpt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excerpt"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "ref_id": {
+            "title": "Ref Id",
+            "type": "string"
+          },
+          "ref_type": {
+            "enum": [
+              "conversation_message",
+              "memory_entry",
+              "message",
+              "run_event",
+              "tool_artifact"
+            ],
+            "title": "Ref Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref_id",
+          "ref_type"
+        ],
+        "title": "SkillEvolutionEvidenceRef",
+        "type": "object"
+      },
+      "SkillEvolutionQueueSummary": {
+        "description": "Project-scoped lifecycle summary for the Skill Evolution review queue.",
+        "properties": {
+          "generated_at": {
+            "format": "date-time",
+            "title": "Generated At",
+            "type": "string"
+          },
+          "total_expired": {
+            "default": 0,
+            "title": "Total Expired",
+            "type": "integer"
+          },
+          "total_pending": {
+            "default": 0,
+            "title": "Total Pending",
+            "type": "integer"
+          },
+          "total_stale": {
+            "default": 0,
+            "title": "Total Stale",
+            "type": "integer"
+          },
+          "type_stats": {
+            "items": {
+              "$ref": "#/components/schemas/SkillEvolutionQueueTypeStats"
+            },
+            "title": "Type Stats",
+            "type": "array"
+          }
+        },
+        "required": [
+          "generated_at"
+        ],
+        "title": "SkillEvolutionQueueSummary",
+        "type": "object"
+      },
+      "SkillEvolutionQueueTypeStats": {
+        "description": "Product-facing lifecycle stats for one Skill Evolution candidate type.",
+        "properties": {
+          "candidate_type": {
+            "title": "Candidate Type",
+            "type": "string"
+          },
+          "expired_count": {
+            "default": 0,
+            "title": "Expired Count",
+            "type": "integer"
+          },
+          "failed_count": {
+            "default": 0,
+            "title": "Failed Count",
+            "type": "integer"
+          },
+          "pending_count": {
+            "default": 0,
+            "title": "Pending Count",
+            "type": "integer"
+          },
+          "promoted_count": {
+            "default": 0,
+            "title": "Promoted Count",
+            "type": "integer"
+          },
+          "promotion_rate": {
+            "default": 0.0,
+            "title": "Promotion Rate",
+            "type": "number"
+          },
+          "rejected_count": {
+            "default": 0,
+            "title": "Rejected Count",
+            "type": "integer"
+          },
+          "reviewed_count": {
+            "default": 0,
+            "title": "Reviewed Count",
+            "type": "integer"
+          },
+          "stale_count": {
+            "default": 0,
+            "title": "Stale Count",
+            "type": "integer"
+          },
+          "total_count": {
+            "default": 0,
+            "title": "Total Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "candidate_type"
+        ],
+        "title": "SkillEvolutionQueueTypeStats",
+        "type": "object"
+      },
       "SkippedOrphanedProjectResult": {
         "description": "One requested project that was skipped during orphaned-project archival.",
         "properties": {
@@ -19274,6 +19722,270 @@
           }
         },
         "summary": "Get Project Signals",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/projects/{project_id}/skill-evolution/candidates": {
+      "get": {
+        "description": "List governed Skill Evolution candidates for one project.",
+        "operationId": "list_project_skill_evolution_candidates_api_projects__project_id__skill_evolution_candidates_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/_PostRunReviewCandidateStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "candidate_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/_PostRunReviewCandidateType"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Candidate Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "run_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Run Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SkillEvolutionCandidate"
+                  },
+                  "title": "Response List Project Skill Evolution Candidates Api Projects  Project Id  Skill Evolution Candidates Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Project Skill Evolution Candidates",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/projects/{project_id}/skill-evolution/candidates/{candidate_id}": {
+      "get": {
+        "description": "Return one governed Skill Evolution candidate for operator review.",
+        "operationId": "get_project_skill_evolution_candidate_api_projects__project_id__skill_evolution_candidates__candidate_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "candidate_id",
+            "required": true,
+            "schema": {
+              "title": "Candidate Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillEvolutionCandidate"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Project Skill Evolution Candidate",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/projects/{project_id}/skill-evolution/candidates/{candidate_id}/review": {
+      "post": {
+        "description": "Approve or reject one governed Skill Evolution candidate.",
+        "operationId": "review_project_skill_evolution_candidate_api_projects__project_id__skill_evolution_candidates__candidate_id__review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "candidate_id",
+            "required": true,
+            "schema": {
+              "title": "Candidate Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillEvolutionDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillEvolutionDecisionResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Review Project Skill Evolution Candidate",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/projects/{project_id}/skill-evolution/summary": {
+      "get": {
+        "description": "Return lifecycle summary for the governed Skill Evolution queue.",
+        "operationId": "get_project_skill_evolution_summary_api_projects__project_id__skill_evolution_summary_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillEvolutionQueueSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Project Skill Evolution Summary",
         "tags": [
           "projects"
         ]

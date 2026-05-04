@@ -749,6 +749,88 @@ class PostRunReviewDecisionResult(BaseModel):
     commit_hash: str | None = None
 
 
+class SkillEvolutionEvidenceRef(PostRunReviewEvidenceRef):
+    """Semantic evidence pointer for one Skill Evolution candidate."""
+
+
+class SkillEvolutionCandidate(BaseModel):
+    """Product-facing Skill Evolution candidate over governed post-run review records."""
+
+    candidate_id: str
+    project_id: str
+    agent_id: str
+    run_id: str | None = None
+    trace_id: str
+    candidate_type: str
+    status: Literal["pending", "approved", "rejected", "applied", "failed", "expired"]
+    state_classification: str
+    summary: str
+    rationale: str | None = None
+    evidence_refs: list[SkillEvolutionEvidenceRef] = Field(default_factory=list)
+    target_surface: str
+    confidence: float | None = None
+    source_message_count: int = 0
+    source_tool_result_count: int = 0
+    review_count: int = 0
+    last_reviewed_at: datetime | None = None
+    expires_at: datetime | None = None
+    expired_at: datetime | None = None
+    detail_payload: PostRunReviewCandidateDetailPayload | None = None
+    detail_payload_ref: str | None = None
+    created_at: datetime
+
+
+class SkillEvolutionQueueTypeStats(BaseModel):
+    """Product-facing lifecycle stats for one Skill Evolution candidate type."""
+
+    candidate_type: str
+    total_count: int = 0
+    pending_count: int = 0
+    reviewed_count: int = 0
+    promoted_count: int = 0
+    rejected_count: int = 0
+    failed_count: int = 0
+    expired_count: int = 0
+    stale_count: int = 0
+    promotion_rate: float = 0.0
+
+
+class SkillEvolutionQueueSummary(BaseModel):
+    """Project-scoped lifecycle summary for the Skill Evolution review queue."""
+
+    generated_at: datetime
+    total_pending: int = 0
+    total_stale: int = 0
+    total_expired: int = 0
+    type_stats: list[SkillEvolutionQueueTypeStats] = Field(default_factory=list)
+
+
+class SkillEvolutionDecisionRequest(BaseModel):
+    """Typed operator review request for one Skill Evolution candidate."""
+
+    approved: bool
+    comment: str | None = Field(default=None, max_length=1000)
+
+
+class SkillEvolutionDecisionResult(BaseModel):
+    """Typed operator review outcome for one Skill Evolution candidate."""
+
+    candidate_id: str
+    candidate_type: str
+    requested_decision: Literal["approve", "reject"]
+    result_status: Literal[
+        "applied", "approved", "rejected", "failed", "noop", "unavailable"
+    ]
+    message: str
+    reviewed_candidate: SkillEvolutionCandidate
+    change_id: str | None = None
+    change_status: (
+        Literal["pending", "approved", "rejected", "applied", "failed", "noop"] | None
+    ) = None
+    affected_paths: list[str] = Field(default_factory=list)
+    commit_hash: str | None = None
+
+
 # ============================================================================
 # Signal Types
 # ============================================================================

@@ -84,6 +84,10 @@ import type {
   UpdateScoutRequest,
   CurrentUser,
   SignalRecord,
+  SkillEvolutionCandidate,
+  SkillEvolutionDecisionRequest,
+  SkillEvolutionDecisionResult,
+  SkillEvolutionQueueSummary,
   InviteCodeInfo,
   KeeperPairingCodeInfo,
   LocalChatRoomDetail,
@@ -3146,6 +3150,47 @@ export const projectsApi = {
     request: PostRunReviewDecisionRequest,
   ): Promise<PostRunReviewDecisionResult> =>
     apiClient.POST("/api/projects/{project_id}/post-run-review/candidates/{candidate_id}/review", {
+      params: { path: { project_id: id, candidate_id: candidateId } },
+      body: request,
+    }),
+
+  listSkillEvolutionCandidates: (
+    id: string,
+    params?: {
+      status?: SkillEvolutionCandidate["status"];
+      candidateType?: SkillEvolutionCandidate["candidate_type"];
+      runId?: string;
+      limit?: number;
+    },
+  ): Promise<SkillEvolutionCandidate[]> =>
+    apiClient.GET("/api/projects/{project_id}/skill-evolution/candidates", {
+      params: {
+        path: { project_id: id },
+        query: {
+          status: params?.status,
+          candidate_type: params?.candidateType,
+          run_id: params?.runId,
+          limit: params?.limit,
+        },
+      },
+    }),
+
+  getSkillEvolutionCandidate: (id: string, candidateId: string): Promise<SkillEvolutionCandidate> =>
+    apiClient.GET("/api/projects/{project_id}/skill-evolution/candidates/{candidate_id}", {
+      params: { path: { project_id: id, candidate_id: candidateId } },
+    }),
+
+  getSkillEvolutionSummary: (id: string): Promise<SkillEvolutionQueueSummary> =>
+    apiClient.GET("/api/projects/{project_id}/skill-evolution/summary", {
+      params: { path: { project_id: id } },
+    }),
+
+  reviewSkillEvolutionCandidate: (
+    id: string,
+    candidateId: string,
+    request: SkillEvolutionDecisionRequest,
+  ): Promise<SkillEvolutionDecisionResult> =>
+    apiClient.POST("/api/projects/{project_id}/skill-evolution/candidates/{candidate_id}/review", {
       params: { path: { project_id: id, candidate_id: candidateId } },
       body: request,
     }),

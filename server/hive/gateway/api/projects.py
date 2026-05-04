@@ -110,6 +110,10 @@ from packages.shared.api_types import (
     RuntimeApprovalResumeResponse,
     ScoutInfo,
     SignalRecord,
+    SkillEvolutionCandidate,
+    SkillEvolutionDecisionRequest,
+    SkillEvolutionDecisionResult,
+    SkillEvolutionQueueSummary,
     SourceBindingCreateRequest,
     SourceBindingRecord,
     SourceBindingUpdateRequest,
@@ -3652,6 +3656,81 @@ async def review_project_post_run_review_candidate(
         requested_decision="reject",
         result_status="rejected",
         message="Continuity note dismissed from the review queue without durable mutation.",
+    )
+
+
+@router.get("/{project_id}/skill-evolution/candidates", response_model=list[SkillEvolutionCandidate])
+async def list_project_skill_evolution_candidates(
+    project_id: str,
+    status: _PostRunReviewCandidateStatus | None = Query(default=None),
+    candidate_type: _PostRunReviewCandidateType | None = Query(default=None),
+    run_id: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """List governed Skill Evolution candidates for one project."""
+    return await list_project_post_run_review_candidates(
+        project_id=project_id,
+        status=status,
+        candidate_type=candidate_type,
+        run_id=run_id,
+        limit=limit,
+        current_user=current_user,
+        session=session,
+    )
+
+
+@router.get("/{project_id}/skill-evolution/candidates/{candidate_id}", response_model=SkillEvolutionCandidate)
+async def get_project_skill_evolution_candidate(
+    project_id: str,
+    candidate_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Return one governed Skill Evolution candidate for operator review."""
+    return await get_project_post_run_review_candidate(
+        project_id=project_id,
+        candidate_id=candidate_id,
+        current_user=current_user,
+        session=session,
+    )
+
+
+@router.get("/{project_id}/skill-evolution/summary", response_model=SkillEvolutionQueueSummary)
+async def get_project_skill_evolution_summary(
+    project_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Return lifecycle summary for the governed Skill Evolution queue."""
+    return await get_project_post_run_review_summary(
+        project_id=project_id,
+        current_user=current_user,
+        session=session,
+    )
+
+
+@router.post(
+    "/{project_id}/skill-evolution/candidates/{candidate_id}/review",
+    response_model=SkillEvolutionDecisionResult,
+)
+async def review_project_skill_evolution_candidate(
+    project_id: str,
+    candidate_id: str,
+    request: SkillEvolutionDecisionRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
+):
+    """Approve or reject one governed Skill Evolution candidate."""
+    return await review_project_post_run_review_candidate(
+        project_id=project_id,
+        candidate_id=candidate_id,
+        request=PostRunReviewDecisionRequest.model_validate(request.model_dump()),
+        current_user=current_user,
+        session=session,
+        workspace=workspace,
     )
 
 
