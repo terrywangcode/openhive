@@ -95,6 +95,8 @@ def test_capability_bundle_assignments_are_project_scoped():
         "operational_action_audit_events",
         "source_bindings",
         "normalized_source_events",
+        "project_entities",
+        "project_entity_aliases",
     ],
 )
 def test_business_operations_tables_are_project_scoped(table: str):

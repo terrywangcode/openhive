@@ -278,6 +278,49 @@ class NormalizedSourceEvent(Base):
 
 
 # ---------------------------------------------------------------------------
+# project entity registry — generic project data for pack-owned semantics
+# ---------------------------------------------------------------------------
+
+
+class ProjectEntity(Base):
+    __tablename__ = "project_entities"
+
+    id = Column(String(64), primary_key=True)
+    project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
+    entity_type = Column(String(64), nullable=False)
+    entity_key = Column(String(128), nullable=False)
+    display_name = Column(Text, nullable=False)
+    attributes = Column(JSONB, nullable=False, default=dict)
+    status = Column(String(32), nullable=False, default="active")
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+    deleted_at = Column(DateTime, nullable=True, default=None)
+
+    __table_args__ = (
+        UniqueConstraint("project_id", "entity_type", "entity_key", name="uq_project_entities_project_type_key"),
+        Index("idx_project_entities_project_type_status", "project_id", "entity_type", "status"),
+    )
+
+
+class ProjectEntityAlias(Base):
+    __tablename__ = "project_entity_aliases"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
+    entity_id = Column(String(64), ForeignKey("project_entities.id"), nullable=False)
+    alias = Column(Text, nullable=False)
+    locale = Column(String(32), nullable=True)
+    source = Column(String(64), nullable=True)
+    created_at = Column(DateTime, server_default=func.now())
+    deleted_at = Column(DateTime, nullable=True, default=None)
+
+    __table_args__ = (
+        UniqueConstraint("project_id", "entity_id", "alias", name="uq_project_entity_aliases_project_entity_alias"),
+        Index("idx_project_entity_aliases_project_alias", "project_id", "alias"),
+    )
+
+
+# ---------------------------------------------------------------------------
 # agent_changes — audit log + rollback support
 # ---------------------------------------------------------------------------
 
