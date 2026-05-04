@@ -2116,6 +2116,119 @@
         "title": "ConnectorInstallationRecord",
         "type": "object"
       },
+      "ConnectorInstallationRequest": {
+        "description": "Install or update a project connector without exposing credentials.",
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/JsonMap"
+          },
+          "connector_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Connector Id",
+            "type": "string"
+          },
+          "status": {
+            "default": "enabled",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "default": "builtin",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connector_id"
+        ],
+        "title": "ConnectorInstallationRequest",
+        "type": "object"
+      },
+      "ConnectorTargetBindingCreateRequest": {
+        "description": "Create one project-scoped target binding for an installed connector.",
+        "properties": {
+          "allowed_actions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed Actions",
+            "type": "array"
+          },
+          "approval_policy": {
+            "$ref": "#/components/schemas/JsonMap"
+          },
+          "binding_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Binding Id"
+          },
+          "capability_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Capability Id",
+            "type": "string"
+          },
+          "connector_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Connector Id",
+            "type": "string"
+          },
+          "credential_ref": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credential Ref"
+          },
+          "display_name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "target_ref": {
+            "$ref": "#/components/schemas/JsonMap"
+          },
+          "target_type": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Target Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "capability_id",
+          "connector_id",
+          "display_name",
+          "target_type"
+        ],
+        "title": "ConnectorTargetBindingCreateRequest",
+        "type": "object"
+      },
       "ConnectorTargetBindingRecord": {
         "description": "Project-scoped connector target binding with credential handles only.",
         "properties": {
@@ -2190,6 +2303,83 @@
           "target_type"
         ],
         "title": "ConnectorTargetBindingRecord",
+        "type": "object"
+      },
+      "ConnectorTargetBindingUpdateRequest": {
+        "description": "Patch one target binding without changing connector/capability identity.",
+        "properties": {
+          "allowed_actions": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allowed Actions"
+          },
+          "approval_policy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonMap"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "credential_ref": {
+            "anyOf": [
+              {
+                "maxLength": 160,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credential Ref"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "target_ref": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonMap"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "ConnectorTargetBindingUpdateRequest",
         "type": "object"
       },
       "ContinuityNoteCandidateDetail": {
@@ -14769,6 +14959,174 @@
           }
         },
         "summary": "Get Project Connectors",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/projects/{project_id}/connectors/installations": {
+      "post": {
+        "description": "Install or update a registered connector for a project. Admin-only.",
+        "operationId": "install_project_connector_api_projects__project_id__connectors_installations_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectorInstallationRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorInstallationRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Install Project Connector",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/projects/{project_id}/connectors/target-bindings": {
+      "post": {
+        "description": "Create a project-scoped connector target binding. Admin-only.",
+        "operationId": "create_project_connector_target_binding_api_projects__project_id__connectors_target_bindings_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectorTargetBindingCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorTargetBindingRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Project Connector Target Binding",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/projects/{project_id}/connectors/target-bindings/{binding_id}": {
+      "patch": {
+        "description": "Patch a project-scoped connector target binding. Admin-only.",
+        "operationId": "update_project_connector_target_binding_api_projects__project_id__connectors_target_bindings__binding_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "binding_id",
+            "required": true,
+            "schema": {
+              "title": "Binding Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectorTargetBindingUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorTargetBindingRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Project Connector Target Binding",
         "tags": [
           "projects"
         ]

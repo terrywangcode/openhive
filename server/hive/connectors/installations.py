@@ -57,6 +57,26 @@ class ConnectorTargetBindingCreate(BaseModel):
         return value
 
 
+class ConnectorTargetBindingUpdate(BaseModel):
+    """Typed partial update for one project-scoped connector target binding."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    target_ref: JsonMap | None = None
+    display_name: str | None = Field(default=None, min_length=1, max_length=128)
+    allowed_actions: list[str] | None = None
+    credential_ref: str | None = Field(default=None, max_length=160)
+    approval_policy: JsonMap | None = None
+    enabled: bool | None = None
+
+    @field_validator("allowed_actions")
+    @classmethod
+    def _validate_allowed_actions(cls, value: list[str] | None) -> list[str] | None:
+        if value is not None and any(not action.strip() for action in value):
+            raise ValueError("allowed_actions entries must be non-empty strings")
+        return value
+
+
 class ConnectorInstallationStore:
     """Persist connector installations and target bindings through ScopedDB."""
 
@@ -151,6 +171,38 @@ class ConnectorInstallationStore:
         if row is None:
             return None
         return _binding_from_row(row)
+
+    async def update_target_binding(
+        self,
+        binding_id: str,
+        request: ConnectorTargetBindingUpdate,
+    ) -> ConnectorTargetBinding | None:
+        """Patch one project-scoped target binding without allowing connector/capability swaps."""
+        existing = await self.db.get_by_id("connector_target_bindings", binding_id)
+        if existing is None:
+            return None
+        connector_id = _required_str(existing.get("connector_id"), "connector id")
+        self._descriptor(connector_id)
+        data: dict[str, object] = {"updated_at": _now_naive()}
+        if request.target_ref is not None:
+            _assert_no_secret_keys(request.target_ref, path="target_ref")
+            data["target_ref"] = request.target_ref
+        if request.display_name is not None:
+            data["display_name"] = request.display_name
+        if request.allowed_actions is not None:
+            data["allowed_actions"] = list(request.allowed_actions)
+        if request.credential_ref is not None:
+            data["credential_ref"] = request.credential_ref
+        if request.approval_policy is not None:
+            _assert_no_secret_keys(request.approval_policy, path="approval_policy")
+            data["approval_policy"] = request.approval_policy
+        if request.enabled is not None:
+            data["enabled"] = request.enabled
+        await self.db.update_one("connector_target_bindings", binding_id, **data)
+        updated = await self.db.get_by_id("connector_target_bindings", binding_id)
+        if updated is None:
+            raise ConnectorInstallationStoreError("Connector target binding update lost scoped row.")
+        return _binding_from_row(updated)
 
     def _descriptor(self, connector_id: str):
         try:

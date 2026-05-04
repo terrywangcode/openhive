@@ -13,6 +13,7 @@ from hive.connectors.installations import (
     ConnectorInstallationStore,
     ConnectorInstallationStoreError,
     ConnectorTargetBindingCreate,
+    ConnectorTargetBindingUpdate,
 )
 from hive.connectors.local_record import (
     LOCAL_RECORD_ALLOWED_ACTION,
@@ -181,3 +182,61 @@ async def test_target_binding_rejects_unknown_capability() -> None:
                 display_name="Wrong capability",
             )
         )
+
+
+@pytest.mark.asyncio
+async def test_update_target_binding_patches_allowed_fields() -> None:
+    db = FakeScopedDB()
+    store = ConnectorInstallationStore(db, build_default_connector_registry())  # type: ignore[arg-type]
+    await store.create_target_binding(
+        ConnectorTargetBindingCreate(
+            binding_id="local_record.ops",
+            connector_id=LOCAL_RECORD_CONNECTOR_ID,
+            capability_id=LOCAL_RECORD_CAPABILITY_ID,
+            target_type="project_workspace",
+            target_ref={"path": "actions/original.md"},
+            display_name="Original target",
+            allowed_actions=[LOCAL_RECORD_ALLOWED_ACTION],
+            enabled=True,
+        )
+    )
+
+    binding = await store.update_target_binding(
+        "local_record.ops",
+        ConnectorTargetBindingUpdate(
+            target_ref={"path": "actions/updated.md"},
+            display_name="Updated target",
+            enabled=False,
+        ),
+    )
+
+    assert binding is not None
+    assert binding.binding_id == "local_record.ops"
+    assert binding.target_ref == {"path": "actions/updated.md"}
+    assert binding.display_name == "Updated target"
+    assert binding.allowed_actions == [LOCAL_RECORD_ALLOWED_ACTION]
+    assert binding.enabled is False
+
+
+@pytest.mark.asyncio
+async def test_update_target_binding_rejects_secret_fields_without_mutation() -> None:
+    db = FakeScopedDB()
+    store = ConnectorInstallationStore(db, build_default_connector_registry())  # type: ignore[arg-type]
+    await store.create_target_binding(
+        ConnectorTargetBindingCreate(
+            binding_id="local_record.ops",
+            connector_id=LOCAL_RECORD_CONNECTOR_ID,
+            capability_id=LOCAL_RECORD_CAPABILITY_ID,
+            target_type="project_workspace",
+            target_ref={"path": "actions/original.md"},
+            display_name="Original target",
+        )
+    )
+
+    with pytest.raises(ConnectorInstallationStoreError, match="credential_ref handles"):
+        await store.update_target_binding(
+            "local_record.ops",
+            ConnectorTargetBindingUpdate(target_ref={"token": "do-not-persist"}),
+        )
+
+    assert db.rows["connector_target_bindings"][0]["target_ref"] == {"path": "actions/original.md"}

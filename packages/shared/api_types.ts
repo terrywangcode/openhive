@@ -349,6 +349,26 @@ export interface ConnectorInstallationRecord {
   version: string;
 }
 
+export interface ConnectorInstallationRequest {
+  config?: JsonMap;
+  connector_id: string;
+  status?: string;
+  version?: string;
+}
+
+export interface ConnectorTargetBindingCreateRequest {
+  allowed_actions?: string[];
+  approval_policy?: JsonMap;
+  binding_id?: string | null;
+  capability_id: string;
+  connector_id: string;
+  credential_ref?: string | null;
+  display_name: string;
+  enabled?: boolean;
+  target_ref?: JsonMap;
+  target_type: string;
+}
+
 export interface ConnectorTargetBindingRecord {
   allowed_actions?: string[];
   approval_policy_ref?: string | null;
@@ -361,6 +381,15 @@ export interface ConnectorTargetBindingRecord {
   project_id: string;
   target_ref?: JsonMap;
   target_type: string;
+}
+
+export interface ConnectorTargetBindingUpdateRequest {
+  allowed_actions?: string[] | null;
+  approval_policy?: JsonMap | null;
+  credential_ref?: string | null;
+  display_name?: string | null;
+  enabled?: boolean | null;
+  target_ref?: JsonMap | null;
 }
 
 export interface ContinuityNoteCandidateDetail {
@@ -1974,7 +2003,10 @@ export interface components {
     ChannelInfo: ChannelInfo;
     ConnectorDescriptorRecord: ConnectorDescriptorRecord;
     ConnectorInstallationRecord: ConnectorInstallationRecord;
+    ConnectorInstallationRequest: ConnectorInstallationRequest;
+    ConnectorTargetBindingCreateRequest: ConnectorTargetBindingCreateRequest;
     ConnectorTargetBindingRecord: ConnectorTargetBindingRecord;
+    ConnectorTargetBindingUpdateRequest: ConnectorTargetBindingUpdateRequest;
     ContinuityNoteCandidateDetail: ContinuityNoteCandidateDetail;
     ConversationMessageItem: ConversationMessageItem;
     ConversationMessagePage: ConversationMessagePage;
@@ -2359,6 +2391,15 @@ export interface paths {
   };
   "/api/projects/{project_id}/connectors": {
     get: { parameters: { path: { project_id: string } }; responses: { 200: { content: { "application/json": ProjectConnectorSettingsInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/connectors/installations": {
+    post: { parameters: { path: { project_id: string } }; requestBody: { content: { "application/json": ConnectorInstallationRequest } }; responses: { 201: { content: { "application/json": ConnectorInstallationRecord } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/connectors/target-bindings": {
+    post: { parameters: { path: { project_id: string } }; requestBody: { content: { "application/json": ConnectorTargetBindingCreateRequest } }; responses: { 201: { content: { "application/json": ConnectorTargetBindingRecord } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/connectors/target-bindings/{binding_id}": {
+    patch: { parameters: { path: { project_id: string; binding_id: string } }; requestBody: { content: { "application/json": ConnectorTargetBindingUpdateRequest } }; responses: { 200: { content: { "application/json": ConnectorTargetBindingRecord } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/dev-tasks": {
     get: { parameters: { path: { project_id: string }; query?: { limit?: number; status?: string | null } }; responses: { 200: { content: { "application/json": packages__shared__api_types__DevTaskInfo[] } }; 422: { content: { "application/json": HTTPValidationError } } } };

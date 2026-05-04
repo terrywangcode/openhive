@@ -23,12 +23,15 @@ def _make_app() -> FastAPI:
 
     app = FastAPI()
     app.include_router(router)
+    session = AsyncMock()
+    session.add = MagicMock()
+    app.state.session = session
 
     async def _user():
         return {"user_id": "admin@example.com", "role": "admin"}
 
     async def _session():
-        yield AsyncMock()
+        yield session
 
     app.dependency_overrides[get_current_user] = _user
     app.dependency_overrides[get_db_session] = _session
@@ -38,6 +41,7 @@ def _make_app() -> FastAPI:
 def _project(project_id: str = "proj1") -> MagicMock:
     project = MagicMock(spec=Project)
     project.id = project_id
+    project.name = "Project One"
     project.pm_user_id = "admin@example.com"
     project.status = "active"
     return project
@@ -110,3 +114,124 @@ def test_project_connectors_lists_registry_and_scoped_bindings() -> None:
     assert payload["target_bindings"][0]["binding_id"] == "local_record.default"
     assert payload["target_bindings"][0]["credential_ref"] == "credential-handle://local-record"
     assert "raw secrets" in payload["boundary_notes"][0]
+
+
+def test_install_project_connector_returns_record_and_audits() -> None:
+    app = _make_app()
+    client = TestClient(app, raise_server_exceptions=True)
+    fake_store = MagicMock()
+    fake_store.install_connector = AsyncMock(
+        return_value={
+            "id": "conn_inst_1",
+            "project_id": "proj1",
+            "connector_id": LOCAL_RECORD_CONNECTOR_ID,
+            "version": "builtin",
+            "status": "enabled",
+            "installed_by": "admin@example.com",
+            "installed_at": datetime(2026, 5, 4, 9, 0, tzinfo=UTC),
+            "config": {"mode": "workspace"},
+            "created_at": datetime(2026, 5, 4, 9, 1, tzinfo=UTC),
+            "updated_at": datetime(2026, 5, 4, 9, 2, tzinfo=UTC),
+        }
+    )
+
+    with (
+        patch("hive.gateway.api.projects._get_project_for_user", AsyncMock(return_value=_project())),
+        patch("hive.gateway.api.projects._build_connector_installation_store", return_value=fake_store),
+    ):
+        response = client.post(
+            "/api/projects/proj1/connectors/installations",
+            json={"connector_id": LOCAL_RECORD_CONNECTOR_ID, "config": {"mode": "workspace"}},
+        )
+
+    assert response.status_code == 201
+    assert response.json()["connector_id"] == LOCAL_RECORD_CONNECTOR_ID
+    assert app.state.session.add.called
+    assert app.state.session.commit.await_count == 1
+    request = fake_store.install_connector.call_args.args[0]
+    assert request.connector_id == LOCAL_RECORD_CONNECTOR_ID
+    assert request.installed_by == "admin@example.com"
+
+
+def test_create_project_connector_target_binding_returns_record() -> None:
+    app = _make_app()
+    client = TestClient(app, raise_server_exceptions=True)
+    fake_store = MagicMock()
+    fake_store.create_target_binding = AsyncMock(
+        return_value=ConnectorTargetBinding(
+            binding_id="local_record.default",
+            project_id="proj1",
+            connector_id=LOCAL_RECORD_CONNECTOR_ID,
+            capability_id=LOCAL_RECORD_CAPABILITY_ID,
+            target_type="project_workspace",
+            target_ref={"path": "actions/customer-signal-triage.md"},
+            display_name="Project action log",
+            allowed_actions=[LOCAL_RECORD_ALLOWED_ACTION],
+            credential_ref="credential-handle://local-record",
+            enabled=True,
+        )
+    )
+
+    with (
+        patch("hive.gateway.api.projects._get_project_for_user", AsyncMock(return_value=_project())),
+        patch("hive.gateway.api.projects._build_connector_installation_store", return_value=fake_store),
+    ):
+        response = client.post(
+            "/api/projects/proj1/connectors/target-bindings",
+            json={
+                "binding_id": "local_record.default",
+                "connector_id": LOCAL_RECORD_CONNECTOR_ID,
+                "capability_id": LOCAL_RECORD_CAPABILITY_ID,
+                "target_type": "project_workspace",
+                "target_ref": {"path": "actions/customer-signal-triage.md"},
+                "display_name": "Project action log",
+                "allowed_actions": [LOCAL_RECORD_ALLOWED_ACTION],
+                "credential_ref": "credential-handle://local-record",
+            },
+        )
+
+    assert response.status_code == 201
+    payload = response.json()
+    assert payload["binding_id"] == "local_record.default"
+    assert payload["target_ref"] == {"path": "actions/customer-signal-triage.md"}
+    assert app.state.session.add.called
+    request = fake_store.create_target_binding.call_args.args[0]
+    assert request.connector_id == LOCAL_RECORD_CONNECTOR_ID
+    assert request.credential_ref == "credential-handle://local-record"
+
+
+def test_update_project_connector_target_binding_patches_record() -> None:
+    app = _make_app()
+    client = TestClient(app, raise_server_exceptions=True)
+    fake_store = MagicMock()
+    fake_store.update_target_binding = AsyncMock(
+        return_value=ConnectorTargetBinding(
+            binding_id="local_record.default",
+            project_id="proj1",
+            connector_id=LOCAL_RECORD_CONNECTOR_ID,
+            capability_id=LOCAL_RECORD_CAPABILITY_ID,
+            target_type="project_workspace",
+            target_ref={"path": "actions/updated.md"},
+            display_name="Updated action log",
+            allowed_actions=[LOCAL_RECORD_ALLOWED_ACTION],
+            credential_ref=None,
+            enabled=False,
+        )
+    )
+
+    with (
+        patch("hive.gateway.api.projects._get_project_for_user", AsyncMock(return_value=_project())),
+        patch("hive.gateway.api.projects._build_connector_installation_store", return_value=fake_store),
+    ):
+        response = client.patch(
+            "/api/projects/proj1/connectors/target-bindings/local_record.default",
+            json={"display_name": "Updated action log", "enabled": False},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["enabled"] is False
+    assert app.state.session.add.called
+    binding_id, request = fake_store.update_target_binding.call_args.args
+    assert binding_id == "local_record.default"
+    assert request.display_name == "Updated action log"
+    assert request.enabled is False

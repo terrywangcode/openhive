@@ -34,7 +34,10 @@ from packages.shared.api_types import (
     ChannelInfo,
     ConnectorDescriptorRecord,
     ConnectorInstallationRecord,
+    ConnectorInstallationRequest,
+    ConnectorTargetBindingCreateRequest,
     ConnectorTargetBindingRecord,
+    ConnectorTargetBindingUpdateRequest,
     ContinuityNoteCandidateDetail,
     ConversationMessageItem,
     ConversationMessagePage,
@@ -135,7 +138,13 @@ from hive.agent.scope import AgentScope
 from hive.agent.tools.scout_tools import send_message_fired
 from hive.channels.models import ConversationKind, InboundMessage
 from hive.config import load_group_config, load_project_config
-from hive.connectors.installations import ConnectorInstallationStore
+from hive.connectors.installations import (
+    ConnectorInstallationCreate,
+    ConnectorInstallationStore,
+    ConnectorInstallationStoreError,
+    ConnectorTargetBindingCreate,
+    ConnectorTargetBindingUpdate,
+)
 from hive.connectors.local_record import build_default_connector_registry
 from hive.connectors.models import ConnectorDescriptor, ConnectorTargetBinding
 from hive.db.models import (
@@ -2766,6 +2775,167 @@ async def get_project_connectors(
     )
 
 
+@router.post("/{project_id}/connectors/installations", response_model=ConnectorInstallationRecord, status_code=201)
+async def install_project_connector(
+    project_id: str,
+    request: ConnectorInstallationRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Install or update a registered connector for a project. Admin-only."""
+    project = await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Project connector installation",
+    )
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Only admins may update project connectors")
+    store = _build_connector_installation_store(project_id=project_id, session=session)
+    try:
+        row = await store.install_connector(
+            ConnectorInstallationCreate(
+                connector_id=request.connector_id,
+                version=request.version,
+                status=request.status,
+                installed_by=str(current_user.get("user_id") or current_user.get("username") or ""),
+                config=request.config,
+            )
+        )
+    except ConnectorInstallationStoreError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _write_project_connector_audit_event(
+        session=session,
+        current_user=current_user,
+        project=project,
+        event_type="connector_installed",
+        payload={
+            "connector_id": request.connector_id,
+            "version": request.version,
+            "status": request.status,
+            "installation_id": str(row.get("id") or ""),
+        },
+    )
+    await session.commit()
+    return _serialize_connector_installation_row(row)
+
+
+@router.post(
+    "/{project_id}/connectors/target-bindings",
+    response_model=ConnectorTargetBindingRecord,
+    status_code=201,
+)
+async def create_project_connector_target_binding(
+    project_id: str,
+    request: ConnectorTargetBindingCreateRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Create a project-scoped connector target binding. Admin-only."""
+    project = await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Project connector target binding creation",
+    )
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Only admins may update project connectors")
+    store = _build_connector_installation_store(project_id=project_id, session=session)
+    try:
+        binding = await store.create_target_binding(
+            ConnectorTargetBindingCreate(
+                binding_id=request.binding_id,
+                connector_id=request.connector_id,
+                capability_id=request.capability_id,
+                target_type=request.target_type,
+                target_ref=request.target_ref,
+                display_name=request.display_name,
+                allowed_actions=list(request.allowed_actions),
+                credential_ref=request.credential_ref,
+                approval_policy=request.approval_policy,
+                enabled=request.enabled,
+            )
+        )
+    except ConnectorInstallationStoreError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _write_project_connector_audit_event(
+        session=session,
+        current_user=current_user,
+        project=project,
+        event_type="connector_target_binding_created",
+        payload={
+            "binding_id": binding.binding_id,
+            "connector_id": binding.connector_id,
+            "capability_id": binding.capability_id,
+            "target_type": binding.target_type,
+            "display_name": binding.display_name,
+            "enabled": binding.enabled,
+            "credential_ref": binding.credential_ref,
+        },
+    )
+    await session.commit()
+    return _serialize_connector_target_binding(binding)
+
+
+@router.patch(
+    "/{project_id}/connectors/target-bindings/{binding_id}",
+    response_model=ConnectorTargetBindingRecord,
+)
+async def update_project_connector_target_binding(
+    project_id: str,
+    binding_id: str,
+    request: ConnectorTargetBindingUpdateRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Patch a project-scoped connector target binding. Admin-only."""
+    project = await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Project connector target binding update",
+    )
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Only admins may update project connectors")
+    store = _build_connector_installation_store(project_id=project_id, session=session)
+    try:
+        binding = await store.update_target_binding(
+            binding_id,
+            ConnectorTargetBindingUpdate(
+                target_ref=request.target_ref,
+                display_name=request.display_name,
+                allowed_actions=request.allowed_actions,
+                credential_ref=request.credential_ref,
+                approval_policy=request.approval_policy,
+                enabled=request.enabled,
+            ),
+        )
+    except ConnectorInstallationStoreError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if binding is None:
+        raise HTTPException(status_code=404, detail="Connector target binding not found")
+    _write_project_connector_audit_event(
+        session=session,
+        current_user=current_user,
+        project=project,
+        event_type="connector_target_binding_updated",
+        payload={
+            "binding_id": binding.binding_id,
+            "connector_id": binding.connector_id,
+            "capability_id": binding.capability_id,
+            "target_type": binding.target_type,
+            "display_name": binding.display_name,
+            "enabled": binding.enabled,
+            "credential_ref": binding.credential_ref,
+        },
+    )
+    await session.commit()
+    return _serialize_connector_target_binding(binding)
+
+
 @router.get("/{project_id}/post-run-review/candidates", response_model=list[PostRunReviewCandidate])
 async def list_project_post_run_review_candidates(
     project_id: str,
@@ -3304,6 +3474,42 @@ def _write_project_skill_evolution_audit_event(
             triggered_by=actor_role,
             approved_by=actor_user_id or None,
             status=status,
+        )
+    )
+
+
+def _write_project_connector_audit_event(
+    *,
+    session: AsyncSession,
+    current_user: dict,
+    project: Project,
+    event_type: str,
+    payload: Mapping[str, object],
+) -> None:
+    actor_role = current_user.get("role") or ("admin" if current_user.get("is_admin") else "pm")
+    actor_user_id = current_user.get("user_id", "")
+    project_row = _as_project_row(project)
+    session.add(
+        AgentChange(
+            project_id=project_row.id,
+            agent_id="gateway:connectors",
+            change_type="config_update",
+            description=f"{event_type.replace('_', ' ').capitalize()} for project {project_row.id!r}.",
+            diff_content=json.dumps(
+                {
+                    **dict(payload),
+                    "event_type": event_type,
+                    "project_id": project_row.id,
+                    "project_name": project_row.name,
+                    "actor_role": actor_role,
+                    "actor_user_id": actor_user_id,
+                },
+                ensure_ascii=False,
+                sort_keys=True,
+            )[:2000],
+            triggered_by=actor_role,
+            approved_by=actor_user_id or None,
+            status="applied",
         )
     )
 

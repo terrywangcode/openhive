@@ -445,6 +445,41 @@ class ConnectorTargetBindingRecord(BaseModel):
     enabled: bool = True
 
 
+class ConnectorInstallationRequest(BaseModel):
+    """Install or update a project connector without exposing credentials."""
+
+    connector_id: str = Field(min_length=1, max_length=128)
+    version: str = Field(default="builtin", min_length=1, max_length=64)
+    status: str = Field(default="enabled", min_length=1, max_length=32)
+    config: JsonMap = Field(default_factory=dict)
+
+
+class ConnectorTargetBindingCreateRequest(BaseModel):
+    """Create one project-scoped target binding for an installed connector."""
+
+    binding_id: str | None = Field(default=None, min_length=1, max_length=64)
+    connector_id: str = Field(min_length=1, max_length=128)
+    capability_id: str = Field(min_length=1, max_length=128)
+    target_type: str = Field(min_length=1, max_length=64)
+    target_ref: JsonMap = Field(default_factory=dict)
+    display_name: str = Field(min_length=1, max_length=128)
+    allowed_actions: list[str] = Field(default_factory=list)
+    credential_ref: str | None = Field(default=None, max_length=160)
+    approval_policy: JsonMap = Field(default_factory=dict)
+    enabled: bool = True
+
+
+class ConnectorTargetBindingUpdateRequest(BaseModel):
+    """Patch one target binding without changing connector/capability identity."""
+
+    target_ref: JsonMap | None = None
+    display_name: str | None = Field(default=None, min_length=1, max_length=128)
+    allowed_actions: list[str] | None = None
+    credential_ref: str | None = Field(default=None, max_length=160)
+    approval_policy: JsonMap | None = None
+    enabled: bool | None = None
+
+
 class ProjectConnectorSettingsInfo(BaseModel):
     """Registered connectors and scoped project binding state."""
 
