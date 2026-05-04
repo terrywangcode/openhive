@@ -38,6 +38,7 @@ from hive.db.models import (
     NormalizedSourceEvent,
     OperationalActionAuditEvent,
     OperationalActionExecution,
+    OperationalActionOutcome,
     OperationalActionProposal,
     OperationalFinding,
     PlatformAuthorizedUser,
@@ -95,6 +96,7 @@ _TABLE_MAP: dict[str, Any] = {
     "operational_action_proposals": OperationalActionProposal,
     "operational_action_executions": OperationalActionExecution,
     "operational_action_audit_events": OperationalActionAuditEvent,
+    "operational_action_outcomes": OperationalActionOutcome,
 }
 
 # Tables that are scoped by project_id
@@ -125,6 +127,7 @@ _PROJECT_SCOPED = {
     "operational_action_proposals",
     "operational_action_executions",
     "operational_action_audit_events",
+    "operational_action_outcomes",
 }
 
 # Tables that are additionally scoped by group_id (Scout-level isolation)

@@ -455,6 +455,37 @@ class OperationalActionAuditEvent(Base):
     )
 
 
+class OperationalActionOutcome(Base):
+    __tablename__ = "operational_action_outcomes"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
+    proposal_id = Column(BigInteger, ForeignKey("operational_action_proposals.id"), nullable=True)
+    execution_id = Column(BigInteger, ForeignKey("operational_action_executions.id"), nullable=True)
+    connector_id = Column(String(128), nullable=True)
+    outcome_key = Column(String(160), nullable=False)
+    status = Column(String(32), nullable=False)
+    summary = Column(Text, nullable=True)
+    observed_by = Column(String(128), nullable=True)
+    observed_at = Column(DateTime, nullable=False)
+    source = Column(String(64), nullable=False, default="manual")
+    external_ref = Column(JSONB, nullable=True)
+    sync_status = Column(String(32), nullable=False, default="not_synced")
+    sync_error = Column(Text, nullable=True)
+    last_synced_at = Column(DateTime, nullable=True)
+    extra = Column("metadata", JSONB, nullable=False, default=dict)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("project_id", "outcome_key", name="uq_operational_action_outcomes_project_key"),
+        Index("idx_operational_action_outcomes_project_status_created", "project_id", "status", "created_at"),
+        Index("idx_operational_action_outcomes_project_connector", "project_id", "connector_id"),
+        Index("idx_operational_action_outcomes_project_execution", "project_id", "execution_id"),
+        Index("idx_operational_action_outcomes_project_proposal", "project_id", "proposal_id"),
+    )
+
+
 # ---------------------------------------------------------------------------
 # platform_ai_config — admin-managed AI profiles and defaults
 # ---------------------------------------------------------------------------
