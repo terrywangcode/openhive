@@ -119,7 +119,7 @@ describe("PromptTestsPage", () => {
     renderWithClient(<PromptTestsPage />);
 
     expect(await screen.findByRole("heading", { name: "Archived project inspection only" })).toBeInTheDocument();
-    expect(screen.getByText("Prompt review is unavailable for archived projects")).toBeInTheDocument();
+    expect(screen.getByText("Skill Evolution is unavailable for archived projects")).toBeInTheDocument();
     expect(projectsApi.getPromptReviewConfig).not.toHaveBeenCalled();
     expect(projectsApi.listPromptTests).not.toHaveBeenCalled();
   });
@@ -131,9 +131,9 @@ describe("PromptTestsPage", () => {
       "href",
       "/projects/proj-123/runs",
     );
-    expect(screen.getByRole("link", { name: "Open dev tasks" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Open Work Runs" })).toHaveAttribute(
       "href",
-      "/projects/proj-123/dev-tasks",
+      "/projects/proj-123/work-runs",
     );
     expect(screen.getByRole("link", { name: "Open configuration" })).toHaveAttribute(
       "href",

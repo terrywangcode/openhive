@@ -250,17 +250,17 @@ describe("ProjectDevTasksPage", () => {
     renderWithClient(<ProjectDevTasksPage />);
 
     expect(await screen.findByRole("heading", { name: "Archived project inspection only" })).toBeInTheDocument();
-    expect(screen.getByText("Dev-task approvals are unavailable for archived projects")).toBeInTheDocument();
+    expect(screen.getByText("Work Run approvals are unavailable for archived projects")).toBeInTheDocument();
     expect(projectsApi.listDevTasks).not.toHaveBeenCalled();
   });
 
   it("renders the selected awaiting-approval task with evidence previews", async () => {
     renderWithClient(<ProjectDevTasksPage />);
 
-    expect(await screen.findByRole("heading", { name: "Dev tasks" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open prompt review" })).toHaveAttribute(
+    expect(await screen.findByRole("heading", { name: "Work Runs" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Skill Evolution" })).toHaveAttribute(
       "href",
-      "/projects/proj-123/prompts",
+      "/projects/proj-123/skill-evolution",
     );
     expect(screen.getByRole("link", { name: "Open runs" })).toHaveAttribute(
       "href",

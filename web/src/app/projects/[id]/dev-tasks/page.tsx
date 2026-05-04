@@ -136,7 +136,7 @@ export default function ProjectDevTasksPage() {
         subtitle={t("devTasks.page.subtitle")}
         actions={(
           <>
-            <ActionLink href={`/projects/${projectId}/prompts`} variant="subtle" className="flex-1 justify-center sm:flex-none">
+            <ActionLink href={`/projects/${projectId}/skill-evolution`} variant="subtle" className="flex-1 justify-center sm:flex-none">
               {t("devTasks.page.openPrompts")}
             </ActionLink>
             <ActionLink href={`/projects/${projectId}/runs`} variant="subtle" className="flex-1 justify-center sm:flex-none">
@@ -260,7 +260,7 @@ export default function ProjectDevTasksPage() {
       subtitle={t("devTasks.page.subtitle")}
       actions={(
         <>
-          <ActionLink href={`/projects/${projectId}/prompts`} variant="subtle" className="flex-1 justify-center sm:flex-none">
+          <ActionLink href={`/projects/${projectId}/skill-evolution`} variant="subtle" className="flex-1 justify-center sm:flex-none">
             {t("devTasks.page.openPrompts")}
           </ActionLink>
           <ActionLink href={`/projects/${projectId}/runs`} variant="subtle" className="flex-1 justify-center sm:flex-none">
@@ -293,7 +293,7 @@ export default function ProjectDevTasksPage() {
             description={t("devTasks.panel.emptyDescription")}
             actions={(
               <>
-                <ActionLink href={`/projects/${projectId}/prompts`} variant="accent">
+                <ActionLink href={`/projects/${projectId}/skill-evolution`} variant="accent">
                   {t("devTasks.page.openPrompts")}
                 </ActionLink>
                 <ActionLink href={`/projects/${projectId}/local-chat`} variant="subtle">

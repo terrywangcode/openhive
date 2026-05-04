@@ -41,9 +41,9 @@ export function ProjectWorkspaceTabs({
       ? [{
         label: t("workspace.group.govern"),
         items: [
-          { label: t("workspace.tabs.exceptions"), href: `${basePath}/exceptions`, active: pathname.startsWith(`${basePath}/exceptions`) },
-          { label: t("workspace.tabs.prompts"), href: `${basePath}/prompts`, active: pathname.startsWith(`${basePath}/prompts`) },
-          { label: t("workspace.tabs.devTasks"), href: `${basePath}/dev-tasks`, active: pathname.startsWith(`${basePath}/dev-tasks`) },
+          { label: t("workspace.tabs.exceptions"), href: `${basePath}/action-inbox`, active: pathname.startsWith(`${basePath}/action-inbox`) || pathname.startsWith(`${basePath}/exceptions`) },
+          { label: t("workspace.tabs.prompts"), href: `${basePath}/skill-evolution`, active: pathname.startsWith(`${basePath}/skill-evolution`) || pathname.startsWith(`${basePath}/prompts`) },
+          { label: t("workspace.tabs.devTasks"), href: `${basePath}/work-runs`, active: pathname.startsWith(`${basePath}/work-runs`) || pathname.startsWith(`${basePath}/dev-tasks`) },
         ],
       }]
       : []),

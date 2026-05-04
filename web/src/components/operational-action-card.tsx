@@ -216,7 +216,7 @@ export function parseOperationalActionMetadata(input: unknown): OperationalActio
         requiresApproval: proposedAction.requires_approval !== false,
       },
       display: {
-        inboxTitle: asNonEmptyString(display.inbox_title) ?? "Exceptions Inbox",
+        inboxTitle: asNonEmptyString(display.inbox_title) ?? "Action Inbox",
         subjectLabel: asNonEmptyString(display.subject_label) ?? "Subject",
         actionLabel: asNonEmptyString(display.action_label) ?? "Proposed action",
       },

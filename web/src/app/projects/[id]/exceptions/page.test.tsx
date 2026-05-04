@@ -136,7 +136,7 @@ describe("ProjectExceptionsPage", () => {
   it("renders operational evidence, policy, and approval controls", async () => {
     renderWithClient(<ProjectExceptionsPage />);
 
-    expect(await screen.findByRole("heading", { name: "Exceptions workspace" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Action Inbox" })).toBeInTheDocument();
     expect((await screen.findAllByText("Notify CSM and create escalation note")).length).toBeGreaterThan(0);
     expect(screen.getByText("The renewal window is short.")).toBeInTheDocument();
     expect(screen.getByText("Operator approval is required before this action can execute.")).toBeInTheDocument();

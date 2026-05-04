@@ -207,7 +207,7 @@ export default function PromptTestsPage() {
           <ActionLink href={`/projects/${projectId}/runs`} variant="subtle" className="flex-1 justify-center sm:flex-none">
             {t("promptReview.page.openRuns")}
           </ActionLink>
-          <ActionLink href={`/projects/${projectId}/dev-tasks`} variant="subtle" className="flex-1 justify-center sm:flex-none">
+          <ActionLink href={`/projects/${projectId}/work-runs`} variant="subtle" className="flex-1 justify-center sm:flex-none">
             {t("promptReview.page.openDevTasks")}
           </ActionLink>
           <ActionLink href={`/projects/${projectId}/settings`} variant="subtle" className="flex-1 justify-center sm:flex-none">
