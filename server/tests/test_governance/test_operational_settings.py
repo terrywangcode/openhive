@@ -28,7 +28,10 @@ def test_operational_action_settings_resolve_enabled_packs_and_boundary_notes() 
     )
 
     enabled = {pack.pack_id for pack in response.packs if pack.enabled}
+    pack_counts = {pack.pack_id: pack.rule_count for pack in response.packs}
     assert enabled == {"customer_signal_triage"}
+    assert pack_counts["customer_signal_triage"] > 0
+    assert pack_counts["market_intelligence"] > 0
     assert response.policy.required_role == "admin"
     assert response.policy.connector_mode == "local_record_only"
     assert response.policy.external_writeback_enabled is False

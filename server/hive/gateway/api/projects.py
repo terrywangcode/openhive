@@ -205,7 +205,13 @@ from hive.errors import ConfigError, NotFoundError
 from hive.extensions.policy import normalize_platform_extension_entitlement_rights
 from hive.governance.approval_results import ToolApprovalResult, ToolApprovalStatus
 from hive.governance.change_control import GovernedChangeService
-from hive.governance.operational_actions import list_demo_pack_ids, load_demo_pack, parse_operational_action_metadata
+from hive.governance.operational_actions import (
+    DemoPackError,
+    list_operational_pack_ids,
+    load_demo_pack,
+    load_operational_pack,
+    parse_operational_action_metadata,
+)
 from hive.governance.operational_outcomes import (
     OperationalOutcomeError,
     OperationalOutcomeStore,
@@ -3889,15 +3895,15 @@ def _build_operational_action_settings_response(
 ) -> ProjectOperationalActionSettingsInfo:
     enabled_pack_ids = _enabled_operational_pack_ids(project_config)
     packs: list[OperationalActionPackSetting] = []
-    for pack_id in list_demo_pack_ids():
-        pack = load_demo_pack(pack_id)
+    for pack_id in list_operational_pack_ids():
+        pack = load_operational_pack(pack_id)
         packs.append(
             OperationalActionPackSetting(
                 pack_id=pack.id,
                 display_name=pack.display_name,
                 enabled=pack.id in enabled_pack_ids,
-                rule_count=len(pack.exception_rules),
-                sample_signal_count=len(pack.sample_signals),
+                rule_count=len(pack.rules),
+                sample_signal_count=_operational_pack_sample_signal_count(pack_id),
             )
         )
     return ProjectOperationalActionSettingsInfo(
@@ -3917,10 +3923,17 @@ def _build_operational_action_settings_response(
     )
 
 
+def _operational_pack_sample_signal_count(pack_id: str) -> int:
+    try:
+        return len(load_demo_pack(pack_id).sample_signals)
+    except DemoPackError:
+        return 0
+
+
 def _serialize_operational_action_settings_update(
     request: ProjectOperationalActionSettingsUpdateRequest,
 ) -> dict[str, object]:
-    available = set(list_demo_pack_ids())
+    available = set(list_operational_pack_ids())
     unknown = sorted({pack_id for pack_id in request.enabled_pack_ids if pack_id not in available})
     if unknown:
         raise HTTPException(status_code=400, detail=f"Unknown operational action pack(s): {', '.join(unknown)}")
