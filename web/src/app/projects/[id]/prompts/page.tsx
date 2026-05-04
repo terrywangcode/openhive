@@ -20,10 +20,10 @@ import {
   partitionReviewCandidates,
 } from "../project-detail-client-page";
 import type {
-  PostRunReviewCandidate,
-  PostRunReviewDecisionResult,
   PromptReviewConfig,
   PromptReviewStepCandidate,
+  SkillEvolutionCandidate,
+  SkillEvolutionDecisionResult,
 } from "@/types/api";
 
 export default function PromptTestsPage() {
@@ -35,7 +35,7 @@ export default function PromptTestsPage() {
   const [candidateMessage, setCandidateMessage] = useState<string | null>(null);
   const [candidateError, setCandidateError] = useState<string | null>(null);
   const [selectedReviewCandidateId, setSelectedReviewCandidateId] = useState<string | null>(null);
-  const [reviewActionResult, setReviewActionResult] = useState<PostRunReviewDecisionResult | null>(null);
+  const [reviewActionResult, setReviewActionResult] = useState<SkillEvolutionDecisionResult | null>(null);
   const [reviewActionError, setReviewActionError] = useState<string | null>(null);
   const { t } = useDashboardLanguage();
 
@@ -61,8 +61,8 @@ export default function PromptTestsPage() {
     isPending: reviewCandidatesPending,
     error: reviewCandidatesError,
   } = useQuery({
-    queryKey: ["skill-evolution", projectId, "post-run-review", "candidates"],
-    queryFn: () => projectsApi.listPostRunReviewCandidates(projectId, { limit: 12 }),
+    queryKey: ["skill-evolution", projectId, "candidates"],
+    queryFn: () => projectsApi.listSkillEvolutionCandidates(projectId, { limit: 12 }),
     enabled: !!project && project.status !== "archived",
   });
 
@@ -143,12 +143,12 @@ export default function PromptTestsPage() {
 
   const reviewCandidateMutation = useMutation({
     mutationFn: ({ candidateId, approved }: { candidateId: string; approved: boolean }) =>
-      projectsApi.reviewPostRunReviewCandidate(projectId, candidateId, { approved }),
+      projectsApi.reviewSkillEvolutionCandidate(projectId, candidateId, { approved }),
     onSuccess: async (result) => {
       setReviewActionResult(result);
       setReviewActionError(null);
       setSelectedReviewCandidateId(result.reviewed_candidate.candidate_id);
-      await queryClient.invalidateQueries({ queryKey: ["skill-evolution", projectId, "post-run-review"] });
+      await queryClient.invalidateQueries({ queryKey: ["skill-evolution", projectId] });
     },
     onError: (error) => {
       setReviewActionResult(null);
@@ -381,13 +381,13 @@ function SkillEvolutionReviewCandidates({
   onReject,
 }: {
   projectId: string;
-  items: PostRunReviewCandidate[];
-  activeCandidate: PostRunReviewCandidate | null;
+  items: SkillEvolutionCandidate[];
+  activeCandidate: SkillEvolutionCandidate | null;
   selectedCandidateId: string | null;
-  actionResult: PostRunReviewDecisionResult | null;
+  actionResult: SkillEvolutionDecisionResult | null;
   actionError: string | null;
   acting: boolean;
-  onSelectCandidate: (item: PostRunReviewCandidate) => void;
+  onSelectCandidate: (item: SkillEvolutionCandidate) => void;
   onApprove: (candidateId: string) => void;
   onReject: (candidateId: string) => void;
 }) {

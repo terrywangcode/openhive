@@ -32,11 +32,16 @@ import type {
   PostRunReviewCandidate,
   PostRunReviewDecisionResult,
   ScoutInfo,
+  SkillEvolutionCandidate,
+  SkillEvolutionDecisionResult,
 } from "@/types/api";
 
 const SKILL_PREVIEW_COUNT = 4;
 
-export function partitionReviewCandidates(items: PostRunReviewCandidate[]) {
+type ReviewQueueCandidate = PostRunReviewCandidate | SkillEvolutionCandidate;
+type ReviewQueueActionResult = PostRunReviewDecisionResult | SkillEvolutionDecisionResult;
+
+export function partitionReviewCandidates<T extends ReviewQueueCandidate>(items: T[]) {
   return {
     actionable: items.filter((item) => item.candidate_type !== "continuity_note"),
     continuity: items.filter((item) => item.candidate_type === "continuity_note"),
@@ -53,7 +58,7 @@ function createReviewQueueColumns({
   t: ReturnType<typeof useDashboardLanguage>["t"];
   activeCandidateId: string | null;
   onReview: (candidateId: string) => void;
-}): DataTableColumn<PostRunReviewCandidate>[] {
+}): DataTableColumn<ReviewQueueCandidate>[] {
   return [
     {
       key: "summary",
@@ -1404,9 +1409,9 @@ export function MobileReviewQueueList({
   activeCandidateId,
   onReview,
 }: {
-  items: PostRunReviewCandidate[];
+  items: ReviewQueueCandidate[];
   activeCandidateId: string | null;
-  onReview: (item: PostRunReviewCandidate) => void;
+  onReview: (item: ReviewQueueCandidate) => void;
 }) {
   const { language, t } = useDashboardLanguage();
 
@@ -1468,9 +1473,9 @@ export function ReviewQueueDetailPanel({
   onReject,
   readOnly = false,
 }: {
-  item: PostRunReviewCandidate;
+  item: ReviewQueueCandidate;
   projectId: string;
-  actionResult: PostRunReviewDecisionResult | null;
+  actionResult: ReviewQueueActionResult | null;
   actionError: string | null;
   acting: boolean;
   onApprove: () => void;
@@ -1750,7 +1755,7 @@ function DetailCard({
 }
 
 function getReviewCandidateStatusTone(
-  status: PostRunReviewCandidate["status"],
+  status: ReviewQueueCandidate["status"],
 ): "success" | "warning" | "danger" | "info" | "neutral" {
   switch (status) {
     case "pending":
@@ -1769,7 +1774,7 @@ function getReviewCandidateStatusTone(
 }
 
 function getReviewCandidateTypeTone(
-  candidateType: PostRunReviewCandidate["candidate_type"],
+  candidateType: string,
 ): "accent" | "info" | "neutral" {
   switch (candidateType) {
     case "durable_fact":
@@ -1783,22 +1788,22 @@ function getReviewCandidateTypeTone(
 }
 
 function formatReviewCandidateTypeLabel(
-  candidateType: PostRunReviewCandidate["candidate_type"],
+  candidateType: string,
   t: ReturnType<typeof useDashboardLanguage>["t"],
 ) {
-  const labels: Record<PostRunReviewCandidate["candidate_type"], string> = {
+  const labels: Record<string, string> = {
     durable_fact: t("projectOverview.reviewQueue.type.durableFact"),
     installed_skill_patch: t("projectOverview.reviewQueue.type.installedSkillPatch"),
     continuity_note: t("projectOverview.reviewQueue.type.continuityNote"),
   };
-  return labels[candidateType];
+  return labels[candidateType] ?? candidateType.replace(/_/g, " ");
 }
 
 function formatReviewCandidateStatusLabel(
-  status: PostRunReviewCandidate["status"],
+  status: ReviewQueueCandidate["status"],
   t: ReturnType<typeof useDashboardLanguage>["t"],
 ) {
-  const labels: Record<PostRunReviewCandidate["status"], string> = {
+  const labels: Record<ReviewQueueCandidate["status"], string> = {
     pending: t("projectOverview.reviewQueue.status.pending"),
     approved: t("projectOverview.reviewQueue.status.approved"),
     rejected: t("projectOverview.reviewQueue.status.rejected"),
@@ -1810,7 +1815,7 @@ function formatReviewCandidateStatusLabel(
 }
 
 function formatReviewCandidateTargetLabel(
-  item: PostRunReviewCandidate,
+  item: ReviewQueueCandidate,
   t: ReturnType<typeof useDashboardLanguage>["t"],
 ) {
   if (item.detail_payload?.payload_type === "durable_fact") {
@@ -1831,7 +1836,7 @@ function formatOptionalDateTime(
 }
 
 function getReviewCandidateDetailDescription(
-  item: PostRunReviewCandidate,
+  item: ReviewQueueCandidate,
   t: ReturnType<typeof useDashboardLanguage>["t"],
 ) {
   if (item.candidate_type === "durable_fact") {
@@ -1844,7 +1849,7 @@ function getReviewCandidateDetailDescription(
 }
 
 function getReviewActionHelpText(
-  item: PostRunReviewCandidate,
+  item: ReviewQueueCandidate,
   t: ReturnType<typeof useDashboardLanguage>["t"],
 ) {
   if (item.status !== "pending") {
@@ -1860,7 +1865,7 @@ function getReviewActionHelpText(
 }
 
 function getApproveActionLabel(
-  item: PostRunReviewCandidate,
+  item: ReviewQueueCandidate,
   t: ReturnType<typeof useDashboardLanguage>["t"],
 ) {
   if (item.candidate_type === "continuity_note") {
@@ -1870,7 +1875,7 @@ function getApproveActionLabel(
 }
 
 function getRejectActionLabel(
-  item: PostRunReviewCandidate,
+  item: ReviewQueueCandidate,
   t: ReturnType<typeof useDashboardLanguage>["t"],
 ) {
   return item.candidate_type === "continuity_note"
@@ -1879,7 +1884,7 @@ function getRejectActionLabel(
 }
 
 function getReviewActionAvailability(
-  item: PostRunReviewCandidate,
+  item: ReviewQueueCandidate,
   t: ReturnType<typeof useDashboardLanguage>["t"],
 ) {
   if (item.status !== "pending") {
@@ -1904,7 +1909,7 @@ function getReviewActionAvailability(
 }
 
 function renderCandidateDetailCards(
-  item: PostRunReviewCandidate,
+  item: ReviewQueueCandidate,
   language: ReturnType<typeof useDashboardLanguage>["language"],
   t: ReturnType<typeof useDashboardLanguage>["t"],
 ) {

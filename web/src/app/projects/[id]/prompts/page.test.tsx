@@ -5,10 +5,10 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import PromptTestsPage from "./page";
 import type {
-  PostRunReviewCandidate,
   ProjectDetail,
   PromptReviewConfig,
   PromptTestRecord,
+  SkillEvolutionCandidate,
 } from "@/types/api";
 
 vi.mock("next/navigation", () => ({
@@ -25,8 +25,8 @@ const { projectsApi } = vi.hoisted(() => ({
     listPromptTests: vi.fn(),
     approvePromptTest: vi.fn(),
     rejectPromptTest: vi.fn(),
-    listPostRunReviewCandidates: vi.fn(),
-    reviewPostRunReviewCandidate: vi.fn(),
+    listSkillEvolutionCandidates: vi.fn(),
+    reviewSkillEvolutionCandidate: vi.fn(),
   },
 }));
 
@@ -83,7 +83,7 @@ const promptConfig: PromptReviewConfig = {
   ],
 };
 
-const skillPatchCandidate: PostRunReviewCandidate = {
+const skillPatchCandidate: SkillEvolutionCandidate = {
   candidate_id: "candidate-skill",
   project_id: "proj-123",
   agent_id: "keeper:proj-123",
@@ -130,8 +130,8 @@ describe("PromptTestsPage", () => {
     projectsApi.listPromptTests.mockReset();
     projectsApi.approvePromptTest.mockReset();
     projectsApi.rejectPromptTest.mockReset();
-    projectsApi.listPostRunReviewCandidates.mockReset();
-    projectsApi.reviewPostRunReviewCandidate.mockReset();
+    projectsApi.listSkillEvolutionCandidates.mockReset();
+    projectsApi.reviewSkillEvolutionCandidate.mockReset();
 
     projectsApi.get.mockResolvedValue(project);
     projectsApi.getPromptReviewConfig.mockResolvedValue(promptConfig);
@@ -153,8 +153,8 @@ describe("PromptTestsPage", () => {
     projectsApi.listPromptTests.mockResolvedValue([promptTest]);
     projectsApi.approvePromptTest.mockResolvedValue(promptTest);
     projectsApi.rejectPromptTest.mockResolvedValue({ ...promptTest, status: "rejected" });
-    projectsApi.listPostRunReviewCandidates.mockResolvedValue([]);
-    projectsApi.reviewPostRunReviewCandidate.mockResolvedValue({
+    projectsApi.listSkillEvolutionCandidates.mockResolvedValue([]);
+    projectsApi.reviewSkillEvolutionCandidate.mockResolvedValue({
       affected_paths: ["agents/keeper__proj-123/skills/briefing-writer/SKILL.md"],
       candidate_id: "candidate-skill",
       candidate_type: "installed_skill_patch",
@@ -186,7 +186,7 @@ describe("PromptTestsPage", () => {
     expect(screen.getByText("Skill Evolution is unavailable for archived projects")).toBeInTheDocument();
     expect(projectsApi.getPromptReviewConfig).not.toHaveBeenCalled();
     expect(projectsApi.listPromptTests).not.toHaveBeenCalled();
-    expect(projectsApi.listPostRunReviewCandidates).not.toHaveBeenCalled();
+    expect(projectsApi.listSkillEvolutionCandidates).not.toHaveBeenCalled();
   });
 
   it("exposes governance and recovery actions from the prompt review page", async () => {
@@ -247,7 +247,7 @@ describe("PromptTestsPage", () => {
 
   it("surfaces installed skill patch candidates in Skill Evolution review", async () => {
     const user = userEvent.setup();
-    projectsApi.listPostRunReviewCandidates.mockResolvedValue([skillPatchCandidate]);
+    projectsApi.listSkillEvolutionCandidates.mockResolvedValue([skillPatchCandidate]);
 
     renderWithClient(<PromptTestsPage />);
 
@@ -260,7 +260,7 @@ describe("PromptTestsPage", () => {
     await user.click(screen.getByRole("button", { name: "Approve & apply" }));
 
     await waitFor(() => {
-      expect(projectsApi.reviewPostRunReviewCandidate).toHaveBeenCalledWith(
+      expect(projectsApi.reviewSkillEvolutionCandidate).toHaveBeenCalledWith(
         "proj-123",
         "candidate-skill",
         { approved: true },
