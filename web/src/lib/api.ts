@@ -93,6 +93,7 @@ import type {
   OperationalActionExecutionPage,
   OperationalActionProposalPage,
   OperationalActionProposalRecord,
+  OperationalActionWorkRunIntent,
   OperationalFindingPage,
   OperationalOutcomeRecord,
   OperationalOutcomeUpdateRequest,
@@ -2933,6 +2934,14 @@ export const projectsApi = {
     proposalId: string,
   ): Promise<OperationalActionProposalRecord> =>
     apiClient.GET("/api/projects/{project_id}/operational-actions/{proposal_id}", {
+      params: { path: { project_id: id, proposal_id: proposalId } },
+    }),
+
+  getOperationalActionWorkRunIntent: (
+    id: string,
+    proposalId: string,
+  ): Promise<OperationalActionWorkRunIntent> =>
+    apiClient.GET("/api/projects/{project_id}/operational-actions/{proposal_id}/work-run-intent", {
       params: { path: { project_id: id, proposal_id: proposalId } },
     }),
 

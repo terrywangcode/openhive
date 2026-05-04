@@ -72,6 +72,7 @@ from packages.shared.api_types import (
     OperationalActionExecutionRecord,
     OperationalActionProposalPage,
     OperationalActionProposalRecord,
+    OperationalActionWorkRunIntent,
     OperationalFindingPage,
     OperationalFindingRecord,
     OperationalOutcomeRecord,
@@ -254,6 +255,7 @@ from hive.runtime.post_run_review import (
 from hive.runtime.post_run_review import (
     ReviewEvidenceRef as RuntimeReviewEvidenceRef,
 )
+from hive.security.memory_sanitizer import MemorySanitizer
 from hive.skills.assignments import SkillAssignment
 from hive.skills.backfill import InstalledSkillBackfillService
 from hive.skills.evolution import (
@@ -1596,6 +1598,131 @@ def _serialize_legacy_operational_change_row(row: Mapping[str, object]) -> Opera
     )
 
 
+def _build_operational_action_work_run_intent(
+    *,
+    proposal: OperationalActionProposalRecord,
+    project_id: str,
+    current_user: Mapping[str, object],
+) -> OperationalActionWorkRunIntent:
+    payload = proposal.payload
+    run_kind = _optional_non_empty_string(payload.get("run_kind"))
+    if run_kind is None or not proposal.action_type.startswith("start_work_run"):
+        raise HTTPException(status_code=409, detail="Operational action is not a Work Run trigger proposal.")
+    artifact_kind = _optional_non_empty_string(payload.get("artifact_kind")) or "artifact"
+    recipe_id = _optional_non_empty_string(payload.get("recipe_id"))
+    execution_profile_id = _optional_non_empty_string(payload.get("execution_profile_id"))
+    source_refs = _operational_finding_source_refs(proposal)
+    prompt = _sanitized_work_run_prompt(
+        proposal=proposal,
+        run_kind=run_kind,
+        artifact_kind=artifact_kind,
+        source_refs=source_refs,
+    )
+    return OperationalActionWorkRunIntent(
+        proposal_id=proposal.proposal_id,
+        project_id=project_id,
+        action_type=proposal.action_type,
+        work_run_request=WorkRunCreateRequest(
+            project_id=project_id,
+            requested_by=_current_user_identifier(current_user),
+            requested_via_agent_id=f"keeper:{project_id}",
+            backend="codex",
+            run_kind=run_kind,
+            network_mode="disabled",
+            recipe_id=recipe_id,
+            execution_profile_id=execution_profile_id,
+            target_paths=[],
+            prompt=prompt,
+            acceptance_criteria=[
+                f"Create a reviewable {artifact_kind} artifact for the requested Work Run.",
+                "Preserve cited source references from the operational finding.",
+                "Do not publish, message, or write to external systems from this Work Run.",
+                "Leave any publish or external action as a separate governed proposal.",
+            ],
+        ),
+        source_refs=source_refs,
+        safety_notes=[
+            "Intent generation does not start a Work Run by itself.",
+            "Work Runs use network_mode=disabled by default.",
+            "Publishing remains a separate approval and connector target-binding step.",
+        ],
+    )
+
+
+def _sanitized_work_run_prompt(
+    *,
+    proposal: OperationalActionProposalRecord,
+    run_kind: str,
+    artifact_kind: str,
+    source_refs: list[JsonMap],
+) -> str:
+    finding = proposal.finding
+    subject = finding.subject if finding else {}
+    subject_label = _optional_non_empty_string(subject.get("label")) or "Unspecified subject"
+    subject_kind = _optional_non_empty_string(subject.get("kind")) or "generic"
+    ref_lines = [
+        (
+            f"- {str(ref.get('label') or 'Source ref')} "
+            f"({str(ref.get('ref_type') or 'ref')}:{str(ref.get('ref_id') or '')})"
+        )
+        for ref in source_refs
+    ]
+    if not ref_lines:
+        ref_lines = ["- No source refs were provided; state this limitation in the artifact."]
+    prompt = "\n".join(
+        [
+            f"Run kind: {run_kind}",
+            f"Artifact kind: {artifact_kind}",
+            f"Operational proposal: {proposal.title}",
+            f"Proposal summary: {proposal.summary}",
+            f"Finding: {finding.title if finding else proposal.title}",
+            f"Finding summary: {finding.summary if finding else proposal.summary}",
+            f"Subject: {subject_label} ({subject_kind})",
+            "",
+            "Source refs to cite:",
+            *ref_lines,
+            "",
+            "Produce a concise, cited draft artifact for human review.",
+            "Do not publish, send messages, create external records, or mutate external systems.",
+        ]
+    )
+    return MemorySanitizer().sanitize(prompt)
+
+
+def _operational_finding_source_refs(proposal: OperationalActionProposalRecord) -> list[JsonMap]:
+    finding = proposal.finding
+    if finding is None:
+        return []
+    refs = finding.evidence.get("refs")
+    if not isinstance(refs, list):
+        return []
+    safe_refs: list[JsonMap] = []
+    for ref in refs:
+        if not isinstance(ref, Mapping):
+            continue
+        safe_refs.append(
+            {
+                "ref_type": str(ref.get("ref_type") or "ref"),
+                "ref_id": str(ref.get("ref_id") or ""),
+                "label": str(ref.get("label") or ""),
+            }
+        )
+    return safe_refs
+
+
+def _optional_non_empty_string(value: object) -> str | None:
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return None
+
+
+def _current_user_identifier(current_user: Mapping[str, object]) -> str:
+    value = current_user.get("user_id") or current_user.get("username") or current_user.get("email")
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return "dashboard"
+
+
 def _required_project_api_int(value: object, label: str) -> int:
     if isinstance(value, bool):
         raise HTTPException(status_code=500, detail=f"{label} must be an integer")
@@ -2743,6 +2870,32 @@ async def get_project_operational_action(
                 return _serialize_legacy_operational_change_row(row)
         raise HTTPException(status_code=404, detail="Operational action not found")
     return await _serialize_operational_proposal_row(proposal, store, include_audit=True)
+
+
+@router.get(
+    "/{project_id}/operational-actions/{proposal_id}/work-run-intent",
+    response_model=OperationalActionWorkRunIntent,
+)
+async def get_project_operational_action_work_run_intent(
+    project_id: str,
+    proposal_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Build a safe Work Run creation intent from a governed operational action proposal."""
+    await _get_project_for_user(project_id, current_user, session)
+    if proposal_id.startswith("change:"):
+        raise HTTPException(status_code=409, detail="Legacy operational changes cannot create Work Run intents.")
+    store = _build_operational_action_store(project_id=project_id, session=session)
+    proposal = await store.get_proposal(_required_project_api_int(proposal_id, "proposal id"))
+    if proposal is None:
+        raise HTTPException(status_code=404, detail="Operational action not found")
+    serialized = await _serialize_operational_proposal_row(proposal, store, include_audit=True)
+    return _build_operational_action_work_run_intent(
+        proposal=serialized,
+        project_id=project_id,
+        current_user=current_user,
+    )
 
 
 @router.get("/{project_id}/operational-findings", response_model=OperationalFindingPage)

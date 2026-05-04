@@ -2249,6 +2249,17 @@ class WorkRunCreateRequest(BaseModel):
     workspace_archive_b64: str | None = None
 
 
+class OperationalActionWorkRunIntent(BaseModel):
+    """Safe Work Run creation intent derived from a governed operational action."""
+
+    proposal_id: str
+    project_id: str
+    action_type: str
+    work_run_request: WorkRunCreateRequest
+    source_refs: list[JsonMap] = Field(default_factory=list)
+    safety_notes: list[str] = Field(default_factory=list)
+
+
 class WorkRunInfo(BaseModel):
     """Semantic Work Run view over existing sandbox task records."""
 

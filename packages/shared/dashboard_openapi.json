@@ -5304,6 +5304,48 @@
         "title": "OperationalActionProposalRecord",
         "type": "object"
       },
+      "OperationalActionWorkRunIntent": {
+        "description": "Safe Work Run creation intent derived from a governed operational action.",
+        "properties": {
+          "action_type": {
+            "title": "Action Type",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "proposal_id": {
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "safety_notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Safety Notes",
+            "type": "array"
+          },
+          "source_refs": {
+            "items": {
+              "$ref": "#/components/schemas/JsonMap"
+            },
+            "title": "Source Refs",
+            "type": "array"
+          },
+          "work_run_request": {
+            "$ref": "#/components/schemas/WorkRunCreateRequest"
+          }
+        },
+        "required": [
+          "action_type",
+          "project_id",
+          "proposal_id",
+          "work_run_request"
+        ],
+        "title": "OperationalActionWorkRunIntent",
+        "type": "object"
+      },
       "OperationalFindingPage": {
         "description": "Paginated operational finding records.",
         "properties": {
@@ -17110,6 +17152,58 @@
           }
         },
         "summary": "Get Project Operational Action",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/projects/{project_id}/operational-actions/{proposal_id}/work-run-intent": {
+      "get": {
+        "description": "Build a safe Work Run creation intent from a governed operational action proposal.",
+        "operationId": "get_project_operational_action_work_run_intent_api_projects__project_id__operational_actions__proposal_id__work_run_intent_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationalActionWorkRunIntent"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Project Operational Action Work Run Intent",
         "tags": [
           "projects"
         ]
