@@ -15,6 +15,10 @@ from hive.connectors.feishu_source import (
 )
 from hive.connectors.source import (
     NormalizedSignalIngestionService,
+    SourceBindingCreate,
+    SourceBindingStore,
+    SourceBindingStoreError,
+    SourceBindingUpdate,
     SourceIngestionError,
 )
 
@@ -37,6 +41,12 @@ class FakeScopedDB:
             if all(row.get(key) == value for key, value in scoped_filters.items())
         ]
 
+    async def get_by_id(self, table: str, row_id: object) -> dict[str, Any] | None:
+        for row in self.rows[table]:
+            if row.get("id") == row_id and row.get("project_id") == self.scope.project_id:
+                return row
+        return None
+
     async def insert(self, table: str, **data: object) -> dict[str, Any]:
         row = {"project_id": self.scope.project_id, **data}
         if table in self.next_ids:
@@ -44,6 +54,12 @@ class FakeScopedDB:
             self.next_ids[table] += 1
         self.rows[table].append(row)
         return row
+
+    async def update_one(self, table: str, row_id: object, **data: object) -> None:
+        row = await self.get_by_id(table, row_id)
+        if row is None:
+            raise AssertionError(f"missing {table} row {row_id}")
+        row.update(data)
 
 
 def _feishu_message(message_id: str = "om_123", text: str = " Need help before renewal. ") -> InboundMessage:
@@ -181,3 +197,54 @@ async def test_signal_project_must_match_scoped_db_project() -> None:
 
     with pytest.raises(SourceIngestionError, match="project does not match"):
         await NormalizedSignalIngestionService(db).ingest(signal)
+
+
+@pytest.mark.asyncio
+async def test_source_binding_store_creates_lists_and_updates_binding() -> None:
+    db = FakeScopedDB()
+    store = SourceBindingStore(db)  # type: ignore[arg-type]
+
+    created = await store.create_binding(
+        SourceBindingCreate(
+            binding_id="binding_1",
+            connector_id=FEISHU_GROUP_MESSAGE_SOURCE_CONNECTOR_ID,
+            source_type="group_message",
+            external_ref={"chat_id": "oc_group_1"},
+            display_name="Customer group",
+            pack_ids=["customer_signal_triage", "customer_signal_triage"],
+            entity_hint_config={"subject_kind": "customer"},
+        )
+    )
+    created_pack_ids = list(created["pack_ids"])
+    updated = await store.update_binding(
+        "binding_1",
+        SourceBindingUpdate(
+            display_name="Renamed customer group",
+            pack_ids=["customer_signal_triage", "policy_monitor"],
+            enabled=False,
+        ),
+    )
+
+    assert created["id"] == "binding_1"
+    assert created_pack_ids == ["customer_signal_triage"]
+    assert updated is not None
+    assert updated["display_name"] == "Renamed customer group"
+    assert updated["pack_ids"] == ["customer_signal_triage", "policy_monitor"]
+    assert updated["enabled"] is False
+    assert [row["id"] for row in await store.list_bindings()] == ["binding_1"]
+    assert await store.list_bindings(enabled=True) == []
+
+
+@pytest.mark.asyncio
+async def test_source_binding_store_rejects_secret_like_external_ref() -> None:
+    db = FakeScopedDB()
+
+    with pytest.raises(SourceBindingStoreError, match="credential handles"):
+        await SourceBindingStore(db).create_binding(  # type: ignore[arg-type]
+            SourceBindingCreate(
+                connector_id="fixture.source",
+                source_type="fixture",
+                external_ref={"api_token": "do-not-store"},
+                display_name="Unsafe source",
+            )
+        )

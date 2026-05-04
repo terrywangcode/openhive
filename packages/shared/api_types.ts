@@ -1129,6 +1129,7 @@ export interface ProjectConnectorSettingsInfo {
   boundary_notes?: string[];
   connectors?: ConnectorDescriptorRecord[];
   installations?: ConnectorInstallationRecord[];
+  source_bindings?: SourceBindingRecord[];
   target_bindings?: ConnectorTargetBindingRecord[];
 }
 
@@ -1623,6 +1624,40 @@ export interface SkippedOrphanedProjectResult {
   project_id: string;
   project_name?: string | null;
   reason: "already_archived" | "not_active" | "not_currently_orphaned" | "project_not_found" | "runtime_config_present";
+}
+
+export interface SourceBindingCreateRequest {
+  binding_id?: string | null;
+  connector_id: string;
+  display_name: string;
+  enabled?: boolean;
+  entity_hint_config?: JsonMap;
+  external_ref?: JsonMap;
+  pack_ids?: string[];
+  source_type: string;
+}
+
+export interface SourceBindingRecord {
+  binding_id: string;
+  connector_id: string;
+  created_at?: string | null;
+  display_name: string;
+  enabled?: boolean;
+  entity_hint_config?: JsonMap;
+  external_ref?: JsonMap;
+  pack_ids?: string[];
+  project_id: string;
+  source_type: string;
+  updated_at?: string | null;
+}
+
+export interface SourceBindingUpdateRequest {
+  display_name?: string | null;
+  enabled?: boolean | null;
+  entity_hint_config?: JsonMap | null;
+  external_ref?: JsonMap | null;
+  pack_ids?: string[] | null;
+  source_type?: string | null;
 }
 
 export interface SpanDetail {
@@ -2283,6 +2318,9 @@ export interface components {
     SetExtensionEnabledResponse: SetExtensionEnabledResponse;
     SignalRecord: SignalRecord;
     SkippedOrphanedProjectResult: SkippedOrphanedProjectResult;
+    SourceBindingCreateRequest: SourceBindingCreateRequest;
+    SourceBindingRecord: SourceBindingRecord;
+    SourceBindingUpdateRequest: SourceBindingUpdateRequest;
     SpanDetail: SpanDetail;
     SyncMarketplaceSourceResponse: SyncMarketplaceSourceResponse;
     TemplateInfo: TemplateInfo;
@@ -2535,6 +2573,12 @@ export interface paths {
   };
   "/api/projects/{project_id}/connectors/installations": {
     post: { parameters: { path: { project_id: string } }; requestBody: { content: { "application/json": ConnectorInstallationRequest } }; responses: { 201: { content: { "application/json": ConnectorInstallationRecord } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/connectors/source-bindings": {
+    post: { parameters: { path: { project_id: string } }; requestBody: { content: { "application/json": SourceBindingCreateRequest } }; responses: { 201: { content: { "application/json": SourceBindingRecord } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/connectors/source-bindings/{binding_id}": {
+    patch: { parameters: { path: { project_id: string; binding_id: string } }; requestBody: { content: { "application/json": SourceBindingUpdateRequest } }; responses: { 200: { content: { "application/json": SourceBindingRecord } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/connectors/target-bindings": {
     post: { parameters: { path: { project_id: string } }; requestBody: { content: { "application/json": ConnectorTargetBindingCreateRequest } }; responses: { 201: { content: { "application/json": ConnectorTargetBindingRecord } }; 422: { content: { "application/json": HTTPValidationError } } } };

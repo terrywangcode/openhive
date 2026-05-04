@@ -119,6 +119,9 @@ import type {
   PromptTestRecord,
   ResetPasswordRequest,
   ReissueActivationResponse,
+  SourceBindingCreateRequest,
+  SourceBindingRecord,
+  SourceBindingUpdateRequest,
   RuntimeApprovalResumeRequest,
   RuntimeApprovalResumeResponse,
   UpdateUserStatusRequest,
@@ -3033,6 +3036,25 @@ export const projectsApi = {
     request: ConnectorTargetBindingUpdateRequest,
   ): Promise<ConnectorTargetBindingRecord> =>
     apiClient.PATCH("/api/projects/{project_id}/connectors/target-bindings/{binding_id}", {
+      params: { path: { project_id: id, binding_id: bindingId } },
+      body: request,
+    }),
+
+  createSourceBinding: (
+    id: string,
+    request: SourceBindingCreateRequest,
+  ): Promise<SourceBindingRecord> =>
+    apiClient.POST("/api/projects/{project_id}/connectors/source-bindings", {
+      params: { path: { project_id: id } },
+      body: request,
+    }),
+
+  updateSourceBinding: (
+    id: string,
+    bindingId: string,
+    request: SourceBindingUpdateRequest,
+  ): Promise<SourceBindingRecord> =>
+    apiClient.PATCH("/api/projects/{project_id}/connectors/source-bindings/{binding_id}", {
       params: { path: { project_id: id, binding_id: bindingId } },
       body: request,
     }),

@@ -84,10 +84,29 @@ def test_project_connectors_lists_registry_and_scoped_bindings() -> None:
             )
         ]
     )
+    fake_source_store = MagicMock()
+    fake_source_store.list_bindings = AsyncMock(
+        return_value=[
+            {
+                "id": "source_binding_1",
+                "project_id": "proj1",
+                "connector_id": "fixture.source",
+                "source_type": "market_signal",
+                "external_ref": {"feed_id": "fixture-feed"},
+                "display_name": "Fixture market feed",
+                "pack_ids": ["market_intelligence"],
+                "entity_hint_config": {"subject_kind": "product"},
+                "enabled": True,
+                "created_at": datetime(2026, 5, 4, 9, 3, tzinfo=UTC),
+                "updated_at": datetime(2026, 5, 4, 9, 4, tzinfo=UTC),
+            }
+        ]
+    )
 
     with (
         patch("hive.gateway.api.projects._get_project_for_user", AsyncMock(return_value=_project())),
         patch("hive.gateway.api.projects._build_connector_installation_store", return_value=fake_store),
+        patch("hive.gateway.api.projects._build_source_binding_store", return_value=fake_source_store),
     ):
         response = client.get("/api/projects/proj1/connectors")
 
@@ -113,7 +132,23 @@ def test_project_connectors_lists_registry_and_scoped_bindings() -> None:
     ]
     assert payload["target_bindings"][0]["binding_id"] == "local_record.default"
     assert payload["target_bindings"][0]["credential_ref"] == "credential-handle://local-record"
+    assert payload["source_bindings"] == [
+        {
+            "binding_id": "source_binding_1",
+            "project_id": "proj1",
+            "connector_id": "fixture.source",
+            "source_type": "market_signal",
+            "external_ref": {"feed_id": "fixture-feed"},
+            "display_name": "Fixture market feed",
+            "pack_ids": ["market_intelligence"],
+            "entity_hint_config": {"subject_kind": "product"},
+            "enabled": True,
+            "created_at": "2026-05-04T09:03:00Z",
+            "updated_at": "2026-05-04T09:04:00Z",
+        }
+    ]
     assert "raw secrets" in payload["boundary_notes"][0]
+    assert "without invoking models" in payload["boundary_notes"][1]
 
 
 def test_install_project_connector_returns_record_and_audits() -> None:
@@ -234,4 +269,113 @@ def test_update_project_connector_target_binding_patches_record() -> None:
     binding_id, request = fake_store.update_target_binding.call_args.args
     assert binding_id == "local_record.default"
     assert request.display_name == "Updated action log"
+    assert request.enabled is False
+
+
+def test_create_project_source_binding_returns_record_and_audits() -> None:
+    app = _make_app()
+    client = TestClient(app, raise_server_exceptions=True)
+    fake_store = MagicMock()
+    fake_store.create_binding = AsyncMock(
+        return_value={
+            "id": "source_binding_1",
+            "project_id": "proj1",
+            "connector_id": "fixture.source",
+            "source_type": "market_signal",
+            "external_ref": {"feed_id": "fixture-feed"},
+            "display_name": "Fixture market feed",
+            "pack_ids": ["market_intelligence"],
+            "entity_hint_config": {"subject_kind": "product"},
+            "enabled": True,
+            "created_at": datetime(2026, 5, 4, 9, 3, tzinfo=UTC),
+            "updated_at": datetime(2026, 5, 4, 9, 4, tzinfo=UTC),
+        }
+    )
+
+    with (
+        patch("hive.gateway.api.projects._get_project_for_user", AsyncMock(return_value=_project())),
+        patch("hive.gateway.api.projects._build_source_binding_store", return_value=fake_store),
+    ):
+        response = client.post(
+            "/api/projects/proj1/connectors/source-bindings",
+            json={
+                "binding_id": "source_binding_1",
+                "connector_id": "fixture.source",
+                "source_type": "market_signal",
+                "external_ref": {"feed_id": "fixture-feed"},
+                "display_name": "Fixture market feed",
+                "pack_ids": ["market_intelligence"],
+                "entity_hint_config": {"subject_kind": "product"},
+            },
+        )
+
+    assert response.status_code == 201
+    payload = response.json()
+    assert payload["binding_id"] == "source_binding_1"
+    assert payload["pack_ids"] == ["market_intelligence"]
+    assert app.state.session.add.called
+    assert app.state.session.commit.await_count == 1
+    request = fake_store.create_binding.call_args.args[0]
+    assert request.connector_id == "fixture.source"
+    assert request.external_ref == {"feed_id": "fixture-feed"}
+
+
+def test_create_project_source_binding_rejects_unknown_pack_id() -> None:
+    app = _make_app()
+    client = TestClient(app, raise_server_exceptions=True)
+    fake_store = MagicMock()
+
+    with (
+        patch("hive.gateway.api.projects._get_project_for_user", AsyncMock(return_value=_project())),
+        patch("hive.gateway.api.projects._build_source_binding_store", return_value=fake_store),
+    ):
+        response = client.post(
+            "/api/projects/proj1/connectors/source-bindings",
+            json={
+                "connector_id": "fixture.source",
+                "source_type": "market_signal",
+                "external_ref": {"feed_id": "fixture-feed"},
+                "display_name": "Fixture market feed",
+                "pack_ids": ["missing_pack"],
+            },
+        )
+
+    assert response.status_code == 400
+    assert "missing_pack" in response.json()["detail"]
+    assert not fake_store.create_binding.called
+
+
+def test_update_project_source_binding_patches_record() -> None:
+    app = _make_app()
+    client = TestClient(app, raise_server_exceptions=True)
+    fake_store = MagicMock()
+    fake_store.update_binding = AsyncMock(
+        return_value={
+            "id": "source_binding_1",
+            "project_id": "proj1",
+            "connector_id": "fixture.source",
+            "source_type": "market_signal",
+            "external_ref": {"feed_id": "fixture-feed"},
+            "display_name": "Disabled market feed",
+            "pack_ids": ["market_intelligence"],
+            "entity_hint_config": {},
+            "enabled": False,
+        }
+    )
+
+    with (
+        patch("hive.gateway.api.projects._get_project_for_user", AsyncMock(return_value=_project())),
+        patch("hive.gateway.api.projects._build_source_binding_store", return_value=fake_store),
+    ):
+        response = client.patch(
+            "/api/projects/proj1/connectors/source-bindings/source_binding_1",
+            json={"display_name": "Disabled market feed", "enabled": False},
+        )
+
+    assert response.status_code == 200
+    assert response.json()["enabled"] is False
+    assert app.state.session.add.called
+    binding_id, request = fake_store.update_binding.call_args.args
+    assert binding_id == "source_binding_1"
+    assert request.display_name == "Disabled market feed"
     assert request.enabled is False

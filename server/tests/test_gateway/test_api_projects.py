@@ -665,6 +665,21 @@ async def test_get_project_detail_allows_archived_read_only_inspection(tmp_path:
         ),
         (
             "POST",
+            "/api/projects/proj1/connectors/source-bindings",
+            {
+                "connector_id": "fixture.source",
+                "source_type": "market_signal",
+                "external_ref": {"feed_id": "fixture-feed"},
+                "display_name": "Fixture market feed",
+            },
+        ),
+        (
+            "PATCH",
+            "/api/projects/proj1/connectors/source-bindings/source_binding_1",
+            {"display_name": "Disabled market feed", "enabled": False},
+        ),
+        (
+            "POST",
             "/api/projects/proj1/skills/install",
             {"target_agent_role": "keeper", "skill_name": "document-reader"},
         ),

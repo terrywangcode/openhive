@@ -110,6 +110,9 @@ from packages.shared.api_types import (
     RuntimeApprovalResumeResponse,
     ScoutInfo,
     SignalRecord,
+    SourceBindingCreateRequest,
+    SourceBindingRecord,
+    SourceBindingUpdateRequest,
     SpanDetail,
     TemplateInfo,
     TestChannelRequest,
@@ -160,6 +163,12 @@ from hive.connectors.installations import (
 )
 from hive.connectors.local_record import build_default_connector_registry
 from hive.connectors.models import ConnectorDescriptor, ConnectorTargetBinding
+from hive.connectors.source import (
+    SourceBindingCreate,
+    SourceBindingStore,
+    SourceBindingStoreError,
+    SourceBindingUpdate,
+)
 from hive.db.models import (
     Agent,
     AgentAIOverride,
@@ -1124,6 +1133,12 @@ def _serialize_optional_json_map(value: object) -> JsonMap | None:
     return _json_map(value) if isinstance(value, Mapping) else None
 
 
+def _serialize_string_list(value: object) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    return [item for item in value if isinstance(item, str)]
+
+
 def _as_extension_assignment_row(row: ExtensionAssignment) -> _ExtensionAssignmentRow:
     return cast(_ExtensionAssignmentRow, row)
 
@@ -1446,6 +1461,32 @@ def _serialize_connector_target_binding(binding: ConnectorTargetBinding) -> Conn
         credential_ref=binding.credential_ref,
         enabled=binding.enabled,
     )
+
+
+def _serialize_source_binding_row(row: Mapping[str, object]) -> SourceBindingRecord:
+    return SourceBindingRecord(
+        binding_id=str(row.get("id") or ""),
+        project_id=str(row.get("project_id") or ""),
+        connector_id=str(row.get("connector_id") or ""),
+        source_type=str(row.get("source_type") or ""),
+        external_ref=_serialize_optional_json_map(row.get("external_ref")) or {},
+        display_name=str(row.get("display_name") or ""),
+        pack_ids=_serialize_string_list(row.get("pack_ids")),
+        entity_hint_config=_serialize_optional_json_map(row.get("entity_hint_config")) or {},
+        enabled=bool(row.get("enabled")),
+        created_at=_row_optional_datetime(row, "created_at"),
+        updated_at=_row_optional_datetime(row, "updated_at"),
+    )
+
+
+def _validate_source_binding_pack_ids(pack_ids: Sequence[str]) -> None:
+    available_pack_ids = set(list_operational_pack_ids())
+    unknown = sorted(pack_id for pack_id in pack_ids if pack_id not in available_pack_ids)
+    if unknown:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown operational pack ids for source binding: {', '.join(unknown)}",
+        )
 
 
 def _serialize_project_entity_alias_row(row: Mapping[str, object]) -> ProjectEntityAliasRecord:
@@ -2801,6 +2842,16 @@ def _build_connector_installation_store(*, project_id: str, session: AsyncSessio
     return ConnectorInstallationStore(ScopedDB(scope, _session_factory), build_default_connector_registry())
 
 
+def _build_source_binding_store(*, project_id: str, session: AsyncSession) -> SourceBindingStore:
+    scope = AgentScope(project_id=project_id, agent_id=f"gateway:source-bindings:{project_id}")
+
+    @asynccontextmanager
+    async def _session_factory():
+        yield session
+
+    return SourceBindingStore(ScopedDB(scope, _session_factory))
+
+
 def _build_project_entity_registry(*, project_id: str, session: AsyncSession) -> ProjectEntityRegistry:
     scope = AgentScope(project_id=project_id, agent_id=f"gateway:project-entities:{project_id}")
 
@@ -2981,8 +3032,10 @@ async def get_project_connectors(
     """List registered connectors plus project-scoped installation/binding state."""
     await _get_project_for_user(project_id, current_user, session)
     store = _build_connector_installation_store(project_id=project_id, session=session)
+    source_store = _build_source_binding_store(project_id=project_id, session=session)
     installations = await store.list_installations()
     target_bindings = await store.list_target_bindings()
+    source_bindings = await source_store.list_bindings()
     return ProjectConnectorSettingsInfo(
         connectors=[
             _serialize_connector_descriptor(descriptor)
@@ -2993,8 +3046,10 @@ async def get_project_connectors(
             _serialize_connector_target_binding(binding)
             for binding in target_bindings
         ],
+        source_bindings=[_serialize_source_binding_row(row) for row in source_bindings],
         boundary_notes=[
-            "Connector records expose credential handles only; raw secrets stay outside project API payloads."
+            "Connector records expose credential handles only; raw secrets stay outside project API payloads.",
+            "Source bindings map approved source connectors to packs without invoking models in gateway ingestion.",
         ],
     )
 
@@ -3158,6 +3213,120 @@ async def update_project_connector_target_binding(
     )
     await session.commit()
     return _serialize_connector_target_binding(binding)
+
+
+@router.post(
+    "/{project_id}/connectors/source-bindings",
+    response_model=SourceBindingRecord,
+    status_code=201,
+)
+async def create_project_source_binding(
+    project_id: str,
+    request: SourceBindingCreateRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Create a deterministic source connector binding. Admin-only."""
+    project = await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Project source binding creation",
+    )
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Only admins may update project source bindings")
+    _validate_source_binding_pack_ids(request.pack_ids)
+    store = _build_source_binding_store(project_id=project_id, session=session)
+    try:
+        row = await store.create_binding(
+            SourceBindingCreate(
+                binding_id=request.binding_id,
+                connector_id=request.connector_id,
+                source_type=request.source_type,
+                external_ref=request.external_ref,
+                display_name=request.display_name,
+                pack_ids=request.pack_ids,
+                entity_hint_config=request.entity_hint_config,
+                enabled=request.enabled,
+            )
+        )
+    except (SourceBindingStoreError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _write_project_connector_audit_event(
+        session=session,
+        current_user=current_user,
+        project=project,
+        event_type="source_binding_created",
+        payload={
+            "binding_id": str(row.get("id") or ""),
+            "connector_id": str(row.get("connector_id") or ""),
+            "source_type": str(row.get("source_type") or ""),
+            "display_name": str(row.get("display_name") or ""),
+            "pack_ids": _serialize_string_list(row.get("pack_ids")),
+            "enabled": bool(row.get("enabled")),
+        },
+    )
+    await session.commit()
+    return _serialize_source_binding_row(row)
+
+
+@router.patch(
+    "/{project_id}/connectors/source-bindings/{binding_id}",
+    response_model=SourceBindingRecord,
+)
+async def update_project_source_binding(
+    project_id: str,
+    binding_id: str,
+    request: SourceBindingUpdateRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Patch a deterministic source connector binding. Admin-only."""
+    project = await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Project source binding update",
+    )
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Only admins may update project source bindings")
+    if request.pack_ids is not None:
+        _validate_source_binding_pack_ids(request.pack_ids)
+    store = _build_source_binding_store(project_id=project_id, session=session)
+    try:
+        row = await store.update_binding(
+            binding_id,
+            SourceBindingUpdate(
+                source_type=request.source_type,
+                external_ref=request.external_ref,
+                display_name=request.display_name,
+                pack_ids=request.pack_ids,
+                entity_hint_config=request.entity_hint_config,
+                enabled=request.enabled,
+            ),
+        )
+    except (SourceBindingStoreError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if row is None:
+        raise HTTPException(status_code=404, detail="Source binding not found")
+    _write_project_connector_audit_event(
+        session=session,
+        current_user=current_user,
+        project=project,
+        event_type="source_binding_updated",
+        payload={
+            "binding_id": str(row.get("id") or ""),
+            "connector_id": str(row.get("connector_id") or ""),
+            "source_type": str(row.get("source_type") or ""),
+            "display_name": str(row.get("display_name") or ""),
+            "pack_ids": _serialize_string_list(row.get("pack_ids")),
+            "enabled": bool(row.get("enabled")),
+        },
+    )
+    await session.commit()
+    return _serialize_source_binding_row(row)
 
 
 @router.get("/{project_id}/entities", response_model=ProjectEntityPage)

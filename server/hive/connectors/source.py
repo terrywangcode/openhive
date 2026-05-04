@@ -5,15 +5,23 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Literal, Protocol, cast
+from uuid import uuid4
 
 from packages.shared.api_types import JsonMap
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from hive.db.scoped import ScopedDB
 
 
 class SourceIngestionError(Exception):
     """Raised when a normalized source event cannot be persisted safely."""
+
+
+class SourceBindingStoreError(Exception):
+    """Raised when source connector binding data cannot be recorded safely."""
+
+
+_SENSITIVE_KEY_FRAGMENTS = ("secret", "token", "password", "api_key", "apikey", "credential")
 
 
 class SignalActor(BaseModel):
@@ -91,6 +99,114 @@ class SignalSourceConnector(Protocol):
     connector_id: str
 
     def normalize(self, payload: Mapping[str, object]) -> list[NormalizedSignal]: ...
+
+
+class SourceBindingCreate(BaseModel):
+    """Typed request for binding a deterministic source connector to one project."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    binding_id: str | None = Field(default=None, min_length=1, max_length=64)
+    connector_id: str = Field(min_length=1, max_length=128)
+    source_type: str = Field(min_length=1, max_length=64)
+    external_ref: JsonMap = Field(default_factory=dict)
+    display_name: str = Field(min_length=1, max_length=128)
+    pack_ids: list[str] = Field(default_factory=list)
+    entity_hint_config: JsonMap = Field(default_factory=dict)
+    enabled: bool = True
+
+    @field_validator("pack_ids")
+    @classmethod
+    def _validate_pack_ids(cls, value: list[str]) -> list[str]:
+        return _clean_text_list(value, "pack_ids")
+
+
+class SourceBindingUpdate(BaseModel):
+    """Typed partial update for one deterministic source connector binding."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    source_type: str | None = Field(default=None, min_length=1, max_length=64)
+    external_ref: JsonMap | None = None
+    display_name: str | None = Field(default=None, min_length=1, max_length=128)
+    pack_ids: list[str] | None = None
+    entity_hint_config: JsonMap | None = None
+    enabled: bool | None = None
+
+    @field_validator("pack_ids")
+    @classmethod
+    def _validate_pack_ids(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        return _clean_text_list(value, "pack_ids")
+
+
+class SourceBindingStore:
+    """Persist deterministic source bindings through ScopedDB."""
+
+    def __init__(self, db: ScopedDB) -> None:
+        self.db = db
+
+    async def create_binding(self, request: SourceBindingCreate) -> dict[str, object]:
+        _assert_no_secret_keys(request.external_ref, path="external_ref")
+        _assert_no_secret_keys(request.entity_hint_config, path="entity_hint_config")
+        binding_id = request.binding_id or f"src_bind_{uuid4().hex[:24]}"
+        existing = await self.db.get_by_id("source_bindings", binding_id)
+        if existing is not None:
+            raise SourceBindingStoreError(f"Source binding {binding_id!r} already exists.")
+        return await self.db.insert(
+            "source_bindings",
+            id=binding_id,
+            connector_id=request.connector_id,
+            source_type=request.source_type,
+            external_ref=request.external_ref,
+            display_name=request.display_name,
+            pack_ids=list(request.pack_ids),
+            entity_hint_config=request.entity_hint_config,
+            enabled=request.enabled,
+        )
+
+    async def list_bindings(
+        self,
+        *,
+        connector_id: str | None = None,
+        enabled: bool | None = None,
+    ) -> list[dict[str, object]]:
+        filters: dict[str, object] = {}
+        if connector_id is not None:
+            filters["connector_id"] = connector_id
+        if enabled is not None:
+            filters["enabled"] = enabled
+        rows = await self.db.query("source_bindings", **filters)
+        return sorted(rows, key=_created_sort_key)
+
+    async def get_binding(self, binding_id: str) -> dict[str, object] | None:
+        return await self.db.get_by_id("source_bindings", binding_id)
+
+    async def update_binding(self, binding_id: str, request: SourceBindingUpdate) -> dict[str, object] | None:
+        existing = await self.db.get_by_id("source_bindings", binding_id)
+        if existing is None:
+            return None
+        data: dict[str, object] = {"updated_at": _now_naive()}
+        if request.source_type is not None:
+            data["source_type"] = request.source_type
+        if request.external_ref is not None:
+            _assert_no_secret_keys(request.external_ref, path="external_ref")
+            data["external_ref"] = request.external_ref
+        if request.display_name is not None:
+            data["display_name"] = request.display_name
+        if request.pack_ids is not None:
+            data["pack_ids"] = list(request.pack_ids)
+        if request.entity_hint_config is not None:
+            _assert_no_secret_keys(request.entity_hint_config, path="entity_hint_config")
+            data["entity_hint_config"] = request.entity_hint_config
+        if request.enabled is not None:
+            data["enabled"] = request.enabled
+        await self.db.update_one("source_bindings", binding_id, **data)
+        updated = await self.db.get_by_id("source_bindings", binding_id)
+        if updated is None:
+            raise SourceBindingStoreError("Source binding update lost scoped row.")
+        return updated
 
 
 class NormalizedSignalIngestionService:
@@ -234,6 +350,42 @@ def _signal_extra(signal: NormalizedSignal, *, binding: Mapping[str, object] | N
         "pack_ids": pack_ids if isinstance(pack_ids, list) else [],
         "metadata": dict(signal.metadata),
     }
+
+
+def _clean_text_list(value: list[str], field_name: str) -> list[str]:
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for item in value:
+        normalized = item.strip()
+        if not normalized:
+            raise ValueError(f"{field_name} entries must be non-empty strings")
+        if normalized in seen:
+            continue
+        seen.add(normalized)
+        cleaned.append(normalized)
+    return cleaned
+
+
+def _assert_no_secret_keys(value: object, *, path: str) -> None:
+    if isinstance(value, dict):
+        for key, nested in value.items():
+            key_text = str(key).lower()
+            if any(fragment in key_text for fragment in _SENSITIVE_KEY_FRAGMENTS):
+                raise SourceBindingStoreError(
+                    f"{path}.{key} must use gateway-held credential handles instead of raw secret fields."
+                )
+            _assert_no_secret_keys(nested, path=f"{path}.{key}")
+    elif isinstance(value, list):
+        for index, nested in enumerate(value):
+            _assert_no_secret_keys(nested, path=f"{path}[{index}]")
+
+
+def _now_naive() -> datetime:
+    return datetime.now(UTC).replace(tzinfo=None)
+
+
+def _created_sort_key(row: Mapping[str, object]) -> object:
+    return row.get("created_at") or ""
 
 
 def _actor_from_payload(value: object) -> SignalActor | None:

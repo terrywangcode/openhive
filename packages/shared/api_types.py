@@ -506,6 +506,22 @@ class ConnectorTargetBindingRecord(BaseModel):
     enabled: bool = True
 
 
+class SourceBindingRecord(BaseModel):
+    """Project-scoped deterministic source binding without raw credentials."""
+
+    binding_id: str
+    project_id: str
+    connector_id: str
+    source_type: str
+    external_ref: JsonMap = Field(default_factory=dict)
+    display_name: str
+    pack_ids: list[str] = Field(default_factory=list)
+    entity_hint_config: JsonMap = Field(default_factory=dict)
+    enabled: bool = True
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
 class ConnectorInstallationRequest(BaseModel):
     """Install or update a project connector without exposing credentials."""
 
@@ -541,12 +557,37 @@ class ConnectorTargetBindingUpdateRequest(BaseModel):
     enabled: bool | None = None
 
 
+class SourceBindingCreateRequest(BaseModel):
+    """Create one deterministic source connector binding for a project."""
+
+    binding_id: str | None = Field(default=None, min_length=1, max_length=64)
+    connector_id: str = Field(min_length=1, max_length=128)
+    source_type: str = Field(min_length=1, max_length=64)
+    external_ref: JsonMap = Field(default_factory=dict)
+    display_name: str = Field(min_length=1, max_length=128)
+    pack_ids: list[str] = Field(default_factory=list)
+    entity_hint_config: JsonMap = Field(default_factory=dict)
+    enabled: bool = True
+
+
+class SourceBindingUpdateRequest(BaseModel):
+    """Patch one source binding without changing connector identity."""
+
+    source_type: str | None = Field(default=None, min_length=1, max_length=64)
+    external_ref: JsonMap | None = None
+    display_name: str | None = Field(default=None, min_length=1, max_length=128)
+    pack_ids: list[str] | None = None
+    entity_hint_config: JsonMap | None = None
+    enabled: bool | None = None
+
+
 class ProjectConnectorSettingsInfo(BaseModel):
     """Registered connectors and scoped project binding state."""
 
     connectors: list[ConnectorDescriptorRecord] = Field(default_factory=list)
     installations: list[ConnectorInstallationRecord] = Field(default_factory=list)
     target_bindings: list[ConnectorTargetBindingRecord] = Field(default_factory=list)
+    source_bindings: list[SourceBindingRecord] = Field(default_factory=list)
     boundary_notes: list[str] = Field(default_factory=list)
 
 

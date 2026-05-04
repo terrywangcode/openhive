@@ -6627,6 +6627,13 @@
             "title": "Installations",
             "type": "array"
           },
+          "source_bindings": {
+            "items": {
+              "$ref": "#/components/schemas/SourceBindingRecord"
+            },
+            "title": "Source Bindings",
+            "type": "array"
+          },
           "target_bindings": {
             "items": {
               "$ref": "#/components/schemas/ConnectorTargetBindingRecord"
@@ -9663,6 +9670,221 @@
           "reason"
         ],
         "title": "SkippedOrphanedProjectResult",
+        "type": "object"
+      },
+      "SourceBindingCreateRequest": {
+        "description": "Create one deterministic source connector binding for a project.",
+        "properties": {
+          "binding_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Binding Id"
+          },
+          "connector_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Connector Id",
+            "type": "string"
+          },
+          "display_name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "entity_hint_config": {
+            "$ref": "#/components/schemas/JsonMap"
+          },
+          "external_ref": {
+            "$ref": "#/components/schemas/JsonMap"
+          },
+          "pack_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pack Ids",
+            "type": "array"
+          },
+          "source_type": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Source Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connector_id",
+          "display_name",
+          "source_type"
+        ],
+        "title": "SourceBindingCreateRequest",
+        "type": "object"
+      },
+      "SourceBindingRecord": {
+        "description": "Project-scoped deterministic source binding without raw credentials.",
+        "properties": {
+          "binding_id": {
+            "title": "Binding Id",
+            "type": "string"
+          },
+          "connector_id": {
+            "title": "Connector Id",
+            "type": "string"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "entity_hint_config": {
+            "$ref": "#/components/schemas/JsonMap"
+          },
+          "external_ref": {
+            "$ref": "#/components/schemas/JsonMap"
+          },
+          "pack_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pack Ids",
+            "type": "array"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "source_type": {
+            "title": "Source Type",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          }
+        },
+        "required": [
+          "binding_id",
+          "connector_id",
+          "display_name",
+          "project_id",
+          "source_type"
+        ],
+        "title": "SourceBindingRecord",
+        "type": "object"
+      },
+      "SourceBindingUpdateRequest": {
+        "description": "Patch one source binding without changing connector identity.",
+        "properties": {
+          "display_name": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "entity_hint_config": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonMap"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "external_ref": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/JsonMap"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pack_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pack Ids"
+          },
+          "source_type": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Type"
+          }
+        },
+        "title": "SourceBindingUpdateRequest",
         "type": "object"
       },
       "SpanDetail": {
@@ -15777,6 +15999,121 @@
           }
         },
         "summary": "Install Project Connector",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/projects/{project_id}/connectors/source-bindings": {
+      "post": {
+        "description": "Create a deterministic source connector binding. Admin-only.",
+        "operationId": "create_project_source_binding_api_projects__project_id__connectors_source_bindings_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceBindingCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceBindingRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Project Source Binding",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/projects/{project_id}/connectors/source-bindings/{binding_id}": {
+      "patch": {
+        "description": "Patch a deterministic source connector binding. Admin-only.",
+        "operationId": "update_project_source_binding_api_projects__project_id__connectors_source_bindings__binding_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "binding_id",
+            "required": true,
+            "schema": {
+              "title": "Binding Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceBindingUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceBindingRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Project Source Binding",
         "tags": [
           "projects"
         ]
