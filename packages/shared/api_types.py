@@ -341,6 +341,67 @@ class OperationalOutcomeUpdateRequest(BaseModel):
     metadata: JsonMap = Field(default_factory=dict)
 
 
+class ProjectEntityAliasRecord(BaseModel):
+    """Project-scoped entity alias record."""
+
+    alias_id: str
+    project_id: str
+    entity_id: str
+    alias: str
+    locale: str | None = None
+    source: str | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class ProjectEntityRecord(BaseModel):
+    """Generic project entity record for pack-driven rules."""
+
+    entity_id: str
+    project_id: str
+    entity_type: str
+    entity_key: str
+    display_name: str
+    attributes: JsonMap = Field(default_factory=dict)
+    status: str
+    aliases: list[ProjectEntityAliasRecord] = Field(default_factory=list)
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class ProjectEntityPage(BaseModel):
+    """Page of project-scoped entities."""
+
+    items: list[ProjectEntityRecord] = Field(default_factory=list)
+    total_count: int
+
+
+class ProjectEntityCreateRequest(BaseModel):
+    """Create or idempotently fetch one project-scoped entity."""
+
+    entity_type: str = Field(min_length=1, max_length=64)
+    entity_key: str = Field(min_length=1, max_length=128)
+    display_name: str = Field(min_length=1, max_length=256)
+    attributes: JsonMap = Field(default_factory=dict)
+    status: str = Field(default="active", min_length=1, max_length=32)
+
+
+class ProjectEntityUpdateRequest(BaseModel):
+    """Patch generic project entity fields without changing type/key identity."""
+
+    display_name: str | None = Field(default=None, min_length=1, max_length=256)
+    attributes: JsonMap | None = None
+    status: str | None = Field(default=None, min_length=1, max_length=32)
+
+
+class ProjectEntityAliasCreateRequest(BaseModel):
+    """Add an alias to a project-scoped entity."""
+
+    alias: str = Field(min_length=1, max_length=256)
+    locale: str | None = Field(default=None, max_length=32)
+    source: str | None = Field(default=None, max_length=64)
+
+
 class OperationalActionAuditEventRecord(BaseModel):
     """One immutable lifecycle/audit event for operational actions."""
 

@@ -10,6 +10,8 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from hive.db.scoped import ScopedDB
 
+_SENSITIVE_KEY_FRAGMENTS = ("secret", "token", "password", "api_key", "apikey", "credential")
+
 
 class ProjectEntityRegistryError(Exception):
     """Raised when entity registry operations cannot be completed safely."""
@@ -54,6 +56,26 @@ class ProjectEntityAliasCreate(BaseModel):
         return stripped
 
 
+class ProjectEntityUpdate(BaseModel):
+    """Typed request for patching a project-scoped entity."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    display_name: str | None = None
+    attributes: JsonMap | None = None
+    status: Literal["active", "inactive"] | None = None
+
+    @field_validator("display_name")
+    @classmethod
+    def _non_empty_optional_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("entity display_name must be non-empty")
+        return stripped
+
+
 class ProjectEntityAliasMatch(BaseModel):
     """Deterministic alias match result for rule processors."""
 
@@ -76,6 +98,7 @@ class ProjectEntityRegistry:
         self.db = db
 
     async def create_entity(self, request: ProjectEntityCreate) -> dict[str, object]:
+        _assert_no_secret_keys(request.attributes, path="attributes")
         existing = await self.db.query(
             "project_entities",
             entity_type=request.entity_type,
@@ -117,6 +140,27 @@ class ProjectEntityRegistry:
         rows = await self.db.query("project_entities", **filters)
         return sorted(rows, key=lambda row: str(row.get("display_name") or ""))
 
+    async def update_entity(self, entity_id: str, request: ProjectEntityUpdate) -> dict[str, object] | None:
+        existing = await self.db.get_by_id("project_entities", entity_id)
+        if existing is None:
+            return None
+        data: dict[str, object] = {}
+        if request.display_name is not None:
+            data["display_name"] = request.display_name
+        if request.attributes is not None:
+            _assert_no_secret_keys(request.attributes, path="attributes")
+            data["attributes"] = request.attributes
+        if request.status is not None:
+            data["status"] = request.status
+        if data:
+            await self.db.update_one("project_entities", entity_id, **data)
+        return await self.db.get_by_id("project_entities", entity_id)
+
+    async def list_aliases(self, *, entity_id: str | None = None) -> list[dict[str, object]]:
+        filters = {"entity_id": entity_id} if entity_id else {}
+        rows = await self.db.query("project_entity_aliases", **filters)
+        return sorted(rows, key=lambda row: str(row.get("alias") or ""))
+
     async def match_aliases(self, text: str, *, entity_type: str | None = None) -> list[ProjectEntityAliasMatch]:
         normalized_text = text.casefold()
         if not normalized_text:
@@ -150,3 +194,17 @@ class ProjectEntityRegistry:
                 )
             )
         return sorted(matches, key=lambda match: (match.start, match.entity_type, match.entity_key))
+
+
+def _assert_no_secret_keys(value: object, *, path: str) -> None:
+    if isinstance(value, dict):
+        for key, nested in value.items():
+            key_text = str(key).lower()
+            if any(fragment in key_text for fragment in _SENSITIVE_KEY_FRAGMENTS):
+                raise ProjectEntityRegistryError(
+                    f"{path}.{key} must use opaque handles instead of raw secret fields."
+                )
+            _assert_no_secret_keys(nested, path=f"{path}.{key}")
+    elif isinstance(value, list):
+        for index, nested in enumerate(value):
+            _assert_no_secret_keys(nested, path=f"{path}[{index}]")

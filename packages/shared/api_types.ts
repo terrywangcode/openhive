@@ -1145,6 +1145,55 @@ export interface ProjectEffectiveAISettingsSummary {
   scout_total?: number;
 }
 
+export interface ProjectEntityAliasCreateRequest {
+  alias: string;
+  locale?: string | null;
+  source?: string | null;
+}
+
+export interface ProjectEntityAliasRecord {
+  alias: string;
+  alias_id: string;
+  created_at?: string | null;
+  entity_id: string;
+  locale?: string | null;
+  project_id: string;
+  source?: string | null;
+  updated_at?: string | null;
+}
+
+export interface ProjectEntityCreateRequest {
+  attributes?: JsonMap;
+  display_name: string;
+  entity_key: string;
+  entity_type: string;
+  status?: string;
+}
+
+export interface ProjectEntityPage {
+  items?: ProjectEntityRecord[];
+  total_count: number;
+}
+
+export interface ProjectEntityRecord {
+  aliases?: ProjectEntityAliasRecord[];
+  attributes?: JsonMap;
+  created_at?: string | null;
+  display_name: string;
+  entity_id: string;
+  entity_key: string;
+  entity_type: string;
+  project_id: string;
+  status: string;
+  updated_at?: string | null;
+}
+
+export interface ProjectEntityUpdateRequest {
+  attributes?: JsonMap | null;
+  display_name?: string | null;
+  status?: string | null;
+}
+
 export interface ProjectExtensionAssignment {
   agent_id?: string | null;
   assigned_at: string;
@@ -2100,6 +2149,12 @@ export interface components {
     ProjectConnectorSettingsInfo: ProjectConnectorSettingsInfo;
     ProjectDetail: ProjectDetail;
     ProjectEffectiveAISettingsSummary: ProjectEffectiveAISettingsSummary;
+    ProjectEntityAliasCreateRequest: ProjectEntityAliasCreateRequest;
+    ProjectEntityAliasRecord: ProjectEntityAliasRecord;
+    ProjectEntityCreateRequest: ProjectEntityCreateRequest;
+    ProjectEntityPage: ProjectEntityPage;
+    ProjectEntityRecord: ProjectEntityRecord;
+    ProjectEntityUpdateRequest: ProjectEntityUpdateRequest;
     ProjectExtensionAssignment: ProjectExtensionAssignment;
     ProjectExtensionAuthorizationRecord: ProjectExtensionAuthorizationRecord;
     ProjectExtensionAuthorizationRights: ProjectExtensionAuthorizationRights;
@@ -2419,6 +2474,16 @@ export interface paths {
   };
   "/api/projects/{project_id}/dev-tasks/{task_id}/runtime-events": {
     get: { parameters: { path: { project_id: string; task_id: string }; query?: { after?: number } }; responses: { 200: { content: { "application/json": DevTaskRuntimeEventPage } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/entities": {
+    get: { parameters: { path: { project_id: string }; query?: { entity_type?: string | null } }; responses: { 200: { content: { "application/json": ProjectEntityPage } }; 422: { content: { "application/json": HTTPValidationError } } } };
+    post: { parameters: { path: { project_id: string } }; requestBody: { content: { "application/json": ProjectEntityCreateRequest } }; responses: { 201: { content: { "application/json": ProjectEntityRecord } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/entities/{entity_id}": {
+    patch: { parameters: { path: { project_id: string; entity_id: string } }; requestBody: { content: { "application/json": ProjectEntityUpdateRequest } }; responses: { 200: { content: { "application/json": ProjectEntityRecord } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/entities/{entity_id}/aliases": {
+    post: { parameters: { path: { project_id: string; entity_id: string } }; requestBody: { content: { "application/json": ProjectEntityAliasCreateRequest } }; responses: { 201: { content: { "application/json": ProjectEntityAliasRecord } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/keeper-pairing-code": {
     post: { parameters: { path: { project_id: string } }; responses: { 201: { content: { "application/json": KeeperPairingCodeInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };

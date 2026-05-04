@@ -90,6 +90,12 @@ from packages.shared.api_types import (
     ProjectConnectorSettingsInfo,
     ProjectDetail,
     ProjectEffectiveAISettingsSummary,
+    ProjectEntityAliasCreateRequest,
+    ProjectEntityAliasRecord,
+    ProjectEntityCreateRequest,
+    ProjectEntityPage,
+    ProjectEntityRecord,
+    ProjectEntityUpdateRequest,
     ProjectExtensionAssignment,
     ProjectSummary,
     PromptCandidateUpdateRequest,
@@ -206,6 +212,13 @@ from hive.governance.operational_store import OperationalActionStore
 from hive.governance.post_run_review import (
     DurableFactCandidateGovernanceService,
     InstalledSkillPatchCandidateGovernanceService,
+)
+from hive.governance.project_entities import (
+    ProjectEntityAliasCreate,
+    ProjectEntityCreate,
+    ProjectEntityRegistry,
+    ProjectEntityRegistryError,
+    ProjectEntityUpdate,
 )
 from hive.runtime.post_run_review import (
     ContinuityNoteCandidatePayload as RuntimeContinuityNoteCandidatePayload,
@@ -1421,6 +1434,42 @@ def _serialize_connector_target_binding(binding: ConnectorTargetBinding) -> Conn
     )
 
 
+def _serialize_project_entity_alias_row(row: Mapping[str, object]) -> ProjectEntityAliasRecord:
+    return ProjectEntityAliasRecord(
+        alias_id=_serialize_record_id(row.get("id")),
+        project_id=str(row.get("project_id") or ""),
+        entity_id=_serialize_record_id(row.get("entity_id")),
+        alias=str(row.get("alias") or ""),
+        locale=cast(str | None, row.get("locale")),
+        source=cast(str | None, row.get("source")),
+        created_at=_row_optional_datetime(row, "created_at"),
+        updated_at=_row_optional_datetime(row, "updated_at"),
+    )
+
+
+def _serialize_project_entity_row(
+    row: Mapping[str, object],
+    aliases: Sequence[Mapping[str, object]] = (),
+) -> ProjectEntityRecord:
+    entity_id = _serialize_record_id(row.get("id"))
+    return ProjectEntityRecord(
+        entity_id=entity_id,
+        project_id=str(row.get("project_id") or ""),
+        entity_type=str(row.get("entity_type") or ""),
+        entity_key=str(row.get("entity_key") or ""),
+        display_name=str(row.get("display_name") or ""),
+        attributes=_serialize_optional_json_map(row.get("attributes")) or {},
+        status=str(row.get("status") or "active"),
+        aliases=[
+            _serialize_project_entity_alias_row(alias)
+            for alias in aliases
+            if _serialize_record_id(alias.get("entity_id")) == entity_id
+        ],
+        created_at=_row_optional_datetime(row, "created_at"),
+        updated_at=_row_optional_datetime(row, "updated_at"),
+    )
+
+
 async def _serialize_operational_proposal_row(
     row: Mapping[str, object],
     store: OperationalActionStore,
@@ -2613,6 +2662,16 @@ def _build_connector_installation_store(*, project_id: str, session: AsyncSessio
     return ConnectorInstallationStore(ScopedDB(scope, _session_factory), build_default_connector_registry())
 
 
+def _build_project_entity_registry(*, project_id: str, session: AsyncSession) -> ProjectEntityRegistry:
+    scope = AgentScope(project_id=project_id, agent_id=f"gateway:project-entities:{project_id}")
+
+    @asynccontextmanager
+    async def _session_factory():
+        yield session
+
+    return ProjectEntityRegistry(ScopedDB(scope, _session_factory))
+
+
 @router.get("/{project_id}/operational-actions", response_model=OperationalActionProposalPage)
 async def list_project_operational_actions(
     project_id: str,
@@ -2934,6 +2993,168 @@ async def update_project_connector_target_binding(
     )
     await session.commit()
     return _serialize_connector_target_binding(binding)
+
+
+@router.get("/{project_id}/entities", response_model=ProjectEntityPage)
+async def list_project_entities(
+    project_id: str,
+    entity_type: str | None = Query(default=None),
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """List generic project-scoped entities and aliases for pack rules."""
+    await _get_project_for_user(project_id, current_user, session)
+    registry = _build_project_entity_registry(project_id=project_id, session=session)
+    entities = await registry.list_entities(entity_type=entity_type)
+    aliases = await registry.list_aliases()
+    return ProjectEntityPage(
+        items=[_serialize_project_entity_row(entity, aliases) for entity in entities],
+        total_count=len(entities),
+    )
+
+
+@router.post("/{project_id}/entities", response_model=ProjectEntityRecord, status_code=201)
+async def create_project_entity(
+    project_id: str,
+    request: ProjectEntityCreateRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Create or idempotently fetch a project-scoped entity. Admin-only."""
+    project = await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Project entity create",
+    )
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Only admins may create project entities")
+    if request.status not in {"active", "inactive"}:
+        raise HTTPException(status_code=400, detail="Project entity status must be active or inactive")
+    registry = _build_project_entity_registry(project_id=project_id, session=session)
+    try:
+        entity = await registry.create_entity(
+            ProjectEntityCreate(
+                entity_type=request.entity_type,
+                entity_key=request.entity_key,
+                display_name=request.display_name,
+                attributes=request.attributes,
+                status=cast(Literal["active", "inactive"], request.status),
+            )
+        )
+    except (ProjectEntityRegistryError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _write_project_entity_audit_event(
+        session=session,
+        current_user=current_user,
+        project=project,
+        event_type="project_entity_created",
+        payload={
+            "entity_id": entity.get("id"),
+            "entity_type": entity.get("entity_type"),
+            "entity_key": entity.get("entity_key"),
+            "display_name": entity.get("display_name"),
+            "status": entity.get("status"),
+        },
+    )
+    await session.commit()
+    return _serialize_project_entity_row(entity, await registry.list_aliases(entity_id=str(entity.get("id") or "")))
+
+
+@router.patch("/{project_id}/entities/{entity_id}", response_model=ProjectEntityRecord)
+async def update_project_entity(
+    project_id: str,
+    entity_id: str,
+    request: ProjectEntityUpdateRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Patch project entity display fields without changing type/key identity. Admin-only."""
+    project = await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Project entity update",
+    )
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Only admins may update project entities")
+    if request.status is not None and request.status not in {"active", "inactive"}:
+        raise HTTPException(status_code=400, detail="Project entity status must be active or inactive")
+    registry = _build_project_entity_registry(project_id=project_id, session=session)
+    try:
+        entity = await registry.update_entity(
+            entity_id,
+            ProjectEntityUpdate(
+                display_name=request.display_name,
+                attributes=request.attributes,
+                status=cast(Literal["active", "inactive"] | None, request.status),
+            ),
+        )
+    except (ProjectEntityRegistryError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if entity is None:
+        raise HTTPException(status_code=404, detail="Project entity not found")
+    _write_project_entity_audit_event(
+        session=session,
+        current_user=current_user,
+        project=project,
+        event_type="project_entity_updated",
+        payload={
+            "entity_id": entity.get("id"),
+            "display_name": entity.get("display_name"),
+            "status": entity.get("status"),
+        },
+    )
+    await session.commit()
+    return _serialize_project_entity_row(entity, await registry.list_aliases(entity_id=entity_id))
+
+
+@router.post("/{project_id}/entities/{entity_id}/aliases", response_model=ProjectEntityAliasRecord, status_code=201)
+async def create_project_entity_alias(
+    project_id: str,
+    entity_id: str,
+    request: ProjectEntityAliasCreateRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Add an alias to a project-scoped entity. Admin-only."""
+    project = await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Project entity alias create",
+    )
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Only admins may update project entities")
+    registry = _build_project_entity_registry(project_id=project_id, session=session)
+    try:
+        alias = await registry.add_alias(
+            ProjectEntityAliasCreate(
+                entity_id=entity_id,
+                alias=request.alias,
+                locale=request.locale,
+                source=request.source,
+            )
+        )
+    except (ProjectEntityRegistryError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _write_project_entity_audit_event(
+        session=session,
+        current_user=current_user,
+        project=project,
+        event_type="project_entity_alias_created",
+        payload={
+            "entity_id": entity_id,
+            "alias_id": alias.get("id"),
+            "alias": alias.get("alias"),
+            "source": alias.get("source"),
+        },
+    )
+    await session.commit()
+    return _serialize_project_entity_alias_row(alias)
 
 
 @router.get("/{project_id}/post-run-review/candidates", response_model=list[PostRunReviewCandidate])
@@ -3493,6 +3714,42 @@ def _write_project_connector_audit_event(
         AgentChange(
             project_id=project_row.id,
             agent_id="gateway:connectors",
+            change_type="config_update",
+            description=f"{event_type.replace('_', ' ').capitalize()} for project {project_row.id!r}.",
+            diff_content=json.dumps(
+                {
+                    **dict(payload),
+                    "event_type": event_type,
+                    "project_id": project_row.id,
+                    "project_name": project_row.name,
+                    "actor_role": actor_role,
+                    "actor_user_id": actor_user_id,
+                },
+                ensure_ascii=False,
+                sort_keys=True,
+            )[:2000],
+            triggered_by=actor_role,
+            approved_by=actor_user_id or None,
+            status="applied",
+        )
+    )
+
+
+def _write_project_entity_audit_event(
+    *,
+    session: AsyncSession,
+    current_user: dict,
+    project: Project,
+    event_type: str,
+    payload: Mapping[str, object],
+) -> None:
+    actor_role = current_user.get("role") or ("admin" if current_user.get("is_admin") else "pm")
+    actor_user_id = current_user.get("user_id", "")
+    project_row = _as_project_row(project)
+    session.add(
+        AgentChange(
+            project_id=project_row.id,
+            agent_id="gateway:project-entities",
             change_type="config_update",
             description=f"{event_type.replace('_', ' ').capitalize()} for project {project_row.id!r}.",
             diff_content=json.dumps(

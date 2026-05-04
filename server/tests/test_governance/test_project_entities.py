@@ -12,6 +12,7 @@ from hive.governance.project_entities import (
     ProjectEntityCreate,
     ProjectEntityRegistry,
     ProjectEntityRegistryError,
+    ProjectEntityUpdate,
 )
 
 
@@ -49,6 +50,12 @@ class FakeScopedDB:
             ):
                 return row
         return None
+
+    async def update_one(self, table: str, row_id: object, **data: object) -> None:
+        row = await self.get_by_id(table, row_id)
+        if row is None:
+            raise AssertionError(f"row {row_id!r} not found")
+        row.update(data)
 
 
 @pytest.mark.asyncio
@@ -130,3 +137,39 @@ async def test_entity_alias_match_filters_by_entity_type() -> None:
 
     assert [match.entity_type for match in matches] == ["brand"]
     assert matches[0].display_name == "Acme Brand"
+
+
+@pytest.mark.asyncio
+async def test_entity_registry_updates_entity_without_identity_swap() -> None:
+    db = FakeScopedDB()
+    registry = ProjectEntityRegistry(db)  # type: ignore[arg-type]
+    entity = await registry.create_entity(
+        ProjectEntityCreate(entity_type="brand", entity_key="own", display_name="Own Brand")
+    )
+
+    updated = await registry.update_entity(
+        str(entity["id"]),
+        ProjectEntityUpdate(display_name="Own Brand Global", attributes={"tier": "strategic"}),
+    )
+
+    assert updated is not None
+    assert updated["entity_type"] == "brand"
+    assert updated["entity_key"] == "own"
+    assert updated["display_name"] == "Own Brand Global"
+    assert updated["attributes"] == {"tier": "strategic"}
+
+
+@pytest.mark.asyncio
+async def test_entity_registry_rejects_secret_like_attribute_keys() -> None:
+    db = FakeScopedDB()
+    registry = ProjectEntityRegistry(db)  # type: ignore[arg-type]
+
+    with pytest.raises(ProjectEntityRegistryError, match="opaque handles"):
+        await registry.create_entity(
+            ProjectEntityCreate(
+                entity_type="source",
+                entity_key="private-feed",
+                display_name="Private Feed",
+                attributes={"api_key": "do-not-store"},
+            )
+        )
