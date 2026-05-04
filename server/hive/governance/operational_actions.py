@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal, cast
 
@@ -317,6 +317,12 @@ class ActionTemplateConfig(_StrictModel):
     payload: JsonMap = Field(default_factory=dict)
 
 
+class AggregateThresholdConfig(_StrictModel):
+    threshold_count: int = Field(ge=2)
+    window_minutes: int = Field(default=60, ge=1)
+    mark_matched_signals_processed: bool = True
+
+
 OperationalPackRuleType = Literal[
     "single_signal_match",
     "structured_field_match",
@@ -335,11 +341,12 @@ class OperationalPackRuleConfig(_StrictModel):
     finding_template: FindingTemplateConfig
     evidence_template: EvidenceTemplateConfig
     action_template: ActionTemplateConfig
+    aggregate: AggregateThresholdConfig | None = None
 
     @model_validator(mode="after")
-    def _supported_initial_rule(self) -> OperationalPackRuleConfig:
-        if self.rule_type != "single_signal_match":
-            raise ValueError("only single_signal_match rules are executable in operational_pack.v1 loader v1")
+    def _validate_rule_shape(self) -> OperationalPackRuleConfig:
+        if self.rule_type == "aggregate_threshold" and self.aggregate is None:
+            raise ValueError("aggregate_threshold rules require aggregate config")
         return self
 
 
@@ -498,6 +505,7 @@ def operational_pack_to_demo_pack(pack: OperationalPackConfig) -> DemoPackConfig
                 ),
             )
             for rule in pack.rules
+            if rule.rule_type == "single_signal_match"
         ],
     )
 
@@ -554,28 +562,7 @@ class OperationalActionRuleProcessor:
                     duplicate_for_signal = True
                     continue
                 metadata = build_operational_action_metadata(pack=pack, rule=rule, signal=signal)
-                change = await self.db.insert(
-                    "agent_changes",
-                    agent_id=f"keeper:{self.project_id}",
-                    change_type="business_action",
-                    description=metadata.finding.title,
-                    diff_content=None,
-                    proposal_risk_level=metadata.finding.severity,
-                    proposal_auto_apply=False,
-                    proposal_application_safe=True,
-                    proposal_metadata=metadata.to_json_map(),
-                    triggered_by="keeper",
-                    status="pending",
-                )
-                change_id = _required_int(change.get("id"), "change id")
-                from hive.governance.operational_store import OperationalActionStore
-
-                await OperationalActionStore(self.db).materialize_from_change(
-                    change_id=change_id,
-                    metadata=metadata.to_json_map(),
-                    status="pending",
-                    approval_policy=self.approval_policy,
-                )
+                change_id = await self._create_pending_business_action(metadata)
                 generated_ids.append(change_id)
                 existing_keys.add(dedupe_key)
             await self.db.update_one(
@@ -594,6 +581,94 @@ class OperationalActionRuleProcessor:
             skipped_duplicate_signal_ids=tuple(duplicate_ids),
         )
 
+    async def process_operational_pack(self, pack: OperationalPackConfig) -> OperationalActionProcessingResult:
+        """Process operational_pack.v1 single-signal and aggregate-threshold rules."""
+        signals = await self.db.query("signal_queue", processed=False)
+        existing_keys = await self._existing_dedupe_keys()
+        generated_ids: list[int] = []
+        processed_ids: set[int] = set()
+        duplicate_ids: set[int] = set()
+
+        for rule in pack.rules:
+            if rule.rule_type == "single_signal_match":
+                for signal in signals:
+                    signal_id = _required_int(signal.get("id"), "signal id")
+                    if not _operational_rule_matches(rule, signal):
+                        continue
+                    dedupe_key = _dedupe_key(pack.id, rule.id, [signal_id])
+                    if dedupe_key in existing_keys:
+                        duplicate_ids.add(signal_id)
+                        processed_ids.add(signal_id)
+                        continue
+                    metadata = build_operational_action_metadata_from_operational_rule(
+                        pack=pack,
+                        rule=rule,
+                        signals=[signal],
+                    )
+                    generated_ids.append(await self._create_pending_business_action(metadata))
+                    existing_keys.add(dedupe_key)
+                    processed_ids.add(signal_id)
+            elif rule.rule_type == "aggregate_threshold":
+                matched_signals = _aggregate_window_matches(rule, signals)
+                if len(matched_signals) < _aggregate_threshold_count(rule):
+                    continue
+                signal_ids = [_required_int(signal.get("id"), "signal id") for signal in matched_signals]
+                dedupe_key = _dedupe_key(pack.id, rule.id, signal_ids)
+                if dedupe_key in existing_keys:
+                    duplicate_ids.update(signal_ids)
+                    processed_ids.update(signal_ids)
+                    continue
+                metadata = build_operational_action_metadata_from_operational_rule(
+                    pack=pack,
+                    rule=rule,
+                    signals=matched_signals,
+                )
+                generated_ids.append(await self._create_pending_business_action(metadata))
+                existing_keys.add(dedupe_key)
+                if rule.aggregate and rule.aggregate.mark_matched_signals_processed:
+                    processed_ids.update(signal_ids)
+            else:
+                continue
+
+        for signal_id in sorted(processed_ids):
+            await self.db.update_one(
+                "signal_queue",
+                signal_id,
+                processed=True,
+                processed_at=datetime.now(UTC).replace(tzinfo=None),
+            )
+
+        return OperationalActionProcessingResult(
+            generated_change_ids=tuple(generated_ids),
+            processed_signal_ids=tuple(sorted(processed_ids)),
+            skipped_duplicate_signal_ids=tuple(sorted(duplicate_ids)),
+        )
+
+    async def _create_pending_business_action(self, metadata: OperationalActionMetadata) -> int:
+        change = await self.db.insert(
+            "agent_changes",
+            agent_id=f"keeper:{self.project_id}",
+            change_type="business_action",
+            description=metadata.finding.title,
+            diff_content=None,
+            proposal_risk_level=metadata.finding.severity,
+            proposal_auto_apply=False,
+            proposal_application_safe=True,
+            proposal_metadata=metadata.to_json_map(),
+            triggered_by="keeper",
+            status="pending",
+        )
+        change_id = _required_int(change.get("id"), "change id")
+        from hive.governance.operational_store import OperationalActionStore
+
+        await OperationalActionStore(self.db).materialize_from_change(
+            change_id=change_id,
+            metadata=metadata.to_json_map(),
+            status="pending",
+            approval_policy=self.approval_policy,
+        )
+        return change_id
+
     async def _existing_dedupe_keys(self) -> set[str]:
         rows = await self.db.query("agent_changes", change_type="business_action")
         keys: set[str] = set()
@@ -602,7 +677,7 @@ class OperationalActionRuleProcessor:
             parsed = parse_operational_action_metadata(metadata)
             if not parsed.is_valid or parsed.metadata is None:
                 continue
-            pack_id = _metadata_text(metadata, "demo_pack_id")
+            pack_id = _metadata_text(metadata, "demo_pack_id") or _metadata_text(metadata, "operational_pack_id")
             rule_id = parsed.metadata.finding.type
             signal_ids = parsed.metadata.evidence_packet.source_signal_ids
             if pack_id:
@@ -671,6 +746,84 @@ def build_operational_action_metadata(
     return metadata
 
 
+def build_operational_action_metadata_from_operational_rule(
+    *,
+    pack: OperationalPackConfig,
+    rule: OperationalPackRuleConfig,
+    signals: list[Mapping[str, object]],
+) -> OperationalActionMetadata:
+    if not signals:
+        raise OperationalActionSchemaError("operational rule metadata requires at least one signal")
+    signal_ids = [_required_int(signal.get("id"), "signal id") for signal in signals]
+    first_signal = signals[0]
+    raw_content = str(first_signal.get("raw_content") or "").strip()
+    if not raw_content:
+        raise OperationalActionSchemaError("signal raw_content must be non-empty")
+    extra = first_signal.get("extra") if isinstance(first_signal.get("extra"), Mapping) else {}
+    subject_label = str(extra.get("subject_label") or pack.display_name).strip()
+    subject_kind = str(extra.get("subject_kind") or "generic").strip()
+    timestamp = _signal_timestamp(first_signal)
+    excerpts = [
+        EvidenceExcerpt(
+            text=_excerpt(str(signal.get("raw_content") or "")),
+            sender=str(signal.get("sender_name") or "").strip() or None,
+            timestamp=_signal_timestamp(signal),
+        )
+        for signal in signals
+        if rule.evidence_template.include_excerpt and str(signal.get("raw_content") or "").strip()
+    ]
+    if not rule.evidence_template.include_sender:
+        excerpts = [
+            excerpt.model_copy(update={"sender": None})
+            for excerpt in excerpts
+        ]
+    metadata = OperationalActionMetadata(
+        finding=OperationalFinding(
+            type=rule.id,
+            title=rule.finding_template.title,
+            summary=rule.finding_template.summary,
+            severity=rule.finding_template.severity,
+            confidence=rule.finding_template.confidence,
+            subject=OperationalSubject(kind=subject_kind, label=subject_label),
+        ),
+        evidence_packet=EvidencePacket(
+            source_signal_ids=signal_ids,
+            refs=[
+                EvidenceRef(ref_type="signal", ref_id=str(signal_id), label="Signal")
+                for signal_id in signal_ids
+            ],
+            excerpts=excerpts,
+            why_it_matters=rule.evidence_template.why_it_matters,
+        ),
+        proposed_action=ProposedAction(
+            type=rule.action_template.type,
+            title=rule.action_template.title,
+            summary=rule.action_template.summary,
+            target=ProposedActionTarget(system="openhive", label=rule.action_template.target_label),
+            payload={
+                **rule.action_template.payload,
+                "operational_pack_id": pack.id,
+                "operational_pack_version": pack.version,
+            },
+            requires_approval=True,
+        ),
+        display=OperationalDisplay(
+            inbox_title=pack.dashboard.inbox_title,
+            subject_label=pack.dashboard.subject_label,
+            action_label=pack.dashboard.action_label,
+        ),
+        application=OperationalApplication(
+            type="business_action",
+            action=rule.action_template.application_action,
+            path=rule.action_template.application_path,
+            mode="append",
+        ),
+    )
+    if timestamp is None:
+        return metadata
+    return metadata
+
+
 def _rule_matches(rule: ExceptionRuleConfig, text: str) -> bool:
     normalized = text.casefold()
     for keyword in rule.match.keywords:
@@ -679,6 +832,67 @@ def _rule_matches(rule: ExceptionRuleConfig, text: str) -> bool:
     if rule.match.regex and re.search(rule.match.regex, text, flags=re.IGNORECASE):
         return True
     return False
+
+
+def _operational_rule_matches(rule: OperationalPackRuleConfig, signal: Mapping[str, object]) -> bool:
+    text = str(signal.get("raw_content") or "")
+    normalized = text.casefold()
+    for keyword in rule.match.any_keywords:
+        if keyword.casefold() in normalized:
+            return True
+    if rule.match.regex and re.search(rule.match.regex, text, flags=re.IGNORECASE):
+        return True
+    return _fields_match(rule.match.fields, signal)
+
+
+def _aggregate_window_matches(
+    rule: OperationalPackRuleConfig,
+    signals: list[dict[str, object]],
+) -> list[dict[str, object]]:
+    matched = [signal for signal in signals if _operational_rule_matches(rule, signal)]
+    if not matched or rule.aggregate is None:
+        return []
+    anchor = max(_signal_created_at(signal) for signal in matched)
+    start = anchor - timedelta(minutes=rule.aggregate.window_minutes)
+    windowed = [signal for signal in matched if _signal_created_at(signal) >= start]
+    return sorted(windowed, key=lambda signal: _required_int(signal.get("id"), "signal id"))
+
+
+def _aggregate_threshold_count(rule: OperationalPackRuleConfig) -> int:
+    if rule.aggregate is None:
+        return 0
+    return rule.aggregate.threshold_count
+
+
+def _fields_match(fields: Mapping[str, object], signal: Mapping[str, object]) -> bool:
+    for key, expected in fields.items():
+        actual = _nested_signal_value(signal, key)
+        if actual != expected:
+            return False
+    return bool(fields)
+
+
+def _nested_signal_value(signal: Mapping[str, object], dotted_key: str) -> object:
+    value: object = signal
+    for part in dotted_key.split("."):
+        if not isinstance(value, Mapping):
+            return None
+        value = value.get(part)
+    return value
+
+
+def _signal_created_at(signal: Mapping[str, object]) -> datetime:
+    created_at = signal.get("created_at")
+    if isinstance(created_at, datetime):
+        if created_at.tzinfo is None:
+            return created_at.replace(tzinfo=UTC)
+        return created_at.astimezone(UTC)
+    return datetime.now(UTC)
+
+
+def _signal_timestamp(signal: Mapping[str, object]) -> str | None:
+    created_at = signal.get("created_at")
+    return created_at.isoformat() if isinstance(created_at, datetime) else None
 
 
 def _source_label(pack: DemoPackConfig, signal_type: str) -> str:

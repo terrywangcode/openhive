@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -12,7 +12,9 @@ from hive.governance.operational_actions import (
     OPERATIONAL_PACK_SCHEMA,
     OperationalActionRuleProcessor,
     OperationalActionSchemaError,
+    OperationalPackConfig,
     build_operational_action_metadata,
+    build_operational_action_metadata_from_operational_rule,
     load_demo_pack,
     load_operational_pack,
     operational_pack_to_demo_pack,
@@ -277,6 +279,124 @@ operational_pack:
 
     with pytest.raises(ValueError, match="beverage_negative_sentiment_rule"):
         load_operational_pack("bad_rule", packs_root=packs_root)
+
+
+@pytest.mark.asyncio
+async def test_operational_pack_aggregate_threshold_materializes_one_proposal() -> None:
+    pack = OperationalPackConfig.model_validate(
+        {
+            "schema_version": "operational_pack.v1",
+            "id": "aggregate_fixture",
+            "version": "1.0.0",
+            "display_name": "Aggregate Fixture",
+            "description": "Aggregate threshold fixture.",
+            "rules": [
+                {
+                    "id": "repeat_risk",
+                    "rule_type": "aggregate_threshold",
+                    "match": {"any_keywords": ["renewal risk"]},
+                    "aggregate": {"threshold_count": 3, "window_minutes": 60},
+                    "finding_template": {
+                        "title": "Repeated renewal risk",
+                        "summary": "Multiple renewal risk signals appeared in the window.",
+                        "severity": "high",
+                        "confidence": 0.87,
+                    },
+                    "evidence_template": {"why_it_matters": "Repeated signals need owner review."},
+                    "action_template": {
+                        "type": "notify_owner",
+                        "title": "Review repeated renewal risk",
+                        "summary": "Create a review note for repeated renewal risk.",
+                        "application_path": "actions/aggregate-fixture.md",
+                    },
+                }
+            ],
+            "dashboard": {"inbox_title": "Action Inbox", "subject_label": "Account", "action_label": "Next step"},
+        }
+    )
+    db = FakeScopedDB()
+    for signal_id, minutes_ago in [(1, 55), (2, 30), (3, 0), (4, 120)]:
+        db.signals.append(
+            {
+                "id": signal_id,
+                "project_id": "demo",
+                "group_id": "customer-demo-room",
+                "raw_content": f"renewal risk mentioned {signal_id}",
+                "signal_type": "group_message",
+                "sender_name": "Morgan Lee",
+                "extra": {"subject_label": "Acme Retail", "subject_kind": "customer"},
+                "processed": False,
+                "created_at": datetime(2026, 5, 4, 12, 0, tzinfo=UTC) - timedelta(minutes=minutes_ago),
+            }
+        )
+
+    result = await OperationalActionRuleProcessor(project_id="demo", db=db).process_operational_pack(pack)
+
+    assert result.generated_change_ids == (100,)
+    assert result.processed_signal_ids == (1, 2, 3)
+    assert db.proposals[0]["payload"]["proposal_schema"] == OPERATIONAL_ACTION_SCHEMA
+    metadata = db.changes[0]["proposal_metadata"]
+    assert metadata["proposed_action"]["payload"]["operational_pack_id"] == "aggregate_fixture"
+    assert metadata["evidence_packet"]["source_signal_ids"] == [1, 2, 3]
+    assert len(metadata["evidence_packet"]["excerpts"]) == 3
+
+
+@pytest.mark.asyncio
+async def test_operational_pack_aggregate_threshold_deduplicates_existing_window() -> None:
+    pack = OperationalPackConfig.model_validate(
+        {
+            "schema_version": "operational_pack.v1",
+            "id": "aggregate_fixture",
+            "version": "1.0.0",
+            "display_name": "Aggregate Fixture",
+            "description": "Aggregate threshold fixture.",
+            "rules": [
+                {
+                    "id": "repeat_risk",
+                    "rule_type": "aggregate_threshold",
+                    "match": {"any_keywords": ["renewal risk"]},
+                    "aggregate": {"threshold_count": 2, "window_minutes": 60},
+                    "finding_template": {
+                        "title": "Repeated renewal risk",
+                        "summary": "Multiple renewal risk signals appeared in the window.",
+                        "severity": "high",
+                    },
+                    "evidence_template": {"why_it_matters": "Repeated signals need owner review."},
+                    "action_template": {
+                        "type": "notify_owner",
+                        "title": "Review repeated renewal risk",
+                        "summary": "Create a review note for repeated renewal risk.",
+                    },
+                }
+            ],
+        }
+    )
+    db = FakeScopedDB()
+    signals = [
+        {
+            "id": signal_id,
+            "project_id": "demo",
+            "group_id": "customer-demo-room",
+            "raw_content": "renewal risk",
+            "signal_type": "group_message",
+            "extra": {"subject_label": "Acme Retail", "subject_kind": "customer"},
+            "processed": False,
+            "created_at": datetime(2026, 5, 4, 12, 0, tzinfo=UTC),
+        }
+        for signal_id in (7, 8)
+    ]
+    db.signals.extend(signals)
+    metadata = build_operational_action_metadata_from_operational_rule(
+        pack=pack,
+        rule=pack.rules[0],
+        signals=signals,
+    ).to_json_map()
+    db.changes.append({"id": 99, "change_type": "business_action", "proposal_metadata": metadata})
+
+    result = await OperationalActionRuleProcessor(project_id="demo", db=db).process_operational_pack(pack)
+
+    assert result.generated_change_ids == ()
+    assert result.skipped_duplicate_signal_ids == (7, 8)
 
 
 @pytest.mark.asyncio
