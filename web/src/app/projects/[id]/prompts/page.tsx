@@ -14,7 +14,17 @@ import { SelectField } from "@/components/ui/select-field";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { Surface } from "@/components/ui/surface";
 import { projectsApi } from "@/lib/api";
-import type { PromptReviewConfig, PromptReviewStepCandidate } from "@/types/api";
+import {
+  MobileReviewQueueList,
+  ReviewQueueDetailPanel,
+  partitionReviewCandidates,
+} from "../project-detail-client-page";
+import type {
+  PostRunReviewCandidate,
+  PostRunReviewDecisionResult,
+  PromptReviewConfig,
+  PromptReviewStepCandidate,
+} from "@/types/api";
 
 export default function PromptTestsPage() {
   const params = useParams();
@@ -24,6 +34,9 @@ export default function PromptTestsPage() {
   const [selectedStepId, setSelectedStepId] = useState<string>("");
   const [candidateMessage, setCandidateMessage] = useState<string | null>(null);
   const [candidateError, setCandidateError] = useState<string | null>(null);
+  const [selectedReviewCandidateId, setSelectedReviewCandidateId] = useState<string | null>(null);
+  const [reviewActionResult, setReviewActionResult] = useState<PostRunReviewDecisionResult | null>(null);
+  const [reviewActionError, setReviewActionError] = useState<string | null>(null);
   const { t } = useDashboardLanguage();
 
   const { data: project, isPending: projectPending, error: projectError } = useQuery({
@@ -40,6 +53,16 @@ export default function PromptTestsPage() {
   const { data: promptConfig, isPending: configPending, error: configError } = useQuery({
     queryKey: ["prompt-review-config", projectId],
     queryFn: () => projectsApi.getPromptReviewConfig(projectId),
+    enabled: !!project && project.status !== "archived",
+  });
+
+  const {
+    data: postRunReviewCandidates,
+    isPending: reviewCandidatesPending,
+    error: reviewCandidatesError,
+  } = useQuery({
+    queryKey: ["skill-evolution", projectId, "post-run-review", "candidates"],
+    queryFn: () => projectsApi.listPostRunReviewCandidates(projectId, { limit: 12 }),
     enabled: !!project && project.status !== "archived",
   });
 
@@ -118,6 +141,21 @@ export default function PromptTestsPage() {
     },
   });
 
+  const reviewCandidateMutation = useMutation({
+    mutationFn: ({ candidateId, approved }: { candidateId: string; approved: boolean }) =>
+      projectsApi.reviewPostRunReviewCandidate(projectId, candidateId, { approved }),
+    onSuccess: async (result) => {
+      setReviewActionResult(result);
+      setReviewActionError(null);
+      setSelectedReviewCandidateId(result.reviewed_candidate.candidate_id);
+      await queryClient.invalidateQueries({ queryKey: ["skill-evolution", projectId, "post-run-review"] });
+    },
+    onError: (error) => {
+      setReviewActionResult(null);
+      setReviewActionError(error instanceof Error ? error.message : t("projectOverview.reviewQueue.actions.failed"));
+    },
+  });
+
   const preferredSelection = useMemo(
     () => tests?.find((test) => test.status === "pending")?.test_id ?? tests?.[0]?.test_id ?? null,
     [tests],
@@ -135,7 +173,7 @@ export default function PromptTestsPage() {
     [effectiveSelectedStepId, steps],
   );
 
-  if (projectPending || (project?.status !== "archived" && (testsPending || configPending))) {
+  if (projectPending || (project?.status !== "archived" && (testsPending || configPending || reviewCandidatesPending))) {
     return (
       <div className="flex min-h-64 items-center justify-center">
         <div className="text-[var(--text-secondary)]">{t("promptReview.page.loading")}</div>
@@ -143,7 +181,7 @@ export default function PromptTestsPage() {
     );
   }
 
-  if (projectError || testsError || configError || !project) {
+  if (projectError || testsError || configError || reviewCandidatesError || !project) {
     return (
       <div className="flex min-h-64 items-center justify-center">
         <div className="text-[var(--danger-primary)]">{t("promptReview.page.failed")}</div>
@@ -195,6 +233,11 @@ export default function PromptTestsPage() {
   const pendingCount = tests?.filter((test) => test.status === "pending").length ?? 0;
   const approvedCount = tests?.filter((test) => test.status === "approved").length ?? 0;
   const rejectedCount = tests?.filter((test) => test.status === "rejected").length ?? 0;
+  const { actionable: actionableReviewCandidates } = partitionReviewCandidates(postRunReviewCandidates ?? []);
+  const activeReviewCandidate = actionableReviewCandidates.find((item) => item.candidate_id === selectedReviewCandidateId)
+    ?? (reviewActionResult?.reviewed_candidate.candidate_id === selectedReviewCandidateId
+      ? reviewActionResult.reviewed_candidate
+      : actionableReviewCandidates[0] ?? null);
 
   return (
     <ProjectWorkspaceShell
@@ -216,6 +259,29 @@ export default function PromptTestsPage() {
         </>
       )}
     >
+      <SkillEvolutionReviewCandidates
+        projectId={projectId}
+        items={actionableReviewCandidates}
+        activeCandidate={activeReviewCandidate}
+        selectedCandidateId={selectedReviewCandidateId}
+        actionResult={activeReviewCandidate?.candidate_id === reviewActionResult?.reviewed_candidate.candidate_id
+          ? reviewActionResult
+          : null}
+        actionError={reviewActionError}
+        acting={reviewCandidateMutation.isPending}
+        onSelectCandidate={(item) => {
+          setSelectedReviewCandidateId(item.candidate_id);
+          setReviewActionResult(null);
+          setReviewActionError(null);
+        }}
+        onApprove={(candidateId) => {
+          reviewCandidateMutation.mutate({ candidateId, approved: true });
+        }}
+        onReject={(candidateId) => {
+          reviewCandidateMutation.mutate({ candidateId, approved: false });
+        }}
+      />
+
       <PromptCandidateEditor
         key={`${selectedStep?.step_id ?? "none"}:${selectedStep?.shadow_prompt ?? ""}`}
         config={promptConfig}
@@ -299,6 +365,75 @@ export default function PromptTestsPage() {
         )}
       </Surface>
     </ProjectWorkspaceShell>
+  );
+}
+
+function SkillEvolutionReviewCandidates({
+  projectId,
+  items,
+  activeCandidate,
+  selectedCandidateId,
+  actionResult,
+  actionError,
+  acting,
+  onSelectCandidate,
+  onApprove,
+  onReject,
+}: {
+  projectId: string;
+  items: PostRunReviewCandidate[];
+  activeCandidate: PostRunReviewCandidate | null;
+  selectedCandidateId: string | null;
+  actionResult: PostRunReviewDecisionResult | null;
+  actionError: string | null;
+  acting: boolean;
+  onSelectCandidate: (item: PostRunReviewCandidate) => void;
+  onApprove: (candidateId: string) => void;
+  onReject: (candidateId: string) => void;
+}) {
+  const { t } = useDashboardLanguage();
+  const pendingCount = items.filter((item) => item.status === "pending").length;
+
+  return (
+    <Surface className="space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="max-w-3xl">
+          <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+            {t("projectOverview.reviewQueue.title")}
+          </h2>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            {t("projectOverview.reviewQueue.description")}
+          </p>
+        </div>
+        <Chip tone={pendingCount > 0 ? "warning" : "neutral"}>
+          {t("projectOverview.reviewQueue.count", { count: pendingCount })}
+        </Chip>
+      </div>
+
+      {items.length === 0 || !activeCandidate ? (
+        <EmptyState
+          title={t("projectOverview.reviewQueue.emptyTitle")}
+          description={t("projectOverview.reviewQueue.emptyDescription")}
+        />
+      ) : (
+        <div className="grid gap-5 xl:grid-cols-[minmax(260px,0.42fr)_minmax(0,1fr)]">
+          <MobileReviewQueueList
+            items={items}
+            activeCandidateId={selectedCandidateId ?? activeCandidate.candidate_id}
+            onReview={onSelectCandidate}
+          />
+          <ReviewQueueDetailPanel
+            item={activeCandidate}
+            projectId={projectId}
+            actionResult={actionResult}
+            actionError={actionError}
+            acting={acting}
+            onApprove={() => onApprove(activeCandidate.candidate_id)}
+            onReject={() => onReject(activeCandidate.candidate_id)}
+          />
+        </div>
+      )}
+    </Surface>
   );
 }
 

@@ -4,7 +4,12 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import PromptTestsPage from "./page";
-import type { ProjectDetail, PromptReviewConfig, PromptTestRecord } from "@/types/api";
+import type {
+  PostRunReviewCandidate,
+  ProjectDetail,
+  PromptReviewConfig,
+  PromptTestRecord,
+} from "@/types/api";
 
 vi.mock("next/navigation", () => ({
   useParams: () => ({ id: "proj-123" }),
@@ -20,6 +25,8 @@ const { projectsApi } = vi.hoisted(() => ({
     listPromptTests: vi.fn(),
     approvePromptTest: vi.fn(),
     rejectPromptTest: vi.fn(),
+    listPostRunReviewCandidates: vi.fn(),
+    reviewPostRunReviewCandidate: vi.fn(),
   },
 }));
 
@@ -76,6 +83,44 @@ const promptConfig: PromptReviewConfig = {
   ],
 };
 
+const skillPatchCandidate: PostRunReviewCandidate = {
+  candidate_id: "candidate-skill",
+  project_id: "proj-123",
+  agent_id: "keeper:proj-123",
+  run_id: "run-001",
+  trace_id: "trace-001",
+  candidate_type: "installed_skill_patch",
+  status: "pending",
+  state_classification: "runtime_continuity",
+  summary: "Tune the briefing skill fallback instructions.",
+  rationale: "The completed run found a repeatable handoff failure and generated a bounded installed-skill patch.",
+  evidence_refs: [
+    {
+      ref_type: "run_event",
+      ref_id: "run-001:artifact",
+      label: "Work Run evidence",
+      excerpt: "Fallback instructions skipped the required citation check.",
+    },
+  ],
+  target_surface: "installed_local_copy",
+  confidence: 0.81,
+  source_message_count: 2,
+  source_tool_result_count: 1,
+  review_count: 0,
+  last_reviewed_at: null,
+  expires_at: "2026-04-25T09:00:00Z",
+  expired_at: null,
+  detail_payload: {
+    payload_type: "installed_skill_patch",
+    target_agent_id: "keeper:proj-123",
+    skill_name: "briefing-writer",
+    local_path: "agents/keeper__proj-123/skills/briefing-writer",
+    patch_preview: "{\"files\":[{\"path\":\"SKILL.md\",\"replacements\":[{\"old\":\"skip citations\",\"new\":\"verify citations\"}]}]}",
+  },
+  detail_payload_ref: null,
+  created_at: "2026-04-16T10:15:00Z",
+};
+
 describe("PromptTestsPage", () => {
   beforeEach(() => {
     projectsApi.get.mockReset();
@@ -85,6 +130,8 @@ describe("PromptTestsPage", () => {
     projectsApi.listPromptTests.mockReset();
     projectsApi.approvePromptTest.mockReset();
     projectsApi.rejectPromptTest.mockReset();
+    projectsApi.listPostRunReviewCandidates.mockReset();
+    projectsApi.reviewPostRunReviewCandidate.mockReset();
 
     projectsApi.get.mockResolvedValue(project);
     projectsApi.getPromptReviewConfig.mockResolvedValue(promptConfig);
@@ -106,6 +153,23 @@ describe("PromptTestsPage", () => {
     projectsApi.listPromptTests.mockResolvedValue([promptTest]);
     projectsApi.approvePromptTest.mockResolvedValue(promptTest);
     projectsApi.rejectPromptTest.mockResolvedValue({ ...promptTest, status: "rejected" });
+    projectsApi.listPostRunReviewCandidates.mockResolvedValue([]);
+    projectsApi.reviewPostRunReviewCandidate.mockResolvedValue({
+      affected_paths: ["agents/keeper__proj-123/skills/briefing-writer/SKILL.md"],
+      candidate_id: "candidate-skill",
+      candidate_type: "installed_skill_patch",
+      change_id: "42",
+      change_status: "applied",
+      commit_hash: null,
+      message: "Candidate approved and applied.",
+      requested_decision: "approve",
+      result_status: "applied",
+      reviewed_candidate: {
+        ...skillPatchCandidate,
+        status: "applied",
+        review_count: 1,
+      },
+    });
   });
 
 
@@ -122,6 +186,7 @@ describe("PromptTestsPage", () => {
     expect(screen.getByText("Skill Evolution is unavailable for archived projects")).toBeInTheDocument();
     expect(projectsApi.getPromptReviewConfig).not.toHaveBeenCalled();
     expect(projectsApi.listPromptTests).not.toHaveBeenCalled();
+    expect(projectsApi.listPostRunReviewCandidates).not.toHaveBeenCalled();
   });
 
   it("exposes governance and recovery actions from the prompt review page", async () => {
@@ -178,6 +243,30 @@ describe("PromptTestsPage", () => {
     });
     expect(projectsApi.updatePromptCandidate).not.toHaveBeenCalled();
     expect(await screen.findByText("Shadow run completed. 1 review item(s) created.")).toBeInTheDocument();
+  });
+
+  it("surfaces installed skill patch candidates in Skill Evolution review", async () => {
+    const user = userEvent.setup();
+    projectsApi.listPostRunReviewCandidates.mockResolvedValue([skillPatchCandidate]);
+
+    renderWithClient(<PromptTestsPage />);
+
+    expect(await screen.findByRole("heading", { name: "Actionable review queue" })).toBeInTheDocument();
+    expect(screen.getAllByText("Tune the briefing skill fallback instructions.").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Installed skill patch").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("briefing-writer").length).toBeGreaterThan(0);
+    expect(screen.getByText("Fallback instructions skipped the required citation check.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Approve & apply" }));
+
+    await waitFor(() => {
+      expect(projectsApi.reviewPostRunReviewCandidate).toHaveBeenCalledWith(
+        "proj-123",
+        "candidate-skill",
+        { approved: true },
+      );
+    });
+    expect(await screen.findByText("Candidate approved and applied.")).toBeInTheDocument();
   });
 });
 
