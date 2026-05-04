@@ -1060,9 +1060,19 @@ def _trend_baseline_match(
 def _fields_match(fields: Mapping[str, object], signal: Mapping[str, object]) -> bool:
     for key, expected in fields.items():
         actual = _nested_signal_value(signal, key)
-        if actual != expected:
+        if not _field_value_matches(actual, expected):
             return False
     return bool(fields)
+
+
+def _field_value_matches(actual: object, expected: object) -> bool:
+    if isinstance(actual, list):
+        if isinstance(expected, list):
+            return all(item in actual for item in expected)
+        return expected in actual
+    if isinstance(expected, list):
+        return actual in expected
+    return actual == expected
 
 
 def _nested_signal_value(signal: Mapping[str, object], dotted_key: str) -> object:

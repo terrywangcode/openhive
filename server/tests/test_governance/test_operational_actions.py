@@ -436,6 +436,82 @@ async def test_operational_pack_aggregate_threshold_materializes_one_proposal() 
 
 
 @pytest.mark.asyncio
+async def test_operational_pack_structured_fields_filter_source_binding_and_pack_ids() -> None:
+    pack = OperationalPackConfig.model_validate(
+        {
+            "schema_version": "operational_pack.v1",
+            "id": "source_filter_fixture",
+            "version": "1.0.0",
+            "display_name": "Source Filter Fixture",
+            "description": "Structured source binding filter fixture.",
+            "rules": [
+                {
+                    "id": "bound_pack_signal",
+                    "rule_type": "structured_field_match",
+                    "match": {
+                        "fields": {
+                            "extra.source_binding_id": "source_binding_1",
+                            "extra.pack_ids": "source_filter_fixture",
+                        }
+                    },
+                    "finding_template": {
+                        "title": "Bound pack signal",
+                        "summary": "A source-bound pack signal matched.",
+                        "severity": "medium",
+                    },
+                    "evidence_template": {"why_it_matters": "Only enabled pack/source bindings should trigger."},
+                    "action_template": {
+                        "type": "review_source_signal",
+                        "title": "Review source signal",
+                        "summary": "Create a review note for the bound source signal.",
+                    },
+                }
+            ],
+        }
+    )
+    db = FakeScopedDB()
+    base_signal = {
+        "project_id": "demo",
+        "group_id": "fixture-feed",
+        "raw_content": "Authorized fixture source signal.",
+        "signal_type": "fixture_signal",
+        "sender_name": "Fixture source",
+        "processed": False,
+        "created_at": datetime(2026, 5, 4, 12, 0, tzinfo=UTC),
+    }
+    db.signals.extend(
+        [
+            {
+                **base_signal,
+                "id": 41,
+                "extra": {
+                    "source_binding_id": "source_binding_1",
+                    "pack_ids": ["source_filter_fixture", "other_pack"],
+                    "subject_label": "Bound Source",
+                    "subject_kind": "source",
+                },
+            },
+            {
+                **base_signal,
+                "id": 42,
+                "extra": {
+                    "source_binding_id": "other_binding",
+                    "pack_ids": ["source_filter_fixture"],
+                    "subject_label": "Other Source",
+                    "subject_kind": "source",
+                },
+            },
+        ]
+    )
+
+    result = await OperationalActionRuleProcessor(project_id="demo", db=db).process_operational_pack(pack)
+
+    assert result.generated_change_ids == (100,)
+    assert result.processed_signal_ids == (41,)
+    assert db.changes[0]["proposal_metadata"]["evidence_packet"]["source_signal_ids"] == [41]
+
+
+@pytest.mark.asyncio
 async def test_market_intelligence_fixture_pack_triggers_alert_and_report_work_run() -> None:
     pack = load_operational_pack("market_intelligence")
     db = FakeScopedDB()
