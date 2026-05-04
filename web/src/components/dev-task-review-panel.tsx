@@ -18,31 +18,31 @@ import type {
   packages__shared__api_types__DevTaskInfo as DevTaskInfo,
 } from "@/types/api";
 
-type DevTaskReviewPanelProps = {
+type WorkRunReviewPanelProps = {
   tasks: DevTaskInfo[];
   selectedTaskId: string | null;
   onSelectTask: (taskId: string) => void;
   artifacts: DevTaskArtifactInfo[];
   summaryArtifact: DevTaskArtifactContent | null;
-  patchArtifact: DevTaskArtifactContent | null;
+  reviewArtifact: DevTaskArtifactContent | null;
   runtimeEvents: DevTaskRuntimeEventInfo[];
   busy: boolean;
   onApprove: (taskId: string) => Promise<void> | void;
   onReject: (taskId: string) => Promise<void> | void;
 };
 
-export function DevTaskReviewPanel({
+export function WorkRunReviewPanel({
   tasks,
   selectedTaskId,
   onSelectTask,
   artifacts,
   summaryArtifact,
-  patchArtifact,
+  reviewArtifact,
   runtimeEvents,
   busy,
   onApprove,
   onReject,
-}: DevTaskReviewPanelProps) {
+}: WorkRunReviewPanelProps) {
   const [decisionDialog, setDecisionDialog] = useState<"approve" | "reject" | null>(null);
   const { language, t } = useDashboardLanguage();
   const selectedTask =
@@ -237,10 +237,10 @@ export function DevTaskReviewPanel({
               emptyCopy={t("devTasks.panel.noSummaryArtifact")}
             />
             <ArtifactPreviewCard
-              title={t("devTasks.panel.patchPreview")}
-              artifact={patchArtifact}
-              emptyCopy={t("devTasks.panel.noPatchArtifact")}
-              mono
+              title={t("devTasks.panel.reviewArtifact")}
+              artifact={reviewArtifact}
+              emptyCopy={t("devTasks.panel.noReviewArtifact")}
+              mono={isMonospaceReviewArtifact(reviewArtifact)}
             />
           </div>
 
@@ -363,6 +363,8 @@ export function DevTaskReviewPanel({
     </div>
   );
 }
+
+export const DevTaskReviewPanel = WorkRunReviewPanel;
 
 function selectDefaultTask(tasks: DevTaskInfo[]): DevTaskInfo | null {
   return (
@@ -561,4 +563,8 @@ function getStringList(value: Record<string, unknown> | JsonMap | undefined | nu
     return [];
   }
   return item.filter((entry): entry is string => typeof entry === "string");
+}
+
+function isMonospaceReviewArtifact(artifact: DevTaskArtifactContent | null): boolean {
+  return artifact?.kind === "patch" || artifact?.kind === "log" || artifact?.kind === "diagnostic";
 }

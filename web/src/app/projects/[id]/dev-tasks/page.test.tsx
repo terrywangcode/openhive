@@ -200,6 +200,34 @@ const patchArtifact: WorkRunArtifactContent = {
   metadata: {},
 };
 
+const reportArtifacts: WorkRunArtifactInfo[] = [
+  {
+    artifact_id: "summary",
+    artifact_kind: "summary",
+    path: "/sandbox/tasks/report-run/artifacts/summary.md",
+    size_bytes: 64,
+    summary: "Report summary",
+    metadata: {},
+  },
+  {
+    artifact_id: "report",
+    artifact_kind: "report",
+    path: "/sandbox/tasks/report-run/artifacts/market-brief.md",
+    size_bytes: 256,
+    summary: "Market intelligence brief",
+    metadata: {},
+  },
+];
+
+const reportArtifact: WorkRunArtifactContent = {
+  artifact_id: "report",
+  artifact_kind: "report",
+  encoding: "utf-8",
+  content: "# Weekly market brief\n\nCompetitor launch summary with citations and next-step recommendations.",
+  size_bytes: 256,
+  metadata: {},
+};
+
 const runtimeEvents: WorkRunRuntimeEventPage = {
   items: [
     {
@@ -269,11 +297,52 @@ describe("ProjectDevTasksPage", () => {
       "href",
       "/projects/proj-123/runs",
     );
-    expect(await screen.findByText("Dev task review")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Approve patch" })).toBeInTheDocument();
+    expect(await screen.findByText("Work Run review")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve run" })).toBeInTheDocument();
     expect(screen.getByText("Patch is waiting for PM review.")).toBeInTheDocument();
     expect(await screen.findByText("Implemented a project review surface and approval controls.")).toBeInTheDocument();
     expect(await screen.findByText(/diff --git a\/web\/src\/components\/project-workspace-tabs\.tsx/i)).toBeInTheDocument();
+  });
+
+  it("renders non-code Work Run artifacts when no patch is present", async () => {
+    projectsApi.listWorkRuns.mockResolvedValue([
+      {
+        ...awaitingTask,
+        work_run_id: "report-run",
+        run_kind: "market_intelligence_report",
+        target_paths: [],
+        prompt: "Generate a weekly market intelligence brief.",
+        artifact_manifest: {},
+        result_summary: "Market brief is ready for review.",
+        latest_event: {
+          ...awaitingTask.latest_event!,
+          payload: {
+            status: "awaiting_approval",
+            summary: "Report artifact is waiting for review.",
+          },
+        },
+      },
+    ]);
+    projectsApi.getWorkRun.mockResolvedValue({
+      ...awaitingTask,
+      work_run_id: "report-run",
+      run_kind: "market_intelligence_report",
+      target_paths: [],
+      prompt: "Generate a weekly market intelligence brief.",
+      artifact_manifest: {},
+      result_summary: "Market brief is ready for review.",
+    });
+    projectsApi.listWorkRunArtifacts.mockResolvedValue(reportArtifacts);
+    projectsApi.getWorkRunArtifactContent.mockImplementation((_projectId: string, _taskId: string, artifactId: string) => {
+      return Promise.resolve(artifactId === "summary" ? summaryArtifact : reportArtifact);
+    });
+
+    renderWithClient(<ProjectDevTasksPage />);
+
+    expect((await screen.findAllByText("market_intelligence_report")).length).toBeGreaterThan(0);
+    expect(screen.getByText("Review artifact")).toBeInTheDocument();
+    expect(await screen.findByText(/Weekly market brief/i)).toBeInTheDocument();
+    expect(screen.queryByText(/diff --git/)).not.toBeInTheDocument();
   });
 
   it("explains how to recover when the sandbox API is unavailable", async () => {
@@ -303,10 +372,10 @@ describe("ProjectDevTasksPage", () => {
     const user = userEvent.setup();
     renderWithClient(<ProjectDevTasksPage />);
 
-    await screen.findByText("Dev task review");
-    await user.click(screen.getByRole("button", { name: "Reject patch" }));
+    await screen.findByText("Work Run review");
+    await user.click(screen.getByRole("button", { name: "Reject run" }));
     const dialog = await screen.findByRole("dialog");
-    await user.click(within(dialog).getByRole("button", { name: "Reject patch" }));
+    await user.click(within(dialog).getByRole("button", { name: "Reject run" }));
 
     await waitFor(() => {
       expect(projectsApi.reviewWorkRun).toHaveBeenCalledWith("proj-123", "task-2", {

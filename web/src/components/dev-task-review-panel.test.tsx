@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { DevTaskReviewPanel } from "./dev-task-review-panel";
+import { WorkRunReviewPanel } from "./dev-task-review-panel";
 import type {
   packages__shared__api_types__DevTaskArtifactContent as DevTaskArtifactContent,
   packages__shared__api_types__DevTaskArtifactInfo as DevTaskArtifactInfo,
@@ -69,13 +69,13 @@ describe("DevTaskReviewPanel", () => {
     const onApprove = vi.fn();
 
     render(
-      <DevTaskReviewPanel
+      <WorkRunReviewPanel
         tasks={tasks}
         selectedTaskId="task-002"
         onSelectTask={vi.fn()}
         artifacts={[] satisfies DevTaskArtifactInfo[]}
         summaryArtifact={null as DevTaskArtifactContent | null}
-        patchArtifact={null as DevTaskArtifactContent | null}
+        reviewArtifact={null as DevTaskArtifactContent | null}
         runtimeEvents={[]}
         busy={false}
         onApprove={onApprove}
@@ -83,12 +83,12 @@ describe("DevTaskReviewPanel", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "Approve patch" }));
+    await user.click(screen.getByRole("button", { name: "Approve run" }));
 
     const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByRole("heading", { name: "Approve dev task patch" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("heading", { name: "Approve Work Run" })).toBeInTheDocument();
 
-    await user.click(within(dialog).getByRole("button", { name: "Approve patch" }));
+    await user.click(within(dialog).getByRole("button", { name: "Approve run" }));
     expect(onApprove).toHaveBeenCalledWith("task-002");
   });
 
@@ -97,13 +97,13 @@ describe("DevTaskReviewPanel", () => {
     const onReject = vi.fn();
 
     render(
-      <DevTaskReviewPanel
+      <WorkRunReviewPanel
         tasks={tasks}
         selectedTaskId="task-002"
         onSelectTask={vi.fn()}
         artifacts={[] satisfies DevTaskArtifactInfo[]}
         summaryArtifact={null as DevTaskArtifactContent | null}
-        patchArtifact={null as DevTaskArtifactContent | null}
+        reviewArtifact={null as DevTaskArtifactContent | null}
         runtimeEvents={[]}
         busy={false}
         onApprove={vi.fn()}
@@ -111,10 +111,10 @@ describe("DevTaskReviewPanel", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "Reject patch" }));
+    await user.click(screen.getByRole("button", { name: "Reject run" }));
 
     const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByText("The task stays unapproved until a later review decision is recorded.")).toBeInTheDocument();
+    expect(within(dialog).getByText("The Work Run stays unapproved until a later review decision is recorded.")).toBeInTheDocument();
 
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(onReject).not.toHaveBeenCalled();
@@ -127,13 +127,13 @@ describe("DevTaskReviewPanel", () => {
     });
 
     render(
-      <DevTaskReviewPanel
+      <WorkRunReviewPanel
         tasks={tasks}
         selectedTaskId="task-002"
         onSelectTask={vi.fn()}
         artifacts={[] satisfies DevTaskArtifactInfo[]}
         summaryArtifact={null as DevTaskArtifactContent | null}
-        patchArtifact={null as DevTaskArtifactContent | null}
+        reviewArtifact={null as DevTaskArtifactContent | null}
         runtimeEvents={[]}
         busy={false}
         onApprove={onApprove}
@@ -141,9 +141,9 @@ describe("DevTaskReviewPanel", () => {
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "Approve patch" }));
+    await user.click(screen.getByRole("button", { name: "Approve run" }));
     const dialog = screen.getByRole("dialog");
-    await user.click(within(dialog).getByRole("button", { name: "Approve patch" }));
+    await user.click(within(dialog).getByRole("button", { name: "Approve run" }));
 
     await waitFor(() => expect(onApprove).toHaveBeenCalledWith("task-002"));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("Sandbox unavailable: All connection attempts failed");

@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useParams } from "next/navigation";
-import { DevTaskReviewPanel } from "@/components/dev-task-review-panel";
+import { WorkRunReviewPanel } from "@/components/dev-task-review-panel";
 import { ProjectReadOnlyBanner } from "@/components/project-read-only-banner";
 import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
 import { ActionLink } from "@/components/ui/action-link";
@@ -81,7 +81,9 @@ export default function ProjectDevTasksPage() {
   });
 
   const summaryArtifactId = artifacts?.find((artifact) => artifact.artifact_kind === "summary")?.artifact_id ?? null;
-  const patchArtifactId = artifacts?.find((artifact) => artifact.artifact_kind === "patch")?.artifact_id ?? null;
+  const reviewArtifactId = artifacts?.find((artifact) => artifact.artifact_kind === "patch")?.artifact_id
+    ?? artifacts?.find((artifact) => artifact.artifact_kind !== "summary")?.artifact_id
+    ?? null;
 
   const { data: summaryArtifact } = useQuery({
     queryKey: ["project-work-run-artifact-content", projectId, selectedTaskId, summaryArtifactId],
@@ -89,10 +91,10 @@ export default function ProjectDevTasksPage() {
     enabled: !!selectedTaskId && !!summaryArtifactId && project?.status !== "archived",
   });
 
-  const { data: patchArtifact } = useQuery({
-    queryKey: ["project-work-run-artifact-content", projectId, selectedTaskId, patchArtifactId],
-    queryFn: () => projectsApi.getWorkRunArtifactContent(projectId, selectedTaskId as string, patchArtifactId as string),
-    enabled: !!selectedTaskId && !!patchArtifactId && project?.status !== "archived",
+  const { data: reviewArtifact } = useQuery({
+    queryKey: ["project-work-run-artifact-content", projectId, selectedTaskId, reviewArtifactId],
+    queryFn: () => projectsApi.getWorkRunArtifactContent(projectId, selectedTaskId as string, reviewArtifactId as string),
+    enabled: !!selectedTaskId && !!reviewArtifactId && project?.status !== "archived",
   });
 
   const { data: runtimeEvents } = useQuery({
@@ -312,13 +314,13 @@ export default function ProjectDevTasksPage() {
             )}
           />
         ) : (
-          <DevTaskReviewPanel
+          <WorkRunReviewPanel
             tasks={effectiveTasks}
             selectedTaskId={effectiveSelectedTaskId}
             onSelectTask={setManualSelectedTaskId}
             artifacts={(artifacts ?? []).map(workRunArtifactToDevTaskArtifact)}
             summaryArtifact={summaryArtifact ? workRunArtifactContentToDevTaskArtifactContent(summaryArtifact) : null}
-            patchArtifact={patchArtifact ? workRunArtifactContentToDevTaskArtifactContent(patchArtifact) : null}
+            reviewArtifact={reviewArtifact ? workRunArtifactContentToDevTaskArtifactContent(reviewArtifact) : null}
             runtimeEvents={runtimeEvents?.items ?? []}
             busy={approvalMutation.isPending}
             onApprove={async (taskId) => {
