@@ -332,6 +332,9 @@ OperationalPackRuleType = Literal[
     "work_run_trigger",
     "publish_proposal",
 ]
+_SINGLE_SIGNAL_RULE_TYPES: frozenset[str] = frozenset(
+    {"single_signal_match", "structured_field_match", "work_run_trigger"}
+)
 
 
 class OperationalPackRuleConfig(_StrictModel):
@@ -590,7 +593,7 @@ class OperationalActionRuleProcessor:
         duplicate_ids: set[int] = set()
 
         for rule in pack.rules:
-            if rule.rule_type == "single_signal_match":
+            if rule.rule_type in _SINGLE_SIGNAL_RULE_TYPES:
                 for signal in signals:
                     signal_id = _required_int(signal.get("id"), "signal id")
                     if not _operational_rule_matches(rule, signal):

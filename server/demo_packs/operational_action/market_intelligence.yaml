@@ -1,0 +1,75 @@
+operational_pack:
+  schema_version: operational_pack.v1
+  id: market_intelligence
+  version: 0.1.0-fixture
+  display_name: Market Intelligence
+  description: Generic fixture pack for authorized market, review, and competitor signals.
+  source_requirements:
+    - capability: market_signal.read
+      recommended_connectors: [fixture.source.market_signal]
+  entity_requirements:
+    - entity_type: brand
+      required: false
+    - entity_type: product
+      required: false
+    - entity_type: competitor
+      required: false
+    - entity_type: region
+      required: false
+  rules:
+    - id: negative_feedback_spike
+      rule_type: aggregate_threshold
+      match:
+        fields:
+          extra.signal_label: negative_feedback
+      aggregate:
+        threshold_count: 3
+        window_minutes: 120
+      finding_template:
+        title: Negative feedback spike detected
+        summary: Multiple authorized source signals indicate negative feedback in the configured window.
+        severity: high
+        confidence: 0.84
+      evidence_template:
+        why_it_matters: Repeated negative feedback should become an investigation task before reputation or retention impact grows.
+        include_excerpt: true
+        include_sender: true
+      action_template:
+        type: create_investigation_task
+        title: Investigate negative feedback spike
+        summary: Open a governed investigation task with representative source excerpts and entity context.
+        target_label: Market investigation
+        application_path: actions/market-intelligence.md
+        payload:
+          outcome_goal: resolved_or_false_positive
+          recommended_owner_role: marketing_ops
+    - id: competitor_launch_report
+      rule_type: work_run_trigger
+      match:
+        fields:
+          extra.signal_label: competitor_launch
+      finding_template:
+        title: Competitor launch signal detected
+        summary: An authorized source indicates a competitor or market launch that may need a report.
+        severity: medium
+        confidence: 0.78
+      evidence_template:
+        why_it_matters: Launch signals should be reviewed through a report Work Run with citations before any publish action is proposed.
+        include_excerpt: true
+        include_sender: true
+      action_template:
+        type: start_work_run_report
+        title: Generate competitor launch report
+        summary: Propose a Work Run that creates a cited market intelligence report for human review.
+        target_label: Work Run report
+        application_path: actions/market-intelligence.md
+        payload:
+          run_kind: market_intelligence_report
+          artifact_kind: report
+          requires_review_before_publish: true
+  approval_defaults:
+    required_role: pm
+  dashboard:
+    inbox_title: Market Intelligence Inbox
+    subject_label: Entity
+    action_label: Next governed step

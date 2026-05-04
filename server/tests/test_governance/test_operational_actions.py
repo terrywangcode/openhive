@@ -342,6 +342,63 @@ async def test_operational_pack_aggregate_threshold_materializes_one_proposal() 
 
 
 @pytest.mark.asyncio
+async def test_market_intelligence_fixture_pack_triggers_alert_and_report_work_run() -> None:
+    pack = load_operational_pack("market_intelligence")
+    db = FakeScopedDB()
+    base_time = datetime(2026, 5, 4, 12, 0, tzinfo=UTC)
+    for signal_id, minutes_ago in [(1, 90), (2, 45), (3, 0)]:
+        db.signals.append(
+            {
+                "id": signal_id,
+                "project_id": "demo",
+                "group_id": "market-fixture-feed",
+                "raw_content": f"Authorized review source reports negative feedback sample {signal_id}.",
+                "signal_type": "market_signal",
+                "sender_name": "Fixture market feed",
+                "extra": {
+                    "subject_label": "Configurable Product A",
+                    "subject_kind": "product",
+                    "signal_label": "negative_feedback",
+                },
+                "processed": False,
+                "created_at": base_time - timedelta(minutes=minutes_ago),
+            }
+        )
+    db.signals.append(
+        {
+            "id": 4,
+            "project_id": "demo",
+            "group_id": "market-fixture-feed",
+            "raw_content": "Authorized source indicates a competitor launch with cited product details.",
+            "signal_type": "market_signal",
+            "sender_name": "Fixture market feed",
+            "extra": {
+                "subject_label": "Configurable Competitor",
+                "subject_kind": "competitor",
+                "signal_label": "competitor_launch",
+            },
+            "processed": False,
+            "created_at": base_time,
+        }
+    )
+
+    result = await OperationalActionRuleProcessor(project_id="demo", db=db).process_operational_pack(pack)
+
+    assert result.generated_change_ids == (100, 101)
+    assert result.processed_signal_ids == (1, 2, 3, 4)
+    alert_metadata = db.changes[0]["proposal_metadata"]
+    report_metadata = db.changes[1]["proposal_metadata"]
+    assert alert_metadata["finding"]["type"] == "negative_feedback_spike"
+    assert alert_metadata["proposed_action"]["type"] == "create_investigation_task"
+    assert alert_metadata["evidence_packet"]["source_signal_ids"] == [1, 2, 3]
+    assert report_metadata["finding"]["type"] == "competitor_launch_report"
+    assert report_metadata["proposed_action"]["type"] == "start_work_run_report"
+    assert report_metadata["proposed_action"]["payload"]["run_kind"] == "market_intelligence_report"
+    assert report_metadata["proposed_action"]["payload"]["requires_review_before_publish"] is True
+    assert report_metadata["display"]["inbox_title"] == "Market Intelligence Inbox"
+
+
+@pytest.mark.asyncio
 async def test_operational_pack_aggregate_threshold_deduplicates_existing_window() -> None:
     pack = OperationalPackConfig.model_validate(
         {
