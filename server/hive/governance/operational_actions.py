@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from hive.agent.scope import AgentScope
 from hive.db.scoped import ScopedDB
 from hive.governance.operational_policy import ApprovalPolicy
+from hive.governance.project_entities import ProjectEntityAliasMatch, ProjectEntityRegistry
 
 OPERATIONAL_ACTION_SCHEMA = "operational_action.v1"
 OPERATIONAL_PACK_SCHEMA = "operational_pack.v1"
@@ -286,14 +287,20 @@ class OperationalPackMatchConfig(_StrictModel):
     any_keywords: list[str] = Field(default_factory=list)
     regex: str | None = None
     fields: JsonMap = Field(default_factory=dict)
+    entity_types: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _has_matcher(self) -> OperationalPackMatchConfig:
-        if not self.any_keywords and not self.regex and not self.fields:
-            raise ValueError("operational pack rule match must include keywords, regex, or fields")
+        if not self.any_keywords and not self.regex and not self.fields and not self.entity_types:
+            raise ValueError("operational pack rule match must include keywords, regex, fields, or entity_types")
         if self.regex:
             re.compile(self.regex)
         return self
+
+    @field_validator("entity_types")
+    @classmethod
+    def _validate_entity_types(cls, value: list[str]) -> list[str]:
+        return _clean_unique_text_list(value, "entity_types")
 
 
 class FindingTemplateConfig(_StrictModel):
@@ -655,6 +662,7 @@ class OperationalActionRuleProcessor:
         business_action_rows = await self._existing_business_action_rows()
         existing_keys = _dedupe_keys_from_changes(business_action_rows)
         suppression_records = _dedupe_suppression_records_from_changes(business_action_rows)
+        entity_matches_by_signal_id = await self._entity_matches_by_signal_id(signals, pack)
         generated_ids: list[int] = []
         processed_ids: set[int] = set()
         duplicate_ids: set[int] = set()
@@ -664,7 +672,8 @@ class OperationalActionRuleProcessor:
             if rule.rule_type in _SINGLE_SIGNAL_RULE_TYPES:
                 for signal in signals:
                     signal_id = _required_int(signal.get("id"), "signal id")
-                    if not _operational_rule_matches(rule, signal):
+                    entity_matches = entity_matches_by_signal_id.get(signal_id, [])
+                    if not _operational_rule_matches(rule, signal, entity_matches=entity_matches):
                         continue
                     dedupe_key = _dedupe_key(pack.id, rule.id, [signal_id])
                     if dedupe_key in existing_keys:
@@ -675,6 +684,7 @@ class OperationalActionRuleProcessor:
                         pack=pack,
                         rule=rule,
                         signals=[signal],
+                        entity_match=_first_rule_entity_match(rule, entity_matches),
                     )
                     generated_ids.append(await self._create_pending_business_action(metadata))
                     existing_keys.add(dedupe_key)
@@ -684,7 +694,8 @@ class OperationalActionRuleProcessor:
                     continue
                 for signal in signals:
                     signal_id = _required_int(signal.get("id"), "signal id")
-                    if not _operational_rule_matches(rule, signal):
+                    entity_matches = entity_matches_by_signal_id.get(signal_id, [])
+                    if not _operational_rule_matches(rule, signal, entity_matches=entity_matches):
                         continue
                     key_hash = _dedupe_suppression_key_hash(rule, signal)
                     signal_time = _signal_created_at(signal)
@@ -704,6 +715,7 @@ class OperationalActionRuleProcessor:
                         pack=pack,
                         rule=rule,
                         signals=[signal],
+                        entity_match=_first_rule_entity_match(rule, entity_matches),
                         computed_payload={
                             "dedupe_suppression": {
                                 "key_hash": key_hash,
@@ -823,6 +835,20 @@ class OperationalActionRuleProcessor:
     async def _existing_business_action_rows(self) -> list[dict[str, object]]:
         return await self.db.query("agent_changes", change_type="business_action")
 
+    async def _entity_matches_by_signal_id(
+        self,
+        signals: Iterable[Mapping[str, object]],
+        pack: OperationalPackConfig,
+    ) -> dict[int, list[ProjectEntityAliasMatch]]:
+        if not any(rule.match.entity_types for rule in pack.rules):
+            return {}
+        registry = ProjectEntityRegistry(self.db)
+        matches_by_signal_id: dict[int, list[ProjectEntityAliasMatch]] = {}
+        for signal in signals:
+            signal_id = _required_int(signal.get("id"), "signal id")
+            matches_by_signal_id[signal_id] = await registry.match_aliases(str(signal.get("raw_content") or ""))
+        return matches_by_signal_id
+
 
 def _dedupe_keys_from_changes(rows: Iterable[Mapping[str, object]]) -> set[str]:
     keys: set[str] = set()
@@ -905,6 +931,7 @@ def build_operational_action_metadata_from_operational_rule(
     pack: OperationalPackConfig,
     rule: OperationalPackRuleConfig,
     signals: list[Mapping[str, object]],
+    entity_match: ProjectEntityAliasMatch | None = None,
     computed_payload: JsonMap | None = None,
 ) -> OperationalActionMetadata:
     if not signals:
@@ -915,8 +942,16 @@ def build_operational_action_metadata_from_operational_rule(
     if not raw_content:
         raise OperationalActionSchemaError("signal raw_content must be non-empty")
     extra = first_signal.get("extra") if isinstance(first_signal.get("extra"), Mapping) else {}
-    subject_label = str(extra.get("subject_label") or pack.display_name).strip()
-    subject_kind = str(extra.get("subject_kind") or "generic").strip()
+    subject_label = (
+        entity_match.display_name
+        if entity_match is not None
+        else str(extra.get("subject_label") or pack.display_name).strip()
+    )
+    subject_kind = (
+        entity_match.entity_type
+        if entity_match is not None
+        else str(extra.get("subject_kind") or "generic").strip()
+    )
     timestamp = _signal_timestamp(first_signal)
     excerpts = [
         EvidenceExcerpt(
@@ -958,6 +993,7 @@ def build_operational_action_metadata_from_operational_rule(
             payload={
                 **rule.action_template.payload,
                 **(computed_payload or {}),
+                **_entity_ref_payload(entity_match),
                 "operational_pack_id": pack.id,
                 "operational_pack_version": pack.version,
             },
@@ -990,7 +1026,18 @@ def _rule_matches(rule: ExceptionRuleConfig, text: str) -> bool:
     return False
 
 
-def _operational_rule_matches(rule: OperationalPackRuleConfig, signal: Mapping[str, object]) -> bool:
+def _operational_rule_matches(
+    rule: OperationalPackRuleConfig,
+    signal: Mapping[str, object],
+    *,
+    entity_matches: Iterable[ProjectEntityAliasMatch] = (),
+) -> bool:
+    has_entity_matcher = bool(rule.match.entity_types)
+    if has_entity_matcher and _first_rule_entity_match(rule, entity_matches) is None:
+        return False
+    has_non_entity_matcher = bool(rule.match.any_keywords or rule.match.regex or rule.match.fields)
+    if has_entity_matcher and not has_non_entity_matcher:
+        return True
     text = str(signal.get("raw_content") or "")
     normalized = text.casefold()
     for keyword in rule.match.any_keywords:
@@ -999,6 +1046,19 @@ def _operational_rule_matches(rule: OperationalPackRuleConfig, signal: Mapping[s
     if rule.match.regex and re.search(rule.match.regex, text, flags=re.IGNORECASE):
         return True
     return _fields_match(rule.match.fields, signal)
+
+
+def _first_rule_entity_match(
+    rule: OperationalPackRuleConfig,
+    entity_matches: Iterable[ProjectEntityAliasMatch],
+) -> ProjectEntityAliasMatch | None:
+    allowed_types = set(rule.match.entity_types)
+    if not allowed_types:
+        return None
+    for match in entity_matches:
+        if match.entity_type in allowed_types:
+            return match
+    return None
 
 
 def _aggregate_window_matches(
@@ -1082,6 +1142,34 @@ def _nested_signal_value(signal: Mapping[str, object], dotted_key: str) -> objec
             return None
         value = value.get(part)
     return value
+
+
+def _entity_ref_payload(entity_match: ProjectEntityAliasMatch | None) -> JsonMap:
+    if entity_match is None:
+        return {}
+    return {
+        "entity_ref": {
+            "entity_id": entity_match.entity_id,
+            "entity_type": entity_match.entity_type,
+            "entity_key": entity_match.entity_key,
+            "display_name": entity_match.display_name,
+            "matched_alias": entity_match.alias,
+        }
+    }
+
+
+def _clean_unique_text_list(value: list[str], field_name: str) -> list[str]:
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for item in value:
+        normalized = item.strip()
+        if not normalized:
+            raise ValueError(f"{field_name} entries must be non-empty")
+        if normalized in seen:
+            continue
+        seen.add(normalized)
+        cleaned.append(normalized)
+    return cleaned
 
 
 def _signal_created_at(signal: Mapping[str, object]) -> datetime:

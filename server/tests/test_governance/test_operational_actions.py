@@ -33,6 +33,8 @@ class FakeScopedDB:
         self.proposals: list[dict[str, Any]] = []
         self.executions: list[dict[str, Any]] = []
         self.audit_events: list[dict[str, Any]] = []
+        self.entities: list[dict[str, Any]] = []
+        self.entity_aliases: list[dict[str, Any]] = []
         self.updated_signal_ids: list[int] = []
         self._next_signal_id = 1
         self._next_change_id = 100
@@ -54,9 +56,25 @@ class FakeScopedDB:
             rows = self.executions
         elif table == "operational_action_audit_events":
             rows = self.audit_events
+        elif table == "project_entities":
+            rows = self.entities
+        elif table == "project_entity_aliases":
+            rows = self.entity_aliases
         else:
             raise AssertionError(f"unexpected table {table}")
         return [row for row in rows if all(row.get(key) == value for key, value in filters.items())]
+
+    async def get_by_id(self, table: str, row_id: object) -> dict[str, Any] | None:
+        if table == "project_entities":
+            rows = self.entities
+        elif table == "project_entity_aliases":
+            rows = self.entity_aliases
+        else:
+            raise AssertionError(f"unexpected get_by_id table {table}")
+        for row in rows:
+            if row.get("id") == row_id:
+                return row
+        return None
 
     async def insert(self, table: str, **data: object) -> dict[str, Any]:
         if table == "agent_changes":
@@ -509,6 +527,86 @@ async def test_operational_pack_structured_fields_filter_source_binding_and_pack
     assert result.generated_change_ids == (100,)
     assert result.processed_signal_ids == (41,)
     assert db.changes[0]["proposal_metadata"]["evidence_packet"]["source_signal_ids"] == [41]
+
+
+@pytest.mark.asyncio
+async def test_operational_pack_entity_alias_match_sets_subject_and_entity_ref() -> None:
+    pack = OperationalPackConfig.model_validate(
+        {
+            "schema_version": "operational_pack.v1",
+            "id": "entity_fixture",
+            "version": "1.0.0",
+            "display_name": "Entity Fixture",
+            "description": "Entity alias matching fixture.",
+            "rules": [
+                {
+                    "id": "brand_alias_seen",
+                    "rule_type": "single_signal_match",
+                    "match": {"entity_types": ["brand", "brand"]},
+                    "finding_template": {
+                        "title": "Brand alias signal",
+                        "summary": "A configured brand alias appeared in a signal.",
+                        "severity": "medium",
+                    },
+                    "evidence_template": {"why_it_matters": "Pack rules can bind signals to project entity data."},
+                    "action_template": {
+                        "type": "review_entity_signal",
+                        "title": "Review entity signal",
+                        "summary": "Create a review note for the entity signal.",
+                    },
+                }
+            ],
+        }
+    )
+    db = FakeScopedDB()
+    db.entities.append(
+        {
+            "id": "ent_brand_1",
+            "project_id": "demo",
+            "entity_type": "brand",
+            "entity_key": "acme",
+            "display_name": "Acme Brand",
+            "attributes": {"tier": "strategic"},
+            "status": "active",
+        }
+    )
+    db.entity_aliases.append(
+        {
+            "id": 1,
+            "project_id": "demo",
+            "entity_id": "ent_brand_1",
+            "alias": "Acme",
+            "locale": None,
+            "source": "fixture",
+        }
+    )
+    db.signals.append(
+        {
+            "id": 51,
+            "project_id": "demo",
+            "group_id": "entity-feed",
+            "raw_content": "Acme appeared in an authorized fixture signal.",
+            "signal_type": "fixture_signal",
+            "sender_name": "Fixture source",
+            "extra": {"subject_label": "Fallback Subject", "subject_kind": "topic"},
+            "processed": False,
+            "created_at": datetime(2026, 5, 4, 12, 0, tzinfo=UTC),
+        }
+    )
+
+    result = await OperationalActionRuleProcessor(project_id="demo", db=db).process_operational_pack(pack)
+
+    assert result.generated_change_ids == (100,)
+    assert result.processed_signal_ids == (51,)
+    metadata = db.changes[0]["proposal_metadata"]
+    assert metadata["finding"]["subject"] == {"kind": "brand", "label": "Acme Brand"}
+    assert metadata["proposed_action"]["payload"]["entity_ref"] == {
+        "entity_id": "ent_brand_1",
+        "entity_type": "brand",
+        "entity_key": "acme",
+        "display_name": "Acme Brand",
+        "matched_alias": "Acme",
+    }
 
 
 @pytest.mark.asyncio
