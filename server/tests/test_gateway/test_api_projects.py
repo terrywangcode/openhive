@@ -585,6 +585,11 @@ async def test_get_project_detail_allows_archived_read_only_inspection(tmp_path:
             "/api/projects/proj1/post-run-review/candidates/candidate-1/review",
             {"approved": True, "comment": "approve"},
         ),
+        (
+            "POST",
+            "/api/projects/proj1/skill-evolution/candidates/candidate-1/review",
+            {"approved": True, "comment": "approve"},
+        ),
         ("POST", "/api/projects/proj1/prompt-tests/test-1/approve", None),
         ("POST", "/api/projects/proj1/prompt-tests/test-1/reject", None),
         (
