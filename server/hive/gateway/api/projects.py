@@ -32,6 +32,9 @@ from packages.shared.api_types import (
     ChangeRecord,
     ChangeRecordPage,
     ChannelInfo,
+    ConnectorDescriptorRecord,
+    ConnectorInstallationRecord,
+    ConnectorTargetBindingRecord,
     ContinuityNoteCandidateDetail,
     ConversationMessageItem,
     ConversationMessagePage,
@@ -79,6 +82,7 @@ from packages.shared.api_types import (
     PostSessionMessageRequest,
     ProjectAISettings,
     ProjectAISettingsResponse,
+    ProjectConnectorSettingsInfo,
     ProjectDetail,
     ProjectEffectiveAISettingsSummary,
     ProjectExtensionAssignment,
@@ -129,6 +133,9 @@ from hive.agent.scope import AgentScope
 from hive.agent.tools.scout_tools import send_message_fired
 from hive.channels.models import ConversationKind, InboundMessage
 from hive.config import load_group_config, load_project_config
+from hive.connectors.installations import ConnectorInstallationStore
+from hive.connectors.local_record import build_default_connector_registry
+from hive.connectors.models import ConnectorDescriptor, ConnectorTargetBinding
 from hive.db.models import (
     Agent,
     AgentAIOverride,
@@ -1328,6 +1335,51 @@ def _serialize_operational_audit_event_row(row: Mapping[str, object]) -> Operati
     )
 
 
+def _serialize_connector_descriptor(descriptor: ConnectorDescriptor) -> ConnectorDescriptorRecord:
+    return ConnectorDescriptorRecord(
+        connector_id=descriptor.connector_id,
+        connector_type=descriptor.connector_type,
+        display_name=descriptor.display_name,
+        capabilities=list(descriptor.capabilities),
+        supports_dry_run=descriptor.supports_dry_run,
+        supports_idempotency=descriptor.supports_idempotency,
+        supports_status_sync=descriptor.supports_status_sync,
+        external_write=descriptor.external_write,
+        credential_classes=list(descriptor.credential_classes),
+    )
+
+
+def _serialize_connector_installation_row(row: Mapping[str, object]) -> ConnectorInstallationRecord:
+    return ConnectorInstallationRecord(
+        installation_id=str(row.get("id") or ""),
+        project_id=str(row.get("project_id") or ""),
+        connector_id=str(row.get("connector_id") or ""),
+        version=str(row.get("version") or "builtin"),
+        status=str(row.get("status") or "enabled"),
+        installed_by=cast(str | None, row.get("installed_by")),
+        installed_at=_row_datetime(row, "installed_at"),
+        config=_serialize_optional_json_map(row.get("config")) or {},
+        created_at=_row_optional_datetime(row, "created_at"),
+        updated_at=_row_optional_datetime(row, "updated_at"),
+    )
+
+
+def _serialize_connector_target_binding(binding: ConnectorTargetBinding) -> ConnectorTargetBindingRecord:
+    return ConnectorTargetBindingRecord(
+        binding_id=binding.binding_id,
+        project_id=binding.project_id,
+        connector_id=binding.connector_id,
+        capability_id=binding.capability_id,
+        target_type=binding.target_type,
+        target_ref=binding.target_ref,
+        display_name=binding.display_name,
+        allowed_actions=list(binding.allowed_actions),
+        approval_policy_ref=binding.approval_policy_ref,
+        credential_ref=binding.credential_ref,
+        enabled=binding.enabled,
+    )
+
+
 async def _serialize_operational_proposal_row(
     row: Mapping[str, object],
     store: OperationalActionStore,
@@ -2493,6 +2545,16 @@ def _build_operational_action_store(*, project_id: str, session: AsyncSession) -
     return OperationalActionStore(ScopedDB(scope, _session_factory))
 
 
+def _build_connector_installation_store(*, project_id: str, session: AsyncSession) -> ConnectorInstallationStore:
+    scope = AgentScope(project_id=project_id, agent_id=f"gateway:connectors:{project_id}")
+
+    @asynccontextmanager
+    async def _session_factory():
+        yield session
+
+    return ConnectorInstallationStore(ScopedDB(scope, _session_factory), build_default_connector_registry())
+
+
 @router.get("/{project_id}/operational-actions", response_model=OperationalActionProposalPage)
 async def list_project_operational_actions(
     project_id: str,
@@ -2592,6 +2654,33 @@ async def list_project_operational_executions(
     return OperationalActionExecutionPage(
         items=items[offset : offset + limit],
         total_count=len(items),
+    )
+
+
+@router.get("/{project_id}/connectors", response_model=ProjectConnectorSettingsInfo)
+async def get_project_connectors(
+    project_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """List registered connectors plus project-scoped installation/binding state."""
+    await _get_project_for_user(project_id, current_user, session)
+    store = _build_connector_installation_store(project_id=project_id, session=session)
+    installations = await store.list_installations()
+    target_bindings = await store.list_target_bindings()
+    return ProjectConnectorSettingsInfo(
+        connectors=[
+            _serialize_connector_descriptor(descriptor)
+            for descriptor in store.registry.list_descriptors()
+        ],
+        installations=[_serialize_connector_installation_row(row) for row in installations],
+        target_bindings=[
+            _serialize_connector_target_binding(binding)
+            for binding in target_bindings
+        ],
+        boundary_notes=[
+            "Connector records expose credential handles only; raw secrets stay outside project API payloads."
+        ],
     )
 
 

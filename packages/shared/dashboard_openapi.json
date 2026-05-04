@@ -1975,6 +1975,223 @@
         "title": "ChannelInfo",
         "type": "object"
       },
+      "ConnectorDescriptorRecord": {
+        "description": "Safe registered connector metadata for project admin surfaces.",
+        "properties": {
+          "capabilities": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Capabilities",
+            "type": "array"
+          },
+          "connector_id": {
+            "title": "Connector Id",
+            "type": "string"
+          },
+          "connector_type": {
+            "enum": [
+              "action",
+              "publish",
+              "source"
+            ],
+            "title": "Connector Type",
+            "type": "string"
+          },
+          "credential_classes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Credential Classes",
+            "type": "array"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "external_write": {
+            "title": "External Write",
+            "type": "boolean"
+          },
+          "supports_dry_run": {
+            "title": "Supports Dry Run",
+            "type": "boolean"
+          },
+          "supports_idempotency": {
+            "title": "Supports Idempotency",
+            "type": "boolean"
+          },
+          "supports_status_sync": {
+            "title": "Supports Status Sync",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "connector_id",
+          "connector_type",
+          "display_name",
+          "external_write",
+          "supports_dry_run",
+          "supports_idempotency",
+          "supports_status_sync"
+        ],
+        "title": "ConnectorDescriptorRecord",
+        "type": "object"
+      },
+      "ConnectorInstallationRecord": {
+        "description": "Project-scoped connector installation state without raw credentials.",
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/JsonMap"
+          },
+          "connector_id": {
+            "title": "Connector Id",
+            "type": "string"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "installation_id": {
+            "title": "Installation Id",
+            "type": "string"
+          },
+          "installed_at": {
+            "format": "date-time",
+            "title": "Installed At",
+            "type": "string"
+          },
+          "installed_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installed By"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connector_id",
+          "installation_id",
+          "installed_at",
+          "project_id",
+          "status",
+          "version"
+        ],
+        "title": "ConnectorInstallationRecord",
+        "type": "object"
+      },
+      "ConnectorTargetBindingRecord": {
+        "description": "Project-scoped connector target binding with credential handles only.",
+        "properties": {
+          "allowed_actions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed Actions",
+            "type": "array"
+          },
+          "approval_policy_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Policy Ref"
+          },
+          "binding_id": {
+            "title": "Binding Id",
+            "type": "string"
+          },
+          "capability_id": {
+            "title": "Capability Id",
+            "type": "string"
+          },
+          "connector_id": {
+            "title": "Connector Id",
+            "type": "string"
+          },
+          "credential_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credential Ref"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "enabled": {
+            "default": true,
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "target_ref": {
+            "$ref": "#/components/schemas/JsonMap"
+          },
+          "target_type": {
+            "title": "Target Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "binding_id",
+          "capability_id",
+          "connector_id",
+          "display_name",
+          "project_id",
+          "target_type"
+        ],
+        "title": "ConnectorTargetBindingRecord",
+        "type": "object"
+      },
       "ContinuityNoteCandidateDetail": {
         "description": "Typed detail payload for one runtime continuity-note candidate.",
         "properties": {
@@ -5917,6 +6134,41 @@
           "project_id"
         ],
         "title": "ProjectCapabilityBundleAssignment",
+        "type": "object"
+      },
+      "ProjectConnectorSettingsInfo": {
+        "description": "Registered connectors and scoped project binding state.",
+        "properties": {
+          "boundary_notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Boundary Notes",
+            "type": "array"
+          },
+          "connectors": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectorDescriptorRecord"
+            },
+            "title": "Connectors",
+            "type": "array"
+          },
+          "installations": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectorInstallationRecord"
+            },
+            "title": "Installations",
+            "type": "array"
+          },
+          "target_bindings": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectorTargetBindingRecord"
+            },
+            "title": "Target Bindings",
+            "type": "array"
+          }
+        },
+        "title": "ProjectConnectorSettingsInfo",
         "type": "object"
       },
       "ProjectDetail": {
@@ -14239,6 +14491,49 @@
           }
         },
         "summary": "Set Keeper Channel",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/projects/{project_id}/connectors": {
+      "get": {
+        "description": "List registered connectors plus project-scoped installation/binding state.",
+        "operationId": "get_project_connectors_api_projects__project_id__connectors_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectConnectorSettingsInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Project Connectors",
         "tags": [
           "projects"
         ]

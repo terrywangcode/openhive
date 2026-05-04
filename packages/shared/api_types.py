@@ -365,6 +365,60 @@ class OperationalActionExecutionPage(BaseModel):
     total_count: int
 
 
+class ConnectorDescriptorRecord(BaseModel):
+    """Safe registered connector metadata for project admin surfaces."""
+
+    connector_id: str
+    connector_type: Literal["source", "action", "publish"]
+    display_name: str
+    capabilities: list[str] = Field(default_factory=list)
+    supports_dry_run: bool
+    supports_idempotency: bool
+    supports_status_sync: bool
+    external_write: bool
+    credential_classes: list[str] = Field(default_factory=list)
+
+
+class ConnectorInstallationRecord(BaseModel):
+    """Project-scoped connector installation state without raw credentials."""
+
+    installation_id: str
+    project_id: str
+    connector_id: str
+    version: str
+    status: str
+    installed_by: str | None = None
+    installed_at: datetime
+    config: JsonMap = Field(default_factory=dict)
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class ConnectorTargetBindingRecord(BaseModel):
+    """Project-scoped connector target binding with credential handles only."""
+
+    binding_id: str
+    project_id: str
+    connector_id: str
+    capability_id: str
+    target_type: str
+    target_ref: JsonMap = Field(default_factory=dict)
+    display_name: str
+    allowed_actions: list[str] = Field(default_factory=list)
+    approval_policy_ref: str | None = None
+    credential_ref: str | None = None
+    enabled: bool = True
+
+
+class ProjectConnectorSettingsInfo(BaseModel):
+    """Registered connectors and scoped project binding state."""
+
+    connectors: list[ConnectorDescriptorRecord] = Field(default_factory=list)
+    installations: list[ConnectorInstallationRecord] = Field(default_factory=list)
+    target_bindings: list[ConnectorTargetBindingRecord] = Field(default_factory=list)
+    boundary_notes: list[str] = Field(default_factory=list)
+
+
 class OperationalActionPackSetting(BaseModel):
     """Project-level operational action pack install state."""
 

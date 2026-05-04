@@ -79,9 +79,11 @@ async def test_install_connector_is_project_scoped_and_idempotent() -> None:
 
     first = await store.install_connector(request)
     second = await store.install_connector(request.model_copy(update={"status": "disabled"}))
+    disabled = await store.list_installations(status="disabled")
 
     assert first["id"] == second["id"]
     assert len(db.rows["connector_installations"]) == 1
+    assert disabled == [second]
     assert second["project_id"] == "proj1"
     assert second["connector_id"] == LOCAL_RECORD_CONNECTOR_ID
     assert second["installed_at"] == datetime(2026, 5, 4, 9, 0)

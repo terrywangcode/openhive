@@ -91,6 +91,14 @@ class ConnectorInstallationStore:
             **data,
         )
 
+    async def list_installations(self, *, status: str | None = None) -> list[dict[str, object]]:
+        """List connector installations in project scope for admin/API use."""
+        filters: dict[str, object] = {}
+        if status is not None:
+            filters["status"] = status
+        rows = await self.db.query("connector_installations", **filters)
+        return sorted(rows, key=_created_sort_key)
+
     async def create_target_binding(self, request: ConnectorTargetBindingCreate) -> ConnectorTargetBinding:
         """Create a target binding after validating connector and capability ownership."""
         descriptor = self._descriptor(request.connector_id)

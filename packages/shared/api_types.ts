@@ -324,6 +324,45 @@ export interface ChannelInfo {
   label?: string | null;
 }
 
+export interface ConnectorDescriptorRecord {
+  capabilities?: string[];
+  connector_id: string;
+  connector_type: "action" | "publish" | "source";
+  credential_classes?: string[];
+  display_name: string;
+  external_write: boolean;
+  supports_dry_run: boolean;
+  supports_idempotency: boolean;
+  supports_status_sync: boolean;
+}
+
+export interface ConnectorInstallationRecord {
+  config?: JsonMap;
+  connector_id: string;
+  created_at?: string | null;
+  installation_id: string;
+  installed_at: string;
+  installed_by?: string | null;
+  project_id: string;
+  status: string;
+  updated_at?: string | null;
+  version: string;
+}
+
+export interface ConnectorTargetBindingRecord {
+  allowed_actions?: string[];
+  approval_policy_ref?: string | null;
+  binding_id: string;
+  capability_id: string;
+  connector_id: string;
+  credential_ref?: string | null;
+  display_name: string;
+  enabled?: boolean;
+  project_id: string;
+  target_ref?: JsonMap;
+  target_type: string;
+}
+
 export interface ContinuityNoteCandidateDetail {
   note_class?: string | null;
   payload_type: "continuity_note";
@@ -1015,6 +1054,13 @@ export interface ProjectCapabilityBundleAssignment {
   bundle_id: string;
   capability_ids?: string[];
   project_id: string;
+}
+
+export interface ProjectConnectorSettingsInfo {
+  boundary_notes?: string[];
+  connectors?: ConnectorDescriptorRecord[];
+  installations?: ConnectorInstallationRecord[];
+  target_bindings?: ConnectorTargetBindingRecord[];
 }
 
 export interface ProjectDetail {
@@ -1895,6 +1941,9 @@ export interface components {
     ChangeRecord: ChangeRecord;
     ChangeRecordPage: ChangeRecordPage;
     ChannelInfo: ChannelInfo;
+    ConnectorDescriptorRecord: ConnectorDescriptorRecord;
+    ConnectorInstallationRecord: ConnectorInstallationRecord;
+    ConnectorTargetBindingRecord: ConnectorTargetBindingRecord;
     ContinuityNoteCandidateDetail: ContinuityNoteCandidateDetail;
     ConversationMessageItem: ConversationMessageItem;
     ConversationMessagePage: ConversationMessagePage;
@@ -1983,6 +2032,7 @@ export interface components {
     ProjectAISettings: ProjectAISettings;
     ProjectAISettingsResponse: ProjectAISettingsResponse;
     ProjectCapabilityBundleAssignment: ProjectCapabilityBundleAssignment;
+    ProjectConnectorSettingsInfo: ProjectConnectorSettingsInfo;
     ProjectDetail: ProjectDetail;
     ProjectEffectiveAISettingsSummary: ProjectEffectiveAISettingsSummary;
     ProjectExtensionAssignment: ProjectExtensionAssignment;
@@ -2273,6 +2323,9 @@ export interface paths {
   };
   "/api/projects/{project_id}/channels/{channel_id}/set-keeper": {
     post: { parameters: { path: { project_id: string; channel_id: string } }; responses: { 200: { content: { "application/json": ChannelInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/connectors": {
+    get: { parameters: { path: { project_id: string } }; responses: { 200: { content: { "application/json": ProjectConnectorSettingsInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/dev-tasks": {
     get: { parameters: { path: { project_id: string }; query?: { limit?: number; status?: string | null } }; responses: { 200: { content: { "application/json": packages__shared__api_types__DevTaskInfo[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
