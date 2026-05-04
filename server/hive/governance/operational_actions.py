@@ -323,6 +323,15 @@ class AggregateThresholdConfig(_StrictModel):
     mark_matched_signals_processed: bool = True
 
 
+class TrendBaselineConfig(_StrictModel):
+    current_window_minutes: int = Field(default=60, ge=1)
+    baseline_window_minutes: int = Field(default=1440, ge=1)
+    minimum_current_count: int = Field(default=2, ge=1)
+    increase_factor: float = Field(default=2.0, ge=1.0)
+    minimum_delta_count: int = Field(default=1, ge=0)
+    mark_current_signals_processed: bool = True
+
+
 OperationalPackRuleType = Literal[
     "single_signal_match",
     "structured_field_match",
@@ -345,11 +354,14 @@ class OperationalPackRuleConfig(_StrictModel):
     evidence_template: EvidenceTemplateConfig
     action_template: ActionTemplateConfig
     aggregate: AggregateThresholdConfig | None = None
+    trend: TrendBaselineConfig | None = None
 
     @model_validator(mode="after")
     def _validate_rule_shape(self) -> OperationalPackRuleConfig:
         if self.rule_type == "aggregate_threshold" and self.aggregate is None:
             raise ValueError("aggregate_threshold rules require aggregate config")
+        if self.rule_type == "trend_baseline" and self.trend is None:
+            raise ValueError("trend_baseline rules require trend config")
         if self.rule_type == "publish_proposal":
             if self.action_template.payload.get("requires_review_before_publish") is not True:
                 raise ValueError("publish_proposal rules require payload.requires_review_before_publish=true")
@@ -532,6 +544,12 @@ class OperationalActionProcessingResult:
     skipped_duplicate_signal_ids: tuple[int, ...]
 
 
+@dataclass(frozen=True)
+class TrendBaselineMatch:
+    current_signals: list[dict[str, object]]
+    baseline_count: int
+
+
 class OperationalActionRuleProcessor:
     """Deterministically convert scoped signal rows into governed action proposals."""
 
@@ -590,12 +608,18 @@ class OperationalActionRuleProcessor:
         )
 
     async def process_operational_pack(self, pack: OperationalPackConfig) -> OperationalActionProcessingResult:
-        """Process operational_pack.v1 single-signal and aggregate-threshold rules."""
+        """Process deterministic operational_pack.v1 rules without model calls."""
         signals = await self.db.query("signal_queue", processed=False)
+        all_signals = (
+            await self.db.query("signal_queue")
+            if any(rule.rule_type == "trend_baseline" for rule in pack.rules)
+            else signals
+        )
         existing_keys = await self._existing_dedupe_keys()
         generated_ids: list[int] = []
         processed_ids: set[int] = set()
         duplicate_ids: set[int] = set()
+        pending_signal_ids = {_required_int(signal.get("id"), "signal id") for signal in signals}
 
         for rule in pack.rules:
             if rule.rule_type in _SINGLE_SIGNAL_RULE_TYPES:
@@ -635,6 +659,38 @@ class OperationalActionRuleProcessor:
                 existing_keys.add(dedupe_key)
                 if rule.aggregate and rule.aggregate.mark_matched_signals_processed:
                     processed_ids.update(signal_ids)
+            elif rule.rule_type == "trend_baseline":
+                trend_match = _trend_baseline_match(rule, all_signals=all_signals, pending_signals=signals)
+                if trend_match is None:
+                    continue
+                signal_ids = [
+                    _required_int(signal.get("id"), "signal id") for signal in trend_match.current_signals
+                ]
+                pending_current_ids = [signal_id for signal_id in signal_ids if signal_id in pending_signal_ids]
+                dedupe_key = _dedupe_key(pack.id, rule.id, signal_ids)
+                if dedupe_key in existing_keys:
+                    duplicate_ids.update(pending_current_ids)
+                    processed_ids.update(pending_current_ids)
+                    continue
+                metadata = build_operational_action_metadata_from_operational_rule(
+                    pack=pack,
+                    rule=rule,
+                    signals=trend_match.current_signals,
+                    computed_payload={
+                        "trend_baseline": {
+                            "current_count": len(trend_match.current_signals),
+                            "baseline_count": trend_match.baseline_count,
+                            "current_window_minutes": rule.trend.current_window_minutes if rule.trend else None,
+                            "baseline_window_minutes": rule.trend.baseline_window_minutes if rule.trend else None,
+                            "increase_factor": rule.trend.increase_factor if rule.trend else None,
+                            "minimum_delta_count": rule.trend.minimum_delta_count if rule.trend else None,
+                        }
+                    },
+                )
+                generated_ids.append(await self._create_pending_business_action(metadata))
+                existing_keys.add(dedupe_key)
+                if rule.trend and rule.trend.mark_current_signals_processed:
+                    processed_ids.update(pending_current_ids)
             else:
                 continue
 
@@ -759,6 +815,7 @@ def build_operational_action_metadata_from_operational_rule(
     pack: OperationalPackConfig,
     rule: OperationalPackRuleConfig,
     signals: list[Mapping[str, object]],
+    computed_payload: JsonMap | None = None,
 ) -> OperationalActionMetadata:
     if not signals:
         raise OperationalActionSchemaError("operational rule metadata requires at least one signal")
@@ -810,6 +867,7 @@ def build_operational_action_metadata_from_operational_rule(
             target=ProposedActionTarget(system="openhive", label=rule.action_template.target_label),
             payload={
                 **rule.action_template.payload,
+                **(computed_payload or {}),
                 "operational_pack_id": pack.id,
                 "operational_pack_version": pack.version,
             },
@@ -870,6 +928,43 @@ def _aggregate_threshold_count(rule: OperationalPackRuleConfig) -> int:
     if rule.aggregate is None:
         return 0
     return rule.aggregate.threshold_count
+
+
+def _trend_baseline_match(
+    rule: OperationalPackRuleConfig,
+    *,
+    all_signals: list[dict[str, object]],
+    pending_signals: list[dict[str, object]],
+) -> TrendBaselineMatch | None:
+    if rule.trend is None:
+        return None
+    pending_matches = [signal for signal in pending_signals if _operational_rule_matches(rule, signal)]
+    if not pending_matches:
+        return None
+    anchor = max(_signal_created_at(signal) for signal in pending_matches)
+    current_start = anchor - timedelta(minutes=rule.trend.current_window_minutes)
+    baseline_start = current_start - timedelta(minutes=rule.trend.baseline_window_minutes)
+    matched = [signal for signal in all_signals if _operational_rule_matches(rule, signal)]
+    current_signals = [
+        signal
+        for signal in matched
+        if current_start <= _signal_created_at(signal) <= anchor
+    ]
+    baseline_count = sum(
+        1
+        for signal in matched
+        if baseline_start <= _signal_created_at(signal) < current_start
+    )
+    current_count = len(current_signals)
+    if current_count < rule.trend.minimum_current_count:
+        return None
+    required_current_count = (baseline_count * rule.trend.increase_factor) + rule.trend.minimum_delta_count
+    if current_count < required_current_count:
+        return None
+    return TrendBaselineMatch(
+        current_signals=sorted(current_signals, key=lambda signal: _required_int(signal.get("id"), "signal id")),
+        baseline_count=baseline_count,
+    )
 
 
 def _fields_match(fields: Mapping[str, object], signal: Mapping[str, object]) -> bool:

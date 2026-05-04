@@ -313,6 +313,37 @@ def test_publish_proposal_rule_requires_review_and_target_binding_flags() -> Non
         )
 
 
+def test_trend_baseline_rule_requires_trend_config() -> None:
+    with pytest.raises(ValueError, match="trend_baseline rules require trend config"):
+        OperationalPackConfig.model_validate(
+            {
+                "schema_version": "operational_pack.v1",
+                "id": "trend_fixture",
+                "version": "1.0.0",
+                "display_name": "Trend Fixture",
+                "description": "Fixture with missing trend config.",
+                "rules": [
+                    {
+                        "id": "rising_mentions",
+                        "rule_type": "trend_baseline",
+                        "match": {"any_keywords": ["risk mention"]},
+                        "finding_template": {
+                            "title": "Rising mentions",
+                            "summary": "Mentions are rising against baseline.",
+                            "severity": "medium",
+                        },
+                        "evidence_template": {"why_it_matters": "Rising mentions need review."},
+                        "action_template": {
+                            "type": "review_trend",
+                            "title": "Review rising mentions",
+                            "summary": "Review trend evidence.",
+                        },
+                    }
+                ],
+            }
+        )
+
+
 @pytest.mark.asyncio
 async def test_operational_pack_aggregate_threshold_materializes_one_proposal() -> None:
     pack = OperationalPackConfig.model_validate(
@@ -576,6 +607,162 @@ async def test_operational_pack_aggregate_threshold_deduplicates_existing_window
 
     assert result.generated_change_ids == ()
     assert result.skipped_duplicate_signal_ids == (7, 8)
+
+
+@pytest.mark.asyncio
+async def test_operational_pack_trend_baseline_uses_processed_history() -> None:
+    pack = OperationalPackConfig.model_validate(
+        {
+            "schema_version": "operational_pack.v1",
+            "id": "trend_fixture",
+            "version": "1.0.0",
+            "display_name": "Trend Fixture",
+            "description": "Trend baseline fixture.",
+            "rules": [
+                {
+                    "id": "rising_mentions",
+                    "rule_type": "trend_baseline",
+                    "match": {"fields": {"extra.signal_label": "risk_mention"}},
+                    "trend": {
+                        "current_window_minutes": 60,
+                        "baseline_window_minutes": 240,
+                        "minimum_current_count": 3,
+                        "increase_factor": 2.0,
+                        "minimum_delta_count": 1,
+                    },
+                    "finding_template": {
+                        "title": "Rising risk mentions",
+                        "summary": "Current risk mentions are elevated against the baseline.",
+                        "severity": "medium",
+                        "confidence": 0.82,
+                    },
+                    "evidence_template": {"why_it_matters": "Trend changes need owner review."},
+                    "action_template": {
+                        "type": "review_trend",
+                        "title": "Review rising risk mentions",
+                        "summary": "Create a trend review note.",
+                        "application_path": "actions/trend-fixture.md",
+                    },
+                }
+            ],
+        }
+    )
+    db = FakeScopedDB()
+    base_time = datetime(2026, 5, 4, 12, 0, tzinfo=UTC)
+    db.signals.append(
+        {
+            "id": 1,
+            "project_id": "demo",
+            "group_id": "trend-feed",
+            "raw_content": "Historical risk mention from earlier baseline window.",
+            "signal_type": "trend_signal",
+            "sender_name": "Fixture source",
+            "extra": {
+                "subject_label": "Configurable Topic",
+                "subject_kind": "topic",
+                "signal_label": "risk_mention",
+            },
+            "processed": True,
+            "created_at": base_time - timedelta(minutes=120),
+        }
+    )
+    for signal_id, minutes_ago in [(2, 50), (3, 20), (4, 0)]:
+        db.signals.append(
+            {
+                "id": signal_id,
+                "project_id": "demo",
+                "group_id": "trend-feed",
+                "raw_content": f"Current risk mention sample {signal_id}.",
+                "signal_type": "trend_signal",
+                "sender_name": "Fixture source",
+                "extra": {
+                    "subject_label": "Configurable Topic",
+                    "subject_kind": "topic",
+                    "signal_label": "risk_mention",
+                },
+                "processed": False,
+                "created_at": base_time - timedelta(minutes=minutes_ago),
+            }
+        )
+
+    result = await OperationalActionRuleProcessor(project_id="demo", db=db).process_operational_pack(pack)
+
+    assert result.generated_change_ids == (100,)
+    assert result.processed_signal_ids == (2, 3, 4)
+    metadata = db.changes[0]["proposal_metadata"]
+    assert metadata["finding"]["type"] == "rising_mentions"
+    assert metadata["evidence_packet"]["source_signal_ids"] == [2, 3, 4]
+    assert metadata["proposed_action"]["payload"]["trend_baseline"] == {
+        "current_count": 3,
+        "baseline_count": 1,
+        "current_window_minutes": 60,
+        "baseline_window_minutes": 240,
+        "increase_factor": 2.0,
+        "minimum_delta_count": 1,
+    }
+
+
+@pytest.mark.asyncio
+async def test_operational_pack_trend_baseline_skips_when_current_does_not_exceed_baseline() -> None:
+    pack = OperationalPackConfig.model_validate(
+        {
+            "schema_version": "operational_pack.v1",
+            "id": "trend_fixture",
+            "version": "1.0.0",
+            "display_name": "Trend Fixture",
+            "description": "Trend baseline fixture.",
+            "rules": [
+                {
+                    "id": "flat_mentions",
+                    "rule_type": "trend_baseline",
+                    "match": {"any_keywords": ["risk mention"]},
+                    "trend": {
+                        "current_window_minutes": 60,
+                        "baseline_window_minutes": 240,
+                        "minimum_current_count": 2,
+                        "increase_factor": 2.0,
+                        "minimum_delta_count": 1,
+                    },
+                    "finding_template": {
+                        "title": "Rising risk mentions",
+                        "summary": "Current risk mentions are elevated against the baseline.",
+                        "severity": "medium",
+                    },
+                    "evidence_template": {"why_it_matters": "Trend changes need owner review."},
+                    "action_template": {
+                        "type": "review_trend",
+                        "title": "Review rising risk mentions",
+                        "summary": "Create a trend review note.",
+                    },
+                }
+            ],
+        }
+    )
+    db = FakeScopedDB()
+    base_time = datetime(2026, 5, 4, 12, 0, tzinfo=UTC)
+    for signal_id, minutes_ago, processed in [
+        (1, 180, True),
+        (2, 150, True),
+        (3, 30, False),
+        (4, 0, False),
+    ]:
+        db.signals.append(
+            {
+                "id": signal_id,
+                "project_id": "demo",
+                "group_id": "trend-feed",
+                "raw_content": "risk mention",
+                "signal_type": "trend_signal",
+                "extra": {"subject_label": "Configurable Topic", "subject_kind": "topic"},
+                "processed": processed,
+                "created_at": base_time - timedelta(minutes=minutes_ago),
+            }
+        )
+
+    result = await OperationalActionRuleProcessor(project_id="demo", db=db).process_operational_pack(pack)
+
+    assert result.generated_change_ids == ()
+    assert result.processed_signal_ids == ()
 
 
 @pytest.mark.asyncio
