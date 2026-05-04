@@ -93,10 +93,12 @@ def test_capability_bundle_assignments_are_project_scoped():
         "operational_action_proposals",
         "operational_action_executions",
         "operational_action_audit_events",
+        "source_bindings",
+        "normalized_source_events",
     ],
 )
-def test_operational_action_tables_are_project_scoped(table: str):
-    """Operational action product records must stay inside project scope."""
+def test_business_operations_tables_are_project_scoped(table: str):
+    """Business operations product records must stay inside project scope."""
     db = _db("project_alpha")
     result = db._apply_scope(table, {})
     assert result["project_id"] == "project_alpha"

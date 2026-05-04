@@ -1,0 +1,183 @@
+"""Tests for deterministic normalized source ingestion."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from hive.channels import ConversationKind, InboundMessage
+from hive.connectors.feishu_source import (
+    FEISHU_GROUP_MESSAGE_SOURCE_CONNECTOR_ID,
+    FeishuGroupMessageSourceConnector,
+)
+from hive.connectors.source import (
+    NormalizedSignalIngestionService,
+    SourceIngestionError,
+)
+
+
+class FakeScopedDB:
+    def __init__(self, project_id: str = "proj1") -> None:
+        self.scope = SimpleNamespace(project_id=project_id)
+        self.rows: dict[str, list[dict[str, Any]]] = {
+            "source_bindings": [],
+            "normalized_source_events": [],
+            "signal_queue": [],
+        }
+        self.next_ids = {"normalized_source_events": 100, "signal_queue": 200}
+
+    async def query(self, table: str, **filters: object) -> list[dict[str, Any]]:
+        scoped_filters = {**filters, "project_id": self.scope.project_id}
+        return [
+            row
+            for row in self.rows[table]
+            if all(row.get(key) == value for key, value in scoped_filters.items())
+        ]
+
+    async def insert(self, table: str, **data: object) -> dict[str, Any]:
+        row = {"project_id": self.scope.project_id, **data}
+        if table in self.next_ids:
+            row["id"] = self.next_ids[table]
+            self.next_ids[table] += 1
+        self.rows[table].append(row)
+        return row
+
+
+def _feishu_message(message_id: str = "om_123", text: str = " Need help before renewal. ") -> InboundMessage:
+    return InboundMessage(
+        provider="feishu",
+        conversation_kind=ConversationKind.GROUP,
+        conversation_id="oc_group_1",
+        message_id=message_id,
+        sender_id="ou_user_1",
+        sender_display_name="Morgan Lee",
+        text=text,
+    )
+
+
+def _source_binding(project_id: str = "proj1", *, enabled: bool = True) -> dict[str, Any]:
+    return {
+        "id": "binding_1",
+        "project_id": project_id,
+        "connector_id": FEISHU_GROUP_MESSAGE_SOURCE_CONNECTOR_ID,
+        "source_type": "group_message",
+        "external_ref": {"chat_id": "oc_group_1"},
+        "display_name": "Customer group",
+        "pack_ids": ["customer_signal_triage"],
+        "entity_hint_config": {},
+        "enabled": enabled,
+    }
+
+
+@pytest.mark.asyncio
+async def test_feishu_group_message_fixture_creates_normalized_signal() -> None:
+    db = FakeScopedDB()
+    db.rows["source_bindings"].append(_source_binding())
+    signal = FeishuGroupMessageSourceConnector().normalize_inbound(
+        project_id="proj1",
+        message=_feishu_message(),
+        source_binding_id="binding_1",
+        group_display_name="Customer Alpha",
+        occurred_at=datetime(2026, 5, 4, 8, 0, tzinfo=UTC),
+    )
+    assert signal is not None
+
+    result = await NormalizedSignalIngestionService(db).ingest(signal)
+
+    assert result.status == "created"
+    assert result.signal_id == 200
+    assert len(db.rows["normalized_source_events"]) == 1
+    assert len(db.rows["signal_queue"]) == 1
+    source_event = db.rows["normalized_source_events"][0]
+    signal_row = db.rows["signal_queue"][0]
+    assert source_event["connector_id"] == FEISHU_GROUP_MESSAGE_SOURCE_CONNECTOR_ID
+    assert source_event["source_event_id"] == "om_123"
+    assert source_event["signal_id"] == 200
+    assert signal_row["raw_content"] == "Need help before renewal."
+    assert signal_row["signal_type"] == "group_message"
+    assert signal_row["group_id"] == "oc_group_1"
+    assert signal_row["sender_id"] == "ou_user_1"
+    assert signal_row["extra"]["source_binding_id"] == "binding_1"
+    assert signal_row["extra"]["pack_ids"] == ["customer_signal_triage"]
+
+
+@pytest.mark.asyncio
+async def test_duplicate_provider_message_id_is_idempotent() -> None:
+    db = FakeScopedDB()
+    db.rows["source_bindings"].append(_source_binding())
+    connector = FeishuGroupMessageSourceConnector()
+    service = NormalizedSignalIngestionService(db)
+    first_signal = connector.normalize_inbound(
+        project_id="proj1",
+        message=_feishu_message(),
+        source_binding_id="binding_1",
+    )
+    duplicate_signal = connector.normalize_inbound(
+        project_id="proj1",
+        message=_feishu_message(text="Changed duplicate text"),
+        source_binding_id="binding_1",
+    )
+    assert first_signal is not None and duplicate_signal is not None
+
+    first = await service.ingest(first_signal)
+    duplicate = await service.ingest(duplicate_signal)
+
+    assert first.status == "created"
+    assert duplicate.status == "duplicate"
+    assert duplicate.signal_id == first.signal_id
+    assert len(db.rows["normalized_source_events"]) == 1
+    assert len(db.rows["signal_queue"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_unregistered_binding_is_rejected_without_signal() -> None:
+    db = FakeScopedDB()
+    signal = FeishuGroupMessageSourceConnector().normalize_inbound(
+        project_id="proj1",
+        message=_feishu_message(),
+        source_binding_id="missing_binding",
+    )
+    assert signal is not None
+
+    result = await NormalizedSignalIngestionService(db).ingest(signal)
+
+    assert result.status == "rejected"
+    assert result.reason == "source_binding_not_found_or_out_of_scope"
+    assert db.rows["normalized_source_events"] == []
+    assert db.rows["signal_queue"] == []
+
+
+@pytest.mark.asyncio
+async def test_cross_project_binding_is_rejected_by_scoped_query() -> None:
+    db = FakeScopedDB(project_id="proj1")
+    db.rows["source_bindings"].append(_source_binding(project_id="proj2"))
+    signal = FeishuGroupMessageSourceConnector().normalize_inbound(
+        project_id="proj1",
+        message=_feishu_message(),
+        source_binding_id="binding_1",
+    )
+    assert signal is not None
+
+    result = await NormalizedSignalIngestionService(db).ingest(signal)
+
+    assert result.status == "rejected"
+    assert result.reason == "source_binding_not_found_or_out_of_scope"
+    assert db.rows["normalized_source_events"] == []
+    assert db.rows["signal_queue"] == []
+
+
+@pytest.mark.asyncio
+async def test_signal_project_must_match_scoped_db_project() -> None:
+    db = FakeScopedDB(project_id="proj1")
+    signal = FeishuGroupMessageSourceConnector().normalize_inbound(
+        project_id="proj2",
+        message=_feishu_message(),
+        source_binding_id=None,
+    )
+    assert signal is not None
+
+    with pytest.raises(SourceIngestionError, match="project does not match"):
+        await NormalizedSignalIngestionService(db).ingest(signal)

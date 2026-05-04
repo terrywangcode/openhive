@@ -129,6 +129,51 @@ def _is_manual_session_reset(text: str) -> bool:
     return text.strip() == "/new"
 
 
+async def _record_deterministic_group_signal(
+    *,
+    msg: InboundMessage,
+    group_row: _GroupRow,
+    session_factory,
+) -> None:
+    """Persist an authorized group message as a signal before Scout LLM routing."""
+    from hive.agent.scope import AgentScope
+    from hive.connectors.feishu_source import FeishuGroupMessageSourceConnector
+    from hive.connectors.source import NormalizedSignalIngestionService
+    from hive.db.scoped import ScopedDB
+
+    connector = FeishuGroupMessageSourceConnector()
+    signal = connector.normalize_inbound(
+        project_id=group_row.project_id,
+        message=msg,
+        source_binding_id=None,
+        group_display_name=group_row.name if isinstance(group_row.name, str) else None,
+        metadata={"group_binding_id": group_row.id},
+    )
+    if signal is None:
+        return
+    db = ScopedDB(AgentScope(project_id=group_row.project_id), session_factory=session_factory)
+    try:
+        result = await NormalizedSignalIngestionService(db).ingest(signal)
+    except Exception as exc:
+        logger.error(
+            "router.deterministic_signal_ingest_failed",
+            project_id=group_row.project_id,
+            group_id=group_row.id,
+            message_id=msg.message_id,
+            error=str(exc),
+            exc_info=True,
+        )
+        return
+    logger.debug(
+        "router.deterministic_signal_ingested",
+        project_id=group_row.project_id,
+        group_id=group_row.id,
+        message_id=msg.message_id,
+        status=result.status,
+        signal_id=result.signal_id,
+    )
+
+
 def _normalize_inbound(msg: InboundMessage, *, provider_app_id: str | None = None) -> InboundMessage:
     """Coerce gateway inputs into one normalized provider-neutral message."""
     return InboundMessage.from_gateway_message(msg, provider_app_id=provider_app_id)
@@ -580,6 +625,13 @@ async def _route_group(
             preview=msg.text[:40],
         )
         return  # Drop silently; PM notification is a Phase 2 enhancement
+
+    if msg.provider == "feishu" and msg.message_id:
+        await _record_deterministic_group_signal(
+            msg=msg.model_copy(update={"text": _text_for_scout}),
+            group_row=group_row,
+            session_factory=session_factory,
+        )
 
     group_config = load_group_config(group_row.project_id, group_row.chat_id, workspace=workspace)
     try:

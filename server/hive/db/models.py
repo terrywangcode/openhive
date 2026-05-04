@@ -219,6 +219,65 @@ class SignalQueue(Base):
 
 
 # ---------------------------------------------------------------------------
+# source_bindings / normalized_source_events — deterministic connector ingestion
+# ---------------------------------------------------------------------------
+
+
+class SourceBinding(Base):
+    __tablename__ = "source_bindings"
+
+    id = Column(String(64), primary_key=True)
+    project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
+    connector_id = Column(String(128), nullable=False)
+    source_type = Column(String(64), nullable=False)
+    external_ref = Column(JSONB, nullable=False, default=dict)
+    display_name = Column(String(128), nullable=False)
+    pack_ids = Column(JSONB, nullable=False, default=list)
+    entity_hint_config = Column(JSONB, nullable=False, default=dict)
+    enabled = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+    deleted_at = Column(DateTime, nullable=True, default=None)
+
+    __table_args__ = (
+        UniqueConstraint("project_id", "connector_id", "external_ref", name="uq_source_bindings_project_external"),
+        Index("idx_source_bindings_project_connector", "project_id", "connector_id"),
+    )
+
+
+class NormalizedSourceEvent(Base):
+    __tablename__ = "normalized_source_events"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
+    source_binding_id = Column(String(64), ForeignKey("source_bindings.id"), nullable=True)
+    signal_id = Column(BigInteger, nullable=True)
+    connector_id = Column(String(128), nullable=False)
+    provider = Column(String(64), nullable=False)
+    source_event_id = Column(String(160), nullable=False)
+    source_thread_id = Column(String(160), nullable=True)
+    source_url = Column(Text, nullable=True)
+    source_type = Column(String(64), nullable=False)
+    occurred_at = Column(DateTime, nullable=False)
+    actor = Column(JSONB, nullable=True)
+    conversation = Column(JSONB, nullable=True)
+    raw_text = Column(Text, nullable=False)
+    normalized_text = Column(Text, nullable=False)
+    language = Column(String(32), nullable=True)
+    entity_hints = Column(JSONB, nullable=False, default=list)
+    labels = Column(JSONB, nullable=False, default=list)
+    extra = Column("metadata", JSONB, nullable=False, default=dict)
+    created_at = Column(DateTime, server_default=func.now())
+    deleted_at = Column(DateTime, nullable=True, default=None)
+
+    __table_args__ = (
+        UniqueConstraint("project_id", "connector_id", "source_event_id", name="uq_source_events_project_event"),
+        Index("idx_source_events_project_binding_created", "project_id", "source_binding_id", "created_at"),
+        Index("idx_source_events_project_source_created", "project_id", "source_type", "created_at"),
+    )
+
+
+# ---------------------------------------------------------------------------
 # agent_changes — audit log + rollback support
 # ---------------------------------------------------------------------------
 

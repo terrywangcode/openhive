@@ -35,6 +35,7 @@ from hive.db.models import (
     InviteCode,
     LlmUsage,
     MemoryChunk,
+    NormalizedSourceEvent,
     OperationalActionAuditEvent,
     OperationalActionExecution,
     OperationalActionProposal,
@@ -47,6 +48,7 @@ from hive.db.models import (
     ProjectExtensionAuthorization,
     ScoutTask,
     SignalQueue,
+    SourceBinding,
     TokenUsageRollup,
     ToolArtifact,
 )
@@ -62,6 +64,8 @@ _TABLE_MAP: dict[str, Any] = {
     "groups": Group,
     "scout_tasks": ScoutTask,
     "signal_queue": SignalQueue,
+    "source_bindings": SourceBinding,
+    "normalized_source_events": NormalizedSourceEvent,
     "agent_changes": AgentChange,
     "agent_memory_entries": AgentMemoryEntry,
     "post_run_review_candidates": PostRunReviewCandidate,
@@ -95,6 +99,8 @@ _PROJECT_SCOPED = {
     "groups",
     "scout_tasks",
     "signal_queue",
+    "source_bindings",
+    "normalized_source_events",
     "agent_changes",
     "agent_memory_entries",
     "post_run_review_candidates",
@@ -119,7 +125,15 @@ _PROJECT_SCOPED = {
 _GROUP_SCOPED = {"scout_tasks", "signal_queue"}
 
 # Tables with soft-delete support (deleted_at column; query() auto-filters active rows)
-_SOFT_DELETE_TABLES = {"projects", "agents", "groups", "signal_queue", "operational_findings"}
+_SOFT_DELETE_TABLES = {
+    "projects",
+    "agents",
+    "groups",
+    "signal_queue",
+    "source_bindings",
+    "normalized_source_events",
+    "operational_findings",
+}
 
 
 class ScopedDB:
