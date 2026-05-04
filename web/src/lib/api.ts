@@ -88,6 +88,8 @@ import type {
   OperationalActionProposalPage,
   OperationalActionProposalRecord,
   OperationalFindingPage,
+  OperationalOutcomeRecord,
+  OperationalOutcomeUpdateRequest,
   ProjectOperationalActionSettingsInfo,
   ProjectOperationalActionSettingsUpdateRequest,
   OrphanedProjectInfo,
@@ -2951,6 +2953,16 @@ export const projectsApi = {
           offset: params?.offset,
         },
       },
+    }),
+
+  recordOperationalOutcome: (
+    id: string,
+    executionId: string,
+    request: OperationalOutcomeUpdateRequest,
+  ): Promise<OperationalOutcomeRecord> =>
+    apiClient.POST("/api/projects/{project_id}/operational-executions/{execution_id}/outcome", {
+      params: { path: { project_id: id, execution_id: executionId } },
+      body: request,
     }),
 
   getOperationalActionSettings: (

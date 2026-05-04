@@ -190,12 +190,34 @@ function OperationalActionInspector({
   onReject: () => void;
 }) {
   const { language, t } = useDashboardLanguage();
+  const queryClient = useQueryClient();
   const evidence = proposal.finding?.evidence ?? {};
   const excerpts = Array.isArray(evidence.excerpts) ? evidence.excerpts : [];
   const refs = Array.isArray(evidence.refs) ? evidence.refs : [];
   const auditEvents = proposal.audit_events ?? [];
   const change = proposalToChangeRecord(proposal, projectId);
   const reviewable = !!proposal.change_id && !archived;
+  const outcomeMutation = useMutation({
+    mutationFn: (status: string) => {
+      if (!proposal.latest_execution) {
+        throw new Error("No execution is available for outcome recording.");
+      }
+      return projectsApi.recordOperationalOutcome(projectId, proposal.latest_execution.execution_id, {
+        status,
+        summary: status === "resolved"
+          ? "Manually marked resolved from Action Inbox."
+          : "Manually marked escalated from Action Inbox.",
+        external_ref: proposal.latest_execution.external_ref ?? undefined,
+        metadata: { source_surface: "action_inbox" },
+      });
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["operational-actions", projectId] }),
+        queryClient.invalidateQueries({ queryKey: ["operational-action", projectId, proposal.proposal_id] }),
+      ]);
+    },
+  });
 
   return (
     <div className="overflow-hidden rounded-[1.1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)]">
@@ -242,9 +264,52 @@ function OperationalActionInspector({
             <div className="space-y-2">
               <KeyValue label="Status" value={proposal.latest_execution.status} />
               <KeyValue label="Connector" value={proposal.latest_execution.connector_id} />
+              <KeyValue label="External ref" value={externalRefLabel(proposal.latest_execution.external_ref)} />
               <KeyValue label="Affected paths" value={(proposal.latest_execution.affected_paths ?? []).join(", ") || "none"} />
             </div>
           ) : <p className="text-sm text-[var(--text-secondary)]">{t("exceptions.panel.noExecution")}</p>}
+        </Panel>
+
+        <Panel title={t("exceptions.panel.outcomeTitle")}>
+          {proposal.latest_outcome ? (
+            <div className="space-y-2">
+              <KeyValue label="Status" value={proposal.latest_outcome.status} />
+              <KeyValue label="Summary" value={proposal.latest_outcome.summary ?? ""} />
+              <KeyValue label="Sync status" value={proposal.latest_outcome.sync_status ?? ""} />
+              <KeyValue label="Sync error" value={proposal.latest_outcome.sync_error ?? ""} />
+              <KeyValue label="External ref" value={externalRefLabel(proposal.latest_outcome.external_ref)} />
+              <KeyValue label="Observed" value={formatDashboardDateTime(language, proposal.latest_outcome.observed_at)} />
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <p className="text-sm text-[var(--text-secondary)]">{t("exceptions.panel.noOutcome")}</p>
+              {!archived && proposal.latest_execution ? (
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-60"
+                    disabled={outcomeMutation.isPending}
+                    onClick={() => outcomeMutation.mutate("resolved")}
+                  >
+                    {t("exceptions.panel.markResolved")}
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-60"
+                    disabled={outcomeMutation.isPending}
+                    onClick={() => outcomeMutation.mutate("escalated")}
+                  >
+                    {t("exceptions.panel.markEscalated")}
+                  </button>
+                </div>
+              ) : null}
+              {outcomeMutation.error ? (
+                <p className="text-sm text-[var(--danger-primary)]">
+                  {outcomeMutation.error instanceof Error ? outcomeMutation.error.message : t("exceptions.panel.outcomeUpdateFailed")}
+                </p>
+              ) : null}
+            </div>
+          )}
         </Panel>
 
         <Panel title={t("exceptions.panel.auditTitle")}>
@@ -345,6 +410,17 @@ function actionArtifactPath(proposal: OperationalActionProposalRecord): string {
   const payload = objectValue(proposal.payload);
   const application = objectValue(payload.application);
   return stringValue(application.path) || stringValue(objectValue(proposal.latest_execution?.external_ref).label) || "pending approval";
+}
+
+function externalRefLabel(value: unknown): string {
+  const ref = objectValue(value);
+  const label = stringValue(ref.label);
+  const id = stringValue(ref.id) || stringValue(ref.external_id) || stringValue(ref.ref_id);
+  const system = stringValue(ref.system);
+  if (label && system) {
+    return `${label} (${system})`;
+  }
+  return label || id || system || "none";
 }
 
 function actionPreview(proposal: OperationalActionProposalRecord): string {
