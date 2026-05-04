@@ -384,6 +384,23 @@ describe("ProjectDevTasksPage", () => {
       });
     });
   });
+
+  it("submits a request-changes decision through the Work Run API", async () => {
+    const user = userEvent.setup();
+    renderWithClient(<ProjectDevTasksPage />);
+
+    await screen.findByText("Work Run review");
+    await user.click(screen.getByRole("button", { name: "Request changes" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Request changes" }));
+
+    await waitFor(() => {
+      expect(projectsApi.reviewWorkRun).toHaveBeenCalledWith("proj-123", "task-2", {
+        action: "request_changes",
+        reviewed_by: "dashboard",
+      });
+    });
+  });
 });
 
 function renderWithClient(ui: ReactNode) {

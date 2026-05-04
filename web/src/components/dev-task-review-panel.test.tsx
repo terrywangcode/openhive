@@ -80,6 +80,7 @@ describe("DevTaskReviewPanel", () => {
         busy={false}
         onApprove={onApprove}
         onReject={vi.fn()}
+        onRequestChanges={vi.fn()}
       />,
     );
 
@@ -108,6 +109,7 @@ describe("DevTaskReviewPanel", () => {
         busy={false}
         onApprove={vi.fn()}
         onReject={onReject}
+        onRequestChanges={vi.fn()}
       />,
     );
 
@@ -118,6 +120,35 @@ describe("DevTaskReviewPanel", () => {
 
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(onReject).not.toHaveBeenCalled();
+  });
+
+  it("opens a request-changes confirmation before calling onRequestChanges", async () => {
+    const user = userEvent.setup();
+    const onRequestChanges = vi.fn();
+
+    render(
+      <WorkRunReviewPanel
+        tasks={tasks}
+        selectedTaskId="task-002"
+        onSelectTask={vi.fn()}
+        artifacts={[] satisfies DevTaskArtifactInfo[]}
+        summaryArtifact={null as DevTaskArtifactContent | null}
+        reviewArtifact={null as DevTaskArtifactContent | null}
+        runtimeEvents={[]}
+        busy={false}
+        onApprove={vi.fn()}
+        onReject={vi.fn()}
+        onRequestChanges={onRequestChanges}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Request changes" }));
+
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("heading", { name: "Request Work Run changes" })).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "Request changes" }));
+    expect(onRequestChanges).toHaveBeenCalledWith("task-002");
   });
 
   it("keeps the confirmation open and shows the API error when approval fails", async () => {
@@ -138,6 +169,7 @@ describe("DevTaskReviewPanel", () => {
         busy={false}
         onApprove={onApprove}
         onReject={vi.fn()}
+        onRequestChanges={vi.fn()}
       />,
     );
 

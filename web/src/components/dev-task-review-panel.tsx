@@ -29,6 +29,7 @@ type WorkRunReviewPanelProps = {
   busy: boolean;
   onApprove: (taskId: string) => Promise<void> | void;
   onReject: (taskId: string) => Promise<void> | void;
+  onRequestChanges: (taskId: string) => Promise<void> | void;
 };
 
 export function WorkRunReviewPanel({
@@ -42,8 +43,9 @@ export function WorkRunReviewPanel({
   busy,
   onApprove,
   onReject,
+  onRequestChanges,
 }: WorkRunReviewPanelProps) {
-  const [decisionDialog, setDecisionDialog] = useState<"approve" | "reject" | null>(null);
+  const [decisionDialog, setDecisionDialog] = useState<"approve" | "reject" | "request_changes" | null>(null);
   const { language, t } = useDashboardLanguage();
   const selectedTask =
     tasks.find((task) => task.id === selectedTaskId) ??
@@ -310,6 +312,9 @@ export function WorkRunReviewPanel({
                 <Button type="button" variant="secondary" disabled={busy} onClick={() => setDecisionDialog("reject")}>
                   {t("devTasks.panel.reject")}
                 </Button>
+                <Button type="button" variant="secondary" disabled={busy} onClick={() => setDecisionDialog("request_changes")}>
+                  {t("devTasks.panel.requestChanges")}
+                </Button>
                 <Button type="button" disabled={busy} onClick={() => setDecisionDialog("approve")}>
                   {t("devTasks.panel.approve")}
                 </Button>
@@ -325,35 +330,21 @@ export function WorkRunReviewPanel({
         <RiskyActionDialog
           open
           tone={decisionDialog === "approve" ? "approve" : "danger"}
-          title={decisionDialog === "approve"
-            ? t("devTasks.panel.dialog.approveTitle")
-            : t("devTasks.panel.dialog.rejectTitle")}
-          description={decisionDialog === "approve"
-            ? t("devTasks.panel.dialog.approveDescription")
-            : t("devTasks.panel.dialog.rejectDescription")}
+          title={formatDecisionDialogTitle(decisionDialog, t)}
+          description={formatDecisionDialogDescription(decisionDialog, t)}
           targetLabel={t("devTasks.panel.dialog.targetLabel")}
           targetValue={`${selectedTask.task_type} - ${selectedTask.id}`}
-          consequences={decisionDialog === "approve"
-            ? [
-              t("devTasks.panel.dialog.approveImpactApply"),
-              t("devTasks.panel.dialog.approveImpactAudit"),
-            ]
-            : [
-              t("devTasks.panel.dialog.rejectImpactHold"),
-              t("devTasks.panel.dialog.rejectImpactAudit"),
-            ]}
-          confirmLabel={decisionDialog === "approve"
-            ? t("devTasks.panel.approve")
-            : t("devTasks.panel.reject")}
-          pendingLabel={decisionDialog === "approve"
-            ? t("devTasks.panel.dialog.approving")
-            : t("devTasks.panel.dialog.rejecting")}
+          consequences={formatDecisionDialogConsequences(decisionDialog, t)}
+          confirmLabel={formatDecisionDialogConfirmLabel(decisionDialog, t)}
+          pendingLabel={formatDecisionDialogPendingLabel(decisionDialog, t)}
           cancelLabel={t("devTasks.panel.dialog.cancel")}
           onClose={() => setDecisionDialog(null)}
           errorFallbackMessage={t("devTasks.panel.dialog.decisionFailed")}
           onConfirm={async () => {
             if (decisionDialog === "approve") {
               await onApprove(selectedTask.id);
+            } else if (decisionDialog === "request_changes") {
+              await onRequestChanges(selectedTask.id);
             } else {
               await onReject(selectedTask.id);
             }
@@ -365,6 +356,82 @@ export function WorkRunReviewPanel({
 }
 
 export const DevTaskReviewPanel = WorkRunReviewPanel;
+
+type WorkRunDecision = "approve" | "reject" | "request_changes";
+
+function formatDecisionDialogTitle(
+  decision: WorkRunDecision,
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+): string {
+  if (decision === "approve") {
+    return t("devTasks.panel.dialog.approveTitle");
+  }
+  if (decision === "request_changes") {
+    return t("devTasks.panel.dialog.requestChangesTitle");
+  }
+  return t("devTasks.panel.dialog.rejectTitle");
+}
+
+function formatDecisionDialogDescription(
+  decision: WorkRunDecision,
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+): string {
+  if (decision === "approve") {
+    return t("devTasks.panel.dialog.approveDescription");
+  }
+  if (decision === "request_changes") {
+    return t("devTasks.panel.dialog.requestChangesDescription");
+  }
+  return t("devTasks.panel.dialog.rejectDescription");
+}
+
+function formatDecisionDialogConsequences(
+  decision: WorkRunDecision,
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+): string[] {
+  if (decision === "approve") {
+    return [
+      t("devTasks.panel.dialog.approveImpactApply"),
+      t("devTasks.panel.dialog.approveImpactAudit"),
+    ];
+  }
+  if (decision === "request_changes") {
+    return [
+      t("devTasks.panel.dialog.requestChangesImpactRevise"),
+      t("devTasks.panel.dialog.rejectImpactAudit"),
+    ];
+  }
+  return [
+    t("devTasks.panel.dialog.rejectImpactHold"),
+    t("devTasks.panel.dialog.rejectImpactAudit"),
+  ];
+}
+
+function formatDecisionDialogConfirmLabel(
+  decision: WorkRunDecision,
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+): string {
+  if (decision === "approve") {
+    return t("devTasks.panel.approve");
+  }
+  if (decision === "request_changes") {
+    return t("devTasks.panel.requestChanges");
+  }
+  return t("devTasks.panel.reject");
+}
+
+function formatDecisionDialogPendingLabel(
+  decision: WorkRunDecision,
+  t: ReturnType<typeof useDashboardLanguage>["t"],
+): string {
+  if (decision === "approve") {
+    return t("devTasks.panel.dialog.approving");
+  }
+  if (decision === "request_changes") {
+    return t("devTasks.panel.dialog.requestingChanges");
+  }
+  return t("devTasks.panel.dialog.rejecting");
+}
 
 function selectDefaultTask(tasks: DevTaskInfo[]): DevTaskInfo | null {
   return (

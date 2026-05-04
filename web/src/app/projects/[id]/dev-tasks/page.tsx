@@ -22,6 +22,7 @@ import type {
   WorkRunArtifactContent,
   WorkRunArtifactInfo,
   WorkRunInfo,
+  WorkRunReviewRequest,
 } from "@/types/api";
 import { formatErrorMessage, isSandboxUnavailableError, shouldRetryDevTasksQuery } from "./dev-task-query-utils";
 
@@ -105,9 +106,9 @@ export default function ProjectDevTasksPage() {
   });
 
   const approvalMutation = useMutation({
-    mutationFn: ({ taskId, approved }: { taskId: string; approved: boolean }) =>
+    mutationFn: ({ taskId, action }: { taskId: string; action: WorkRunReviewRequest["action"] }) =>
       projectsApi.reviewWorkRun(projectId, taskId, {
-        action: approved ? "accept" : "reject",
+        action,
         reviewed_by: "dashboard",
       }),
     onSuccess: (_, variables) => {
@@ -324,10 +325,13 @@ export default function ProjectDevTasksPage() {
             runtimeEvents={runtimeEvents?.items ?? []}
             busy={approvalMutation.isPending}
             onApprove={async (taskId) => {
-              await approvalMutation.mutateAsync({ taskId, approved: true });
+              await approvalMutation.mutateAsync({ taskId, action: "accept" });
             }}
             onReject={async (taskId) => {
-              await approvalMutation.mutateAsync({ taskId, approved: false });
+              await approvalMutation.mutateAsync({ taskId, action: "reject" });
+            }}
+            onRequestChanges={async (taskId) => {
+              await approvalMutation.mutateAsync({ taskId, action: "request_changes" });
             }}
           />
         )}
