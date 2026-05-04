@@ -9,10 +9,13 @@ import pytest
 
 from hive.governance.operational_actions import (
     OPERATIONAL_ACTION_SCHEMA,
+    OPERATIONAL_PACK_SCHEMA,
     OperationalActionRuleProcessor,
     OperationalActionSchemaError,
     build_operational_action_metadata,
     load_demo_pack,
+    load_operational_pack,
+    operational_pack_to_demo_pack,
     parse_operational_action_metadata,
     seed_pack_sample_signals,
     validate_operational_action_metadata,
@@ -152,6 +155,128 @@ def test_operational_action_read_parser_degrades_for_malformed_metadata() -> Non
     assert parsed.is_valid is False
     assert parsed.metadata is None
     assert parsed.reason
+
+
+def test_operational_pack_loader_compat_reads_existing_demo_pack() -> None:
+    pack = load_operational_pack("customer_signal_triage")
+    demo_pack = operational_pack_to_demo_pack(pack)
+    original = load_demo_pack("customer_signal_triage")
+
+    assert pack.schema_version == OPERATIONAL_PACK_SCHEMA
+    assert pack.id == original.id
+    assert pack.dashboard.inbox_title == original.inbox_title
+    assert [rule.id for rule in pack.rules] == [rule.id for rule in original.exception_rules]
+    assert demo_pack.exception_rules[0].match.keywords == original.exception_rules[0].match.keywords
+    assert demo_pack.exception_rules[0].action.application_path == "actions/customer-signal-triage.md"
+
+
+def test_operational_pack_loader_reads_v1_pack_fixture(tmp_path) -> None:
+    packs_root = tmp_path / "packs"
+    packs_root.mkdir()
+    (packs_root / "fixture_pack.yaml").write_text(
+        """
+operational_pack:
+  schema_version: operational_pack.v1
+  id: fixture_pack
+  version: 1.0.0
+  display_name: Fixture Pack
+  description: Fixture operational pack.
+  source_requirements:
+    - capability: group_message.read
+      recommended_connectors: [feishu.group_message.source]
+  entity_requirements:
+    - entity_type: customer
+      required: false
+  rules:
+    - id: fixture_rule
+      rule_type: single_signal_match
+      match:
+        any_keywords: [renewal, cancel]
+      finding_template:
+        title: Fixture finding
+        summary: Fixture summary
+        severity: high
+        confidence: 0.91
+      evidence_template:
+        why_it_matters: Fixture evidence matters.
+      action_template:
+        type: notify_owner
+        title: Fixture action
+        summary: Save a fixture action.
+        target_label: Owner follow-up
+        application_path: actions/fixture.md
+  approval_defaults:
+    required_role: pm
+  dashboard:
+    inbox_title: Fixture Action Inbox
+    subject_label: Account
+    action_label: Next step
+""",
+        encoding="utf-8",
+    )
+
+    pack = load_operational_pack("fixture_pack", packs_root=packs_root)
+    demo_pack = operational_pack_to_demo_pack(pack)
+
+    assert pack.version == "1.0.0"
+    assert pack.source_requirements[0].recommended_connectors == ["feishu.group_message.source"]
+    assert pack.approval_defaults.required_role == "pm"
+    assert demo_pack.inbox_title == "Fixture Action Inbox"
+    assert demo_pack.exception_rules[0].match.keywords == ["renewal", "cancel"]
+
+
+def test_operational_pack_loader_rejects_unknown_schema_version(tmp_path) -> None:
+    packs_root = tmp_path / "packs"
+    packs_root.mkdir()
+    (packs_root / "bad_version.yaml").write_text(
+        """
+operational_pack:
+  schema_version: operational_pack.v9
+  id: bad_version
+  version: 1.0.0
+  display_name: Bad Version
+  description: Bad schema.
+  rules: []
+""",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="operational_pack.v1"):
+        load_operational_pack("bad_version", packs_root=packs_root)
+
+
+def test_operational_pack_loader_rejects_unknown_rule_type(tmp_path) -> None:
+    packs_root = tmp_path / "packs"
+    packs_root.mkdir()
+    (packs_root / "bad_rule.yaml").write_text(
+        """
+operational_pack:
+  schema_version: operational_pack.v1
+  id: bad_rule
+  version: 1.0.0
+  display_name: Bad Rule
+  description: Bad rule type.
+  rules:
+    - id: vertical_rule
+      rule_type: beverage_negative_sentiment_rule
+      match:
+        any_keywords: [bad]
+      finding_template:
+        title: Bad
+        summary: Bad
+        severity: low
+      evidence_template:
+        why_it_matters: Bad.
+      action_template:
+        type: save_note
+        title: Bad
+        summary: Bad.
+""",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="beverage_negative_sentiment_rule"):
+        load_operational_pack("bad_rule", packs_root=packs_root)
 
 
 @pytest.mark.asyncio

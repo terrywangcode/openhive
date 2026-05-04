@@ -24,6 +24,7 @@ from hive.db.scoped import ScopedDB
 from hive.governance.operational_policy import ApprovalPolicy
 
 OPERATIONAL_ACTION_SCHEMA = "operational_action.v1"
+OPERATIONAL_PACK_SCHEMA = "operational_pack.v1"
 _DEFAULT_PACKS_ROOT = Path(__file__).resolve().parents[2] / "demo_packs" / "operational_action"
 
 
@@ -269,6 +270,107 @@ class DemoPackDocument(_StrictModel):
     demo_pack: DemoPackConfig
 
 
+class SourceRequirementConfig(_StrictModel):
+    capability: str
+    recommended_connectors: list[str] = Field(default_factory=list)
+
+
+class EntityRequirementConfig(_StrictModel):
+    entity_type: str
+    required: bool = False
+
+
+class OperationalPackMatchConfig(_StrictModel):
+    any_keywords: list[str] = Field(default_factory=list)
+    regex: str | None = None
+    fields: JsonMap = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def _has_matcher(self) -> OperationalPackMatchConfig:
+        if not self.any_keywords and not self.regex and not self.fields:
+            raise ValueError("operational pack rule match must include keywords, regex, or fields")
+        if self.regex:
+            re.compile(self.regex)
+        return self
+
+
+class FindingTemplateConfig(_StrictModel):
+    title: str
+    summary: str
+    severity: Literal["low", "medium", "high"]
+    confidence: float = Field(default=0.8, ge=0.0, le=1.0)
+
+
+class EvidenceTemplateConfig(_StrictModel):
+    why_it_matters: str
+    include_excerpt: bool = True
+    include_sender: bool = True
+
+
+class ActionTemplateConfig(_StrictModel):
+    type: str
+    title: str
+    summary: str
+    target_label: str = "Project workspace"
+    application_action: Literal["record_approved_action"] = "record_approved_action"
+    application_path: str = "actions/approved-business-actions.md"
+    payload: JsonMap = Field(default_factory=dict)
+
+
+OperationalPackRuleType = Literal[
+    "single_signal_match",
+    "structured_field_match",
+    "aggregate_threshold",
+    "trend_baseline",
+    "dedupe_suppression",
+    "work_run_trigger",
+    "publish_proposal",
+]
+
+
+class OperationalPackRuleConfig(_StrictModel):
+    id: str
+    rule_type: OperationalPackRuleType
+    match: OperationalPackMatchConfig
+    finding_template: FindingTemplateConfig
+    evidence_template: EvidenceTemplateConfig
+    action_template: ActionTemplateConfig
+
+    @model_validator(mode="after")
+    def _supported_initial_rule(self) -> OperationalPackRuleConfig:
+        if self.rule_type != "single_signal_match":
+            raise ValueError("only single_signal_match rules are executable in operational_pack.v1 loader v1")
+        return self
+
+
+class OperationalPackApprovalDefaults(_StrictModel):
+    required_role: str | None = None
+    external_write_requires_approval: bool = True
+
+
+class OperationalPackDashboardConfig(_StrictModel):
+    inbox_title: str = "Action Inbox"
+    subject_label: str = "Subject"
+    action_label: str = "Proposed action"
+
+
+class OperationalPackConfig(_StrictModel):
+    schema_version: Literal["operational_pack.v1"] = OPERATIONAL_PACK_SCHEMA
+    id: str
+    version: str
+    display_name: str
+    description: str
+    source_requirements: list[SourceRequirementConfig] = Field(default_factory=list)
+    entity_requirements: list[EntityRequirementConfig] = Field(default_factory=list)
+    rules: list[OperationalPackRuleConfig]
+    approval_defaults: OperationalPackApprovalDefaults = Field(default_factory=OperationalPackApprovalDefaults)
+    dashboard: OperationalPackDashboardConfig = Field(default_factory=OperationalPackDashboardConfig)
+
+
+class OperationalPackDocument(_StrictModel):
+    operational_pack: OperationalPackConfig
+
+
 def load_demo_pack(pack_id: str, packs_root: Path | None = None) -> DemoPackConfig:
     """Load one local YAML demo pack by id."""
     root = packs_root or _DEFAULT_PACKS_ROOT
@@ -281,6 +383,123 @@ def load_demo_pack(pack_id: str, packs_root: Path | None = None) -> DemoPackConf
         return DemoPackDocument.model_validate(raw).demo_pack
     except (OSError, ValidationError, yaml.YAMLError) as exc:
         raise DemoPackError(f"Failed to load demo pack {pack_id!r}: {exc}") from exc
+
+
+def load_operational_pack(pack_id: str, packs_root: Path | None = None) -> OperationalPackConfig:
+    """Load an operational_pack.v1 YAML file, with demo_pack compatibility."""
+    root = packs_root or _DEFAULT_PACKS_ROOT
+    path = root / f"{pack_id}.yaml"
+    if not path.exists():
+        available = ", ".join(sorted(item.stem for item in root.glob("*.yaml"))) if root.exists() else ""
+        raise DemoPackError(f"Operational pack {pack_id!r} not found. Available: {available or '(none)'}")
+    try:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        if not isinstance(raw, Mapping):
+            raise DemoPackError("pack YAML must be a mapping")
+        if "operational_pack" in raw:
+            return OperationalPackDocument.model_validate(raw).operational_pack
+        if "demo_pack" in raw:
+            demo_pack = DemoPackDocument.model_validate(raw).demo_pack
+            return operational_pack_from_demo_pack(demo_pack)
+    except DemoPackError:
+        raise
+    except (OSError, ValidationError, yaml.YAMLError) as exc:
+        raise DemoPackError(f"Failed to load operational pack {pack_id!r}: {exc}") from exc
+    raise DemoPackError(f"Pack {pack_id!r} must contain operational_pack or demo_pack.")
+
+
+def list_operational_pack_ids(packs_root: Path | None = None) -> list[str]:
+    return list_demo_pack_ids(packs_root=packs_root)
+
+
+def operational_pack_from_demo_pack(pack: DemoPackConfig) -> OperationalPackConfig:
+    """Convert existing demo_pack YAML into the new operational_pack.v1 shape."""
+    return OperationalPackConfig(
+        id=pack.id,
+        version="0.1.0-demo",
+        display_name=pack.display_name,
+        description=f"Compatibility view for demo pack {pack.display_name}.",
+        source_requirements=[
+            SourceRequirementConfig(
+                capability=f"{source.type}.read",
+                recommended_connectors=[],
+            )
+            for source in pack.signal_sources
+        ],
+        rules=[
+            OperationalPackRuleConfig(
+                id=rule.id,
+                rule_type="single_signal_match",
+                match=OperationalPackMatchConfig(any_keywords=list(rule.match.keywords), regex=rule.match.regex),
+                finding_template=FindingTemplateConfig(
+                    title=rule.title,
+                    summary=rule.summary,
+                    severity=rule.severity,
+                    confidence=rule.confidence,
+                ),
+                evidence_template=EvidenceTemplateConfig(
+                    why_it_matters=rule.evidence.why_it_matters,
+                    include_excerpt=rule.evidence.include_excerpt,
+                    include_sender=rule.evidence.include_sender,
+                ),
+                action_template=ActionTemplateConfig(
+                    type=rule.action.type,
+                    title=rule.action.title,
+                    summary=rule.action.summary,
+                    target_label=rule.action.target_label,
+                    application_action=rule.action.application_action,
+                    application_path=rule.action.application_path,
+                    payload=rule.action.payload,
+                ),
+            )
+            for rule in pack.exception_rules
+        ],
+        dashboard=OperationalPackDashboardConfig(
+            inbox_title=pack.inbox_title,
+            subject_label=pack.subject_label,
+            action_label=pack.action_label,
+        ),
+    )
+
+
+def operational_pack_to_demo_pack(pack: OperationalPackConfig) -> DemoPackConfig:
+    """Convert executable operational_pack.v1 single-signal rules to the existing processor shape."""
+    return DemoPackConfig(
+        id=pack.id,
+        display_name=pack.display_name,
+        inbox_title=pack.dashboard.inbox_title,
+        subject_label=pack.dashboard.subject_label,
+        action_label=pack.dashboard.action_label,
+        signal_sources=[
+            SignalSourceConfig(type=requirement.capability.removesuffix(".read"), label=requirement.capability)
+            for requirement in pack.source_requirements
+        ],
+        exception_rules=[
+            ExceptionRuleConfig(
+                id=rule.id,
+                title=rule.finding_template.title,
+                summary=rule.finding_template.summary,
+                severity=rule.finding_template.severity,
+                confidence=rule.finding_template.confidence,
+                match=MatchConfig(keywords=list(rule.match.any_keywords), regex=rule.match.regex),
+                evidence=EvidenceConfig(
+                    why_it_matters=rule.evidence_template.why_it_matters,
+                    include_excerpt=rule.evidence_template.include_excerpt,
+                    include_sender=rule.evidence_template.include_sender,
+                ),
+                action=ActionConfig(
+                    type=rule.action_template.type,
+                    title=rule.action_template.title,
+                    summary=rule.action_template.summary,
+                    target_label=rule.action_template.target_label,
+                    application_action=rule.action_template.application_action,
+                    application_path=rule.action_template.application_path,
+                    payload=rule.action_template.payload,
+                ),
+            )
+            for rule in pack.rules
+        ],
+    )
 
 
 def list_demo_pack_ids(packs_root: Path | None = None) -> list[str]:
