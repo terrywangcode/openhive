@@ -4,16 +4,30 @@ from __future__ import annotations
 
 import hashlib
 import json
-import subprocess
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal, Protocol, cast
+from typing import Literal, cast
 
 from packages.shared.api_types import JsonMap
-from pydantic import BaseModel, ConfigDict, Field
 
+from hive.connectors.local_record import (
+    LOCAL_RECORD_CONNECTOR_ID,
+    LocalRecordConnector,
+    build_default_connector_registry,
+    default_local_record_target_binding,
+    render_business_action_record,
+)
+from hive.connectors.models import (
+    BusinessActionConnector,
+    BusinessActionDryRunResult,
+    BusinessActionExecutionRequest,
+    BusinessActionExecutionResult,
+    ConnectorFactoryContext,
+    ConnectorTargetBinding,
+)
+from hive.connectors.registry import ConnectorRegistry, ConnectorRegistryError
 from hive.governance.operational_actions import (
     OperationalActionMetadata,
     OperationalActionSchemaError,
@@ -21,63 +35,22 @@ from hive.governance.operational_actions import (
 )
 from hive.governance.operational_store import OperationalActionStore
 
+__all__ = [
+    "BusinessActionConnector",
+    "BusinessActionDryRunResult",
+    "BusinessActionExecutionRequest",
+    "BusinessActionExecutionResult",
+    "LocalRecordConnector",
+    "OperationalActionExecutionService",
+    "OperationalExecutionError",
+    "OperationalExecutionOutcome",
+    "compute_business_action_idempotency_key",
+    "render_business_action_record",
+]
+
 
 class OperationalExecutionError(Exception):
     """Raised when an approved operational action cannot execute safely."""
-
-
-class BusinessActionExecutionRequest(BaseModel):
-    """Connector request for one approved operational action."""
-
-    model_config = ConfigDict(extra="ignore", frozen=True)
-
-    project_id: str
-    proposal_id: str
-    change_id: str | None = None
-    connector_id: str
-    action_type: str
-    target: JsonMap = Field(default_factory=dict)
-    payload: JsonMap = Field(default_factory=dict)
-    idempotency_key: str
-    approved_by: str
-    approved_at: datetime
-    metadata: JsonMap
-    description: str
-
-
-class BusinessActionDryRunResult(BaseModel):
-    """Redacted dry-run preview for a connector execution."""
-
-    model_config = ConfigDict(extra="ignore", frozen=True)
-
-    connector_id: str
-    would_execute: bool
-    summary: str
-    redacted_payload_preview: JsonMap = Field(default_factory=dict)
-    risk_notes: list[str] = Field(default_factory=list)
-
-
-class BusinessActionExecutionResult(BaseModel):
-    """Connector execution result. Payloads are redacted and safe to persist."""
-
-    model_config = ConfigDict(extra="ignore", frozen=True)
-
-    status: Literal["succeeded", "failed", "retryable"]
-    summary: str
-    external_ref: JsonMap | None = None
-    affected_paths: list[str] = Field(default_factory=list)
-    redacted_result: JsonMap = Field(default_factory=dict)
-    error_detail: str | None = None
-    commit_hash: str | None = None
-
-
-class BusinessActionConnector(Protocol):
-    connector_id: str
-    supports_external_write: bool
-
-    def dry_run(self, request: BusinessActionExecutionRequest) -> BusinessActionDryRunResult: ...
-
-    def execute(self, request: BusinessActionExecutionRequest) -> BusinessActionExecutionResult: ...
 
 
 @dataclass(frozen=True)
@@ -91,90 +64,6 @@ class OperationalExecutionOutcome:
     error_detail: str | None = None
 
 
-class LocalRecordConnector:
-    """Safe connector that records approved actions in the project workspace."""
-
-    connector_id = "local_record"
-    supports_external_write = False
-
-    def __init__(self, *, project_id: str, workspace: Path) -> None:
-        self.project_id = project_id
-        self.workspace = workspace
-
-    def dry_run(self, request: BusinessActionExecutionRequest) -> BusinessActionDryRunResult:
-        metadata = validate_operational_action_metadata(request.metadata)
-        return BusinessActionDryRunResult(
-            connector_id=self.connector_id,
-            would_execute=True,
-            summary=f"Append approval record to {metadata.application.path}.",
-            redacted_payload_preview={"path": metadata.application.path, "mode": metadata.application.mode},
-            risk_notes=["local workspace write only"],
-        )
-
-    def execute(self, request: BusinessActionExecutionRequest) -> BusinessActionExecutionResult:
-        metadata = validate_operational_action_metadata(request.metadata)
-        application = metadata.application
-        if application.action != "record_approved_action":
-            return BusinessActionExecutionResult(
-                status="failed",
-                summary=f"Unsupported local_record action {application.action!r}.",
-                error_detail=f"Unsupported business action application {application.action!r}.",
-            )
-
-        action_path, relative_path = self._resolve_project_relative_path(application.path)
-        existing = action_path.read_text(encoding="utf-8") if action_path.exists() else ""
-        record = render_business_action_record(
-            change_id=int(request.change_id or 0),
-            description=request.description,
-            metadata=request.metadata,
-        )
-        if application.mode == "append":
-            separator = "" if not existing or existing.endswith("\n") else "\n"
-            updated = f"{existing}{separator}{record}"
-        elif application.mode == "replace":
-            updated = record
-        else:
-            return BusinessActionExecutionResult(
-                status="failed",
-                summary=f"Unsupported local_record mode {application.mode!r}.",
-                error_detail=f"Unsupported business action mode {application.mode!r}.",
-            )
-
-        action_path.parent.mkdir(parents=True, exist_ok=True)
-        action_path.write_text(updated, encoding="utf-8")
-        commit_hash = _git_commit_paths(
-            self._project_dir,
-            f"governance: apply change #{request.change_id} ({request.description})",
-            (action_path,),
-        )
-        return BusinessActionExecutionResult(
-            status="succeeded",
-            summary=f"Recorded approved operational action at {relative_path}.",
-            external_ref={"system": "local_record", "label": relative_path},
-            affected_paths=[relative_path],
-            redacted_result={"path": relative_path, "mode": application.mode},
-            commit_hash=commit_hash,
-        )
-
-    def _resolve_project_relative_path(self, relative_path: str) -> tuple[Path, str]:
-        candidate = Path(relative_path)
-        clean_parts = [part for part in candidate.parts if part not in {"", "."}]
-        if candidate.is_absolute() or not clean_parts or ".." in clean_parts:
-            raise OperationalExecutionError(
-                "Business action application path must stay inside the project workspace."
-            )
-        normalized = Path(*clean_parts)
-        resolved_project = self._project_dir.resolve()
-        resolved_target = (self._project_dir / normalized).resolve()
-        if resolved_target != resolved_project and resolved_project not in resolved_target.parents:
-            raise OperationalExecutionError("Business action application path escapes the project workspace.")
-        return resolved_target, normalized.as_posix()
-
-    @property
-    def _project_dir(self) -> Path:
-        return self.workspace / self.project_id
-
-
 class OperationalActionExecutionService:
     """Execute approved operational actions with idempotency and audit records."""
 
@@ -185,10 +74,17 @@ class OperationalActionExecutionService:
         workspace: Path,
         store: OperationalActionStore,
         connector: BusinessActionConnector | None = None,
+        connector_registry: ConnectorRegistry | None = None,
+        target_binding: ConnectorTargetBinding | None = None,
+        connector_id: str | None = None,
     ) -> None:
         self.project_id = project_id
+        self.workspace = workspace
         self.store = store
-        self.connector = connector or LocalRecordConnector(project_id=project_id, workspace=workspace)
+        self.connector = connector
+        self.connector_registry = connector_registry or build_default_connector_registry()
+        self.target_binding = target_binding
+        self.connector_id = connector_id
 
     async def execute_approved_change(
         self,
@@ -204,10 +100,13 @@ class OperationalActionExecutionService:
             metadata=metadata,
             status="executing",
         )
+        connector_id = self.connector.connector_id if self.connector is not None else self._resolve_connector_id(
+            operational_action
+        )
         idempotency_key = compute_business_action_idempotency_key(
             project_id=self.project_id,
             change_id=change_id,
-            connector_id=self.connector.connector_id,
+            connector_id=connector_id,
             metadata=operational_action,
         )
         existing_execution = await self.store.find_execution_by_idempotency_key(idempotency_key)
@@ -234,17 +133,37 @@ class OperationalActionExecutionService:
                 commit_hash=None,
                 details={
                     "change_type": "business_action",
-                    "connector_id": self.connector.connector_id,
+                    "connector_id": connector_id,
                     "execution_id": _required_int(existing_execution.get("id"), "execution id"),
                     "idempotency_key": idempotency_key,
                     "idempotent_replay": True,
                 },
             )
 
+        try:
+            connector = self._resolve_connector(operational_action)
+            target_binding = self._resolve_target_binding(connector.connector_id)
+        except OperationalExecutionError as exc:
+            failed_execution = existing_execution or await self.store.create_execution(
+                proposal_id=materialized.proposal_id,
+                change_id=change_id,
+                connector_id=connector_id,
+                idempotency_key=idempotency_key,
+                status="queued",
+            )
+            await self._mark_execution_failed(
+                execution_id=_required_int(failed_execution.get("id"), "execution id"),
+                proposal_id=materialized.proposal_id,
+                change_id=change_id,
+                approved_by=approved_by,
+                error_detail=str(exc),
+            )
+            raise
+
         execution = existing_execution or await self.store.create_execution(
             proposal_id=materialized.proposal_id,
             change_id=change_id,
-            connector_id=self.connector.connector_id,
+            connector_id=connector.connector_id,
             idempotency_key=idempotency_key,
             status="queued",
         )
@@ -253,16 +172,17 @@ class OperationalActionExecutionService:
             project_id=self.project_id,
             proposal_id=materialized.proposal_id,
             change_id=change_id,
-            connector_id=self.connector.connector_id,
+            connector_id=connector.connector_id,
             metadata=operational_action,
             raw_metadata=metadata,
             description=description,
             approved_by=approved_by,
             idempotency_key=idempotency_key,
+            target_binding=target_binding,
         )
         attempt_count = _attempt_count(execution) + 1
         try:
-            dry_run = self.connector.dry_run(request)
+            dry_run = connector.dry_run(request)
             await self.store.update_execution(
                 execution_id,
                 status="queued",
@@ -274,7 +194,7 @@ class OperationalActionExecutionService:
                 status="running",
                 attempt_count=attempt_count,
             )
-            result = self.connector.execute(request)
+            result = connector.execute(request)
         except Exception as exc:
             await self._mark_execution_failed(
                 execution_id=execution_id,
@@ -309,7 +229,8 @@ class OperationalActionExecutionService:
                 commit_hash=result.commit_hash,
                 details={
                     "change_type": "business_action",
-                    "connector_id": self.connector.connector_id,
+                    "connector_id": connector.connector_id,
+                    "target_binding_id": target_binding.binding_id if target_binding else None,
                     "execution_id": execution_id,
                     "idempotency_key": idempotency_key,
                     "summary": result.summary,
@@ -333,6 +254,55 @@ class OperationalActionExecutionService:
             metadata={"execution_id": execution_id, "error_detail": result.error_detail},
         )
         raise OperationalExecutionError(result.error_detail or result.summary)
+
+    def _resolve_connector(self, metadata: OperationalActionMetadata) -> BusinessActionConnector:
+        if self.connector is not None:
+            return self.connector
+
+        connector_id = self._resolve_connector_id(metadata)
+        try:
+            self.connector_registry.get_descriptor(connector_id)
+        except ConnectorRegistryError as exc:
+            raise OperationalExecutionError(str(exc)) from exc
+        target_binding = self._resolve_target_binding(connector_id)
+        if target_binding is None:
+            raise OperationalExecutionError(
+                f"Connector {connector_id!r} requires an enabled project target binding."
+            )
+        try:
+            return self.connector_registry.create_action_connector(
+                connector_id,
+                ConnectorFactoryContext(
+                    project_id=self.project_id,
+                    workspace=self.workspace,
+                    target_binding=target_binding,
+                ),
+            )
+        except ConnectorRegistryError as exc:
+            raise OperationalExecutionError(str(exc)) from exc
+
+    def _resolve_connector_id(self, metadata: OperationalActionMetadata) -> str:
+        if self.connector_id:
+            return self.connector_id
+        payload_connector_id = metadata.proposed_action.payload.get("connector_id")
+        if isinstance(payload_connector_id, str) and payload_connector_id.strip():
+            return payload_connector_id.strip()
+        return LOCAL_RECORD_CONNECTOR_ID
+
+    def _resolve_target_binding(self, connector_id: str) -> ConnectorTargetBinding | None:
+        if self.connector is not None:
+            return self.target_binding
+        if self.target_binding is not None:
+            if self.target_binding.project_id != self.project_id:
+                raise OperationalExecutionError("Connector target binding project does not match execution project.")
+            if self.target_binding.connector_id != connector_id:
+                raise OperationalExecutionError("Connector target binding does not match requested connector.")
+            if not self.target_binding.enabled:
+                raise OperationalExecutionError("Connector target binding is disabled.")
+            return self.target_binding
+        if connector_id == LOCAL_RECORD_CONNECTOR_ID:
+            return default_local_record_target_binding(self.project_id)
+        return None
 
     async def _mark_execution_failed(
         self,
@@ -379,48 +349,6 @@ def compute_business_action_idempotency_key(
     return f"{project_id}:{change_id}:{connector_id}:{digest[:32]}"
 
 
-def render_business_action_record(
-    *,
-    change_id: int,
-    description: str,
-    metadata: Mapping[str, object],
-) -> str:
-    operational_action = validate_operational_action_metadata(metadata)
-    review_value = metadata.get("review")
-    review = review_value if isinstance(review_value, Mapping) else {}
-    reviewed_by = str(review.get("approved_by") or "unknown")
-    reviewed_at = str(review.get("reviewed_at") or datetime.now(UTC).isoformat())
-    comment = review.get("comment")
-    evidence_lines = [
-        f"  - {excerpt.text}" + (f" ({excerpt.sender})" if excerpt.sender else "")
-        for excerpt in operational_action.evidence_packet.excerpts
-    ]
-    refs = [
-        f"  - {ref.label}: {ref.ref_type}/{ref.ref_id}"
-        for ref in operational_action.evidence_packet.refs
-    ]
-    lines = [
-        f"## Approved business action #{change_id}: {operational_action.proposed_action.title}",
-        "",
-        f"- Description: {description}",
-        f"- Finding: {operational_action.finding.title}",
-        f"- Severity: {operational_action.finding.severity}",
-        f"- Subject: {operational_action.finding.subject.label}",
-        f"- Confidence: {operational_action.finding.confidence:.2f}",
-        f"- Proposed action: {operational_action.proposed_action.summary}",
-        f"- Why it matters: {operational_action.evidence_packet.why_it_matters}",
-        f"- Approved by: {reviewed_by}",
-        f"- Approved at: {reviewed_at}",
-    ]
-    if isinstance(comment, str) and comment:
-        lines.append(f"- Review comment: {comment}")
-    if refs:
-        lines.extend(["", "Evidence refs:", *refs])
-    if evidence_lines:
-        lines.extend(["", "Evidence excerpts:", *evidence_lines])
-    return "\n".join(lines).rstrip() + "\n"
-
-
 def _build_execution_request(
     *,
     project_id: str,
@@ -432,6 +360,7 @@ def _build_execution_request(
     description: str,
     approved_by: str,
     idempotency_key: str,
+    target_binding: ConnectorTargetBinding | None,
 ) -> BusinessActionExecutionRequest:
     return BusinessActionExecutionRequest(
         project_id=project_id,
@@ -446,37 +375,10 @@ def _build_execution_request(
         approved_at=datetime.now(UTC),
         metadata=cast(JsonMap, dict(raw_metadata)),
         description=description,
+        target_binding_id=target_binding.binding_id if target_binding else None,
+        capability_id=target_binding.capability_id if target_binding else None,
+        credential_handle=target_binding.credential_ref if target_binding else None,
     )
-
-
-def _git_commit_paths(repo_dir: Path, message: str, paths: tuple[Path, ...]) -> str | None:
-    relative_paths = [
-        path.relative_to(repo_dir).as_posix() if path.is_absolute() else path.as_posix() for path in paths
-    ]
-    try:
-        subprocess.run(
-            ["git", "add", "--", *relative_paths],
-            cwd=repo_dir,
-            check=True,
-            capture_output=True,
-        )
-        result = subprocess.run(
-            ["git", "commit", "-m", message],
-            cwd=repo_dir,
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-    except subprocess.CalledProcessError:
-        return None
-
-    line = result.stdout.strip().splitlines()[0] if result.stdout.strip() else ""
-    if line.startswith("[") and "]" in line:
-        prefix = line.split("]", 1)[0].strip("[")
-        parts = prefix.split()
-        if len(parts) >= 2:
-            return parts[-1]
-    return None
 
 
 def _attempt_count(row: Mapping[str, object]) -> int:

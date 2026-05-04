@@ -1,0 +1,167 @@
+"""Tests for the connector registry and local_record target binding substrate."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from hive.connectors.local_record import (
+    LOCAL_RECORD_ALLOWED_ACTION,
+    LOCAL_RECORD_CAPABILITY_ID,
+    LOCAL_RECORD_CONNECTOR_ID,
+    build_default_connector_registry,
+    default_local_record_target_binding,
+)
+from hive.connectors.models import ConnectorTargetBinding
+from hive.connectors.registry import ConnectorRegistry, ConnectorRegistryError
+from hive.governance.operational_execution import OperationalActionExecutionService, OperationalExecutionError
+from hive.governance.operational_store import OperationalActionStore
+from tests.test_governance.test_operational_execution import FakeScopedDB, _metadata
+
+
+def test_registry_lists_local_record_descriptor() -> None:
+    registry = build_default_connector_registry()
+
+    descriptors = registry.list_descriptors()
+
+    assert [descriptor.connector_id for descriptor in descriptors] == [LOCAL_RECORD_CONNECTOR_ID]
+    descriptor = registry.get_descriptor(LOCAL_RECORD_CONNECTOR_ID)
+    assert descriptor.capabilities == [LOCAL_RECORD_CAPABILITY_ID]
+    assert descriptor.external_write is False
+    assert descriptor.supports_dry_run is True
+    assert descriptor.supports_idempotency is True
+    assert descriptor.credential_classes == []
+
+
+def test_registry_unknown_connector_fails_closed() -> None:
+    registry = ConnectorRegistry()
+
+    with pytest.raises(ConnectorRegistryError, match="Unknown connector"):
+        registry.get_descriptor("missing.connector")
+
+
+@pytest.mark.asyncio
+async def test_execution_service_resolves_local_record_through_registry(tmp_path: Path) -> None:
+    (tmp_path / "proj1").mkdir()
+    db = FakeScopedDB()
+    store = OperationalActionStore(db)  # type: ignore[arg-type]
+
+    result = await OperationalActionExecutionService(
+        project_id="proj1",
+        workspace=tmp_path,
+        store=store,
+        connector_registry=build_default_connector_registry(),
+    ).execute_approved_change(
+        change_id=101,
+        description="Renewal risk",
+        metadata=_metadata(),
+        approved_by="pm@example.com",
+    )
+
+    execution = db.rows["operational_action_executions"][0]
+    assert result.status == "applied"
+    assert result.details["connector_id"] == LOCAL_RECORD_CONNECTOR_ID
+    assert result.details["target_binding_id"] == "local_record.default"
+    assert execution["connector_id"] == LOCAL_RECORD_CONNECTOR_ID
+    assert execution["dry_run_result"]["redacted_payload_preview"]["target_binding_id"] == "local_record.default"
+    assert execution["result"]["target_binding_id"] == "local_record.default"
+
+
+@pytest.mark.asyncio
+async def test_execution_service_unknown_connector_records_failed_execution(tmp_path: Path) -> None:
+    (tmp_path / "proj1").mkdir()
+    db = FakeScopedDB()
+    store = OperationalActionStore(db)  # type: ignore[arg-type]
+
+    with pytest.raises(OperationalExecutionError, match="Unknown connector"):
+        await OperationalActionExecutionService(
+            project_id="proj1",
+            workspace=tmp_path,
+            store=store,
+            connector_registry=build_default_connector_registry(),
+            connector_id="missing.connector",
+        ).execute_approved_change(
+            change_id=101,
+            description="Renewal risk",
+            metadata=_metadata(),
+            approved_by="pm@example.com",
+        )
+
+    execution = db.rows["operational_action_executions"][0]
+    assert execution["connector_id"] == "missing.connector"
+    assert execution["status"] == "failed"
+    assert "Unknown connector" in execution["error_detail"]
+    assert not (tmp_path / "proj1" / "actions" / "customer-signal-triage.md").exists()
+
+
+@pytest.mark.asyncio
+async def test_local_record_target_binding_project_isolation_fails_closed(tmp_path: Path) -> None:
+    (tmp_path / "proj1").mkdir()
+    db = FakeScopedDB()
+    store = OperationalActionStore(db)  # type: ignore[arg-type]
+    binding = default_local_record_target_binding("other-project")
+
+    with pytest.raises(OperationalExecutionError, match="project does not match"):
+        await OperationalActionExecutionService(
+            project_id="proj1",
+            workspace=tmp_path,
+            store=store,
+            target_binding=binding,
+        ).execute_approved_change(
+            change_id=101,
+            description="Renewal risk",
+            metadata=_metadata(),
+            approved_by="pm@example.com",
+        )
+
+    execution = db.rows["operational_action_executions"][0]
+    assert execution["status"] == "failed"
+    assert not (tmp_path / "proj1" / "actions" / "customer-signal-triage.md").exists()
+
+
+@pytest.mark.asyncio
+async def test_local_record_binding_redacts_target_ref_sentinel(tmp_path: Path) -> None:
+    (tmp_path / "proj1").mkdir()
+    db = FakeScopedDB()
+    store = OperationalActionStore(db)  # type: ignore[arg-type]
+    sentinel = "sk_live_DO_NOT_PERSIST_CONNECTOR_SECRET"
+    binding = ConnectorTargetBinding(
+        binding_id="local_record.fixture",
+        project_id="proj1",
+        connector_id=LOCAL_RECORD_CONNECTOR_ID,
+        capability_id=LOCAL_RECORD_CAPABILITY_ID,
+        target_type="project_workspace",
+        target_ref={"unsafe_secret_fixture": sentinel},
+        display_name="Fixture local target",
+        allowed_actions=[LOCAL_RECORD_ALLOWED_ACTION],
+        credential_ref="credential-handle://fixture",
+        enabled=True,
+    )
+
+    await OperationalActionExecutionService(
+        project_id="proj1",
+        workspace=tmp_path,
+        store=store,
+        target_binding=binding,
+    ).execute_approved_change(
+        change_id=101,
+        description="Renewal risk",
+        metadata=_metadata(),
+        approved_by="pm@example.com",
+    )
+
+    execution = db.rows["operational_action_executions"][0]
+    audit_rows = db.rows["operational_action_audit_events"]
+    persisted = f"{execution!r}\n{audit_rows!r}"
+    assert sentinel not in persisted
+    assert execution["dry_run_result"]["redacted_payload_preview"] == {
+        "path": "actions/customer-signal-triage.md",
+        "mode": "append",
+        "target_binding_id": "local_record.fixture",
+    }
+    assert execution["result"] == {
+        "path": "actions/customer-signal-triage.md",
+        "mode": "append",
+        "target_binding_id": "local_record.fixture",
+    }
