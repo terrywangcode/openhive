@@ -29,6 +29,7 @@ import type {
   UpdateScoutRequest,
 } from "@/types/api";
 import { ProjectExtensionOperationsSection } from "./project-extension-operations-section";
+import { ProjectConnectorSettingsSection } from "./project-connector-settings-section";
 import { ProjectOperationalActionSettingsSection } from "./project-operational-action-settings-section";
 import { ProjectSkillGovernanceSection } from "./project-skill-governance-section";
 
@@ -99,6 +100,10 @@ export default function ProjectSettingsPage() {
       id: "project-operational-actions",
       title: t("projectSettings.operationalActions.title"),
       description: t("projectSettings.operationalActions.description"),
+    }, {
+      id: "project-connectors",
+      title: t("projectSettings.connectors.title"),
+      description: t("projectSettings.connectors.description"),
     }] : []),
     {
       id: "project-channels",
@@ -183,6 +188,13 @@ export default function ProjectSettingsPage() {
                 description={t("projectSettings.operationalActions.description")}
               >
                 <ProjectOperationalActionSettingsSection projectId={projectId} surfaceId={undefined} />
+              </MobileCollapsedSettingsSection>
+              <MobileCollapsedSettingsSection
+                id="project-connectors"
+                title={t("projectSettings.connectors.title")}
+                description={t("projectSettings.connectors.description")}
+              >
+                <ProjectConnectorSettingsSection projectId={projectId} surfaceId={undefined} />
               </MobileCollapsedSettingsSection>
             </>
           ) : (
@@ -319,6 +331,13 @@ function ArchivedSettingsReadOnlySections({
             description={t("projectSettings.operationalActions.description")}
             note={t("projectSettings.page.archivedOperationalActionsNote")}
             actions={<ActionLink href={`/projects/${projectId}/exceptions`} variant="subtle">{t("workspace.tabs.exceptions")}</ActionLink>}
+          />
+          <ReadOnlySettingsSection
+            id="project-connectors"
+            title={t("projectSettings.connectors.title")}
+            description={t("projectSettings.connectors.description")}
+            note={t("projectSettings.page.archivedConnectorsNote")}
+            actions={<ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="subtle">{t("projectSettings.page.archivedOpenAudit")}</ActionLink>}
           />
         </>
       ) : null}

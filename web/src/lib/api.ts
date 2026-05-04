@@ -21,6 +21,7 @@ import type {
   PlatformAISettings,
   ProjectAISettings,
   ProjectAISettingsResponse,
+  ProjectConnectorSettingsInfo,
   ProjectInstalledSkillContentInfo,
   ProjectInstalledSkillContentUpdateRequest,
   ProjectSkillCatalogItem,
@@ -48,6 +49,11 @@ import type {
   ChangePasswordRequest,
   ChangeRecordPage,
   ChannelInfo,
+  ConnectorInstallationRecord,
+  ConnectorInstallationRequest,
+  ConnectorTargetBindingCreateRequest,
+  ConnectorTargetBindingRecord,
+  ConnectorTargetBindingUpdateRequest,
   ConversationMessagePage,
   ConversationSessionDetail,
   ConversationSessionListItem,
@@ -2960,6 +2966,41 @@ export const projectsApi = {
   ): Promise<ProjectOperationalActionSettingsInfo> =>
     apiClient.PUT("/api/projects/{project_id}/operational-action-settings", {
       params: { path: { project_id: id } },
+      body: request,
+    }),
+
+  getConnectors: (
+    id: string,
+  ): Promise<ProjectConnectorSettingsInfo> =>
+    apiClient.GET("/api/projects/{project_id}/connectors", {
+      params: { path: { project_id: id } },
+    }),
+
+  installConnector: (
+    id: string,
+    request: ConnectorInstallationRequest,
+  ): Promise<ConnectorInstallationRecord> =>
+    apiClient.POST("/api/projects/{project_id}/connectors/installations", {
+      params: { path: { project_id: id } },
+      body: request,
+    }),
+
+  createConnectorTargetBinding: (
+    id: string,
+    request: ConnectorTargetBindingCreateRequest,
+  ): Promise<ConnectorTargetBindingRecord> =>
+    apiClient.POST("/api/projects/{project_id}/connectors/target-bindings", {
+      params: { path: { project_id: id } },
+      body: request,
+    }),
+
+  updateConnectorTargetBinding: (
+    id: string,
+    bindingId: string,
+    request: ConnectorTargetBindingUpdateRequest,
+  ): Promise<ConnectorTargetBindingRecord> =>
+    apiClient.PATCH("/api/projects/{project_id}/connectors/target-bindings/{binding_id}", {
+      params: { path: { project_id: id, binding_id: bindingId } },
       body: request,
     }),
 
