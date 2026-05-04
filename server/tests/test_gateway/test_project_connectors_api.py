@@ -347,6 +347,41 @@ def test_create_project_source_binding_rejects_unknown_pack_id() -> None:
     assert not fake_store.create_binding.called
 
 
+def test_create_project_source_binding_rejects_unknown_or_action_connector() -> None:
+    client = TestClient(_make_app(), raise_server_exceptions=True)
+    fake_store = MagicMock()
+    fake_store.create_binding = AsyncMock()
+
+    with (
+        patch("hive.gateway.api.projects._get_project_for_user", AsyncMock(return_value=_project())),
+        patch("hive.gateway.api.projects._build_source_binding_store", return_value=fake_store),
+    ):
+        unknown_response = client.post(
+            "/api/projects/proj1/connectors/source-bindings",
+            json={
+                "connector_id": "missing.source",
+                "source_type": "market_signal",
+                "display_name": "Missing source",
+                "pack_ids": ["market_intelligence"],
+            },
+        )
+        action_response = client.post(
+            "/api/projects/proj1/connectors/source-bindings",
+            json={
+                "connector_id": LOCAL_RECORD_CONNECTOR_ID,
+                "source_type": "market_signal",
+                "display_name": "Action connector source",
+                "pack_ids": ["market_intelligence"],
+            },
+        )
+
+    assert unknown_response.status_code == 400
+    assert "Unknown connector" in unknown_response.json()["detail"]
+    assert action_response.status_code == 400
+    assert "not a source connector" in action_response.json()["detail"]
+    assert not fake_store.create_binding.called
+
+
 def test_update_project_source_binding_patches_record() -> None:
     app = _make_app()
     client = TestClient(app, raise_server_exceptions=True)

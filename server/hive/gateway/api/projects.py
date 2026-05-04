@@ -163,6 +163,7 @@ from hive.connectors.installations import (
 )
 from hive.connectors.local_record import build_default_connector_registry
 from hive.connectors.models import ConnectorDescriptor, ConnectorTargetBinding
+from hive.connectors.registry import ConnectorRegistryError
 from hive.connectors.source import (
     SourceBindingCreate,
     SourceBindingStore,
@@ -1487,6 +1488,15 @@ def _validate_source_binding_pack_ids(pack_ids: Sequence[str]) -> None:
             status_code=400,
             detail=f"Unknown operational pack ids for source binding: {', '.join(unknown)}",
         )
+
+
+def _validate_source_connector_id(connector_id: str) -> None:
+    try:
+        descriptor = build_default_connector_registry().get_descriptor(connector_id)
+    except ConnectorRegistryError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if descriptor.connector_type != "source":
+        raise HTTPException(status_code=400, detail=f"Connector {connector_id!r} is not a source connector.")
 
 
 def _serialize_project_entity_alias_row(row: Mapping[str, object]) -> ProjectEntityAliasRecord:
@@ -3236,6 +3246,7 @@ async def create_project_source_binding(
     )
     if current_user.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Only admins may update project source bindings")
+    _validate_source_connector_id(request.connector_id)
     _validate_source_binding_pack_ids(request.pack_ids)
     store = _build_source_binding_store(project_id=project_id, session=session)
     try:
