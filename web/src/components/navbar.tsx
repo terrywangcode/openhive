@@ -286,24 +286,31 @@ export function getRouteContext(
       ...parentContext,
     };
   }
-  if (pathname.startsWith("/projects/") && pathname.includes("/runs")) {
+  if (pathname.startsWith("/projects/") && (pathname.includes("/action-inbox") || pathname.includes("/exceptions"))) {
     return {
-      label: translateDashboardText(language, "workspace.tabs.runs"),
-      subtitle: translateDashboardText(language, "projectRuns.page.defaultSubtitle"),
+      label: translateDashboardText(language, "workspace.tabs.exceptions"),
+      subtitle: translateDashboardText(language, "exceptions.page.subtitle"),
       ...parentContext,
     };
   }
-  if (pathname.startsWith("/projects/") && pathname.includes("/prompts")) {
+  if (pathname.startsWith("/projects/") && (pathname.includes("/skill-evolution") || pathname.includes("/prompts"))) {
     return {
       label: translateDashboardText(language, "workspace.tabs.prompts"),
       subtitle: translateDashboardText(language, "promptReview.page.subtitle"),
       ...parentContext,
     };
   }
-  if (pathname.startsWith("/projects/") && pathname.includes("/dev-tasks")) {
+  if (pathname.startsWith("/projects/") && (pathname.includes("/work-runs") || pathname.includes("/dev-tasks"))) {
     return {
       label: translateDashboardText(language, "workspace.tabs.devTasks"),
       subtitle: translateDashboardText(language, "devTasks.page.subtitle"),
+      ...parentContext,
+    };
+  }
+  if (pathname.startsWith("/projects/") && pathname.includes("/runs")) {
+    return {
+      label: translateDashboardText(language, "workspace.tabs.runs"),
+      subtitle: translateDashboardText(language, "projectRuns.page.defaultSubtitle"),
       ...parentContext,
     };
   }

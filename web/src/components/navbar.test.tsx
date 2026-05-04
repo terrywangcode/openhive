@@ -107,6 +107,36 @@ describe("dashboard navigation helpers", () => {
     });
   });
 
+  it("returns product route context for governance aliases and compatibility routes", () => {
+    const baseContext = {
+      parentLabel: "Projects",
+      parentHref: "/projects",
+      projectId: "proj-001",
+      projectHref: "/projects/proj-001",
+    };
+
+    expect(getRouteContext("/projects/proj-001/action-inbox")).toEqual({
+      label: "Action Inbox",
+      subtitle: "Review evidence-backed proposed actions, approve safe execution, and track outcomes.",
+      ...baseContext,
+    });
+    expect(getRouteContext("/projects/proj-001/exceptions")).toEqual({
+      label: "Action Inbox",
+      subtitle: "Review evidence-backed proposed actions, approve safe execution, and track outcomes.",
+      ...baseContext,
+    });
+    expect(getRouteContext("/projects/proj-001/skill-evolution")).toEqual({
+      label: "Skill Evolution",
+      subtitle: "Review prompt, skill, and behavior evolution candidates with evidence from one project view.",
+      ...baseContext,
+    });
+    expect(getRouteContext("/projects/proj-001/work-runs")).toEqual({
+      label: "Work Runs",
+      subtitle: "Inspect sandbox-backed Work Runs, review generated artifacts and evidence, and approve or reject follow-up from one project workspace.",
+      ...baseContext,
+    });
+  });
+
   it("translates shared navigation and route context labels when the dashboard language changes", () => {
     const sections = getDashboardNavSections(pmUser, "zh-CN");
 
