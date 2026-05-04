@@ -10785,6 +10785,437 @@
         "title": "VisibleExtensionCatalogItem",
         "type": "object"
       },
+      "WorkRunArtifactContent": {
+        "description": "Typed response for one Work Run artifact payload.",
+        "properties": {
+          "artifact_id": {
+            "title": "Artifact Id",
+            "type": "string"
+          },
+          "artifact_kind": {
+            "title": "Artifact Kind",
+            "type": "string"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          },
+          "encoding": {
+            "enum": [
+              "base64",
+              "utf-8"
+            ],
+            "title": "Encoding",
+            "type": "string"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/JsonMap"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "artifact_id",
+          "artifact_kind",
+          "content",
+          "encoding",
+          "size_bytes"
+        ],
+        "title": "WorkRunArtifactContent",
+        "type": "object"
+      },
+      "WorkRunArtifactInfo": {
+        "description": "Typed metadata for one Work Run artifact.",
+        "properties": {
+          "artifact_id": {
+            "title": "Artifact Id",
+            "type": "string"
+          },
+          "artifact_kind": {
+            "title": "Artifact Kind",
+            "type": "string"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/JsonMap"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          }
+        },
+        "required": [
+          "artifact_id",
+          "artifact_kind",
+          "path",
+          "size_bytes"
+        ],
+        "title": "WorkRunArtifactInfo",
+        "type": "object"
+      },
+      "WorkRunCreateRequest": {
+        "description": "Semantic payload for creating one sandbox-backed Work Run.",
+        "properties": {
+          "acceptance_criteria": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Acceptance Criteria",
+            "type": "array"
+          },
+          "backend": {
+            "const": "codex",
+            "title": "Backend",
+            "type": "string"
+          },
+          "execution_profile_id": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Profile Id"
+          },
+          "network_mode": {
+            "default": "disabled",
+            "enum": [
+              "allowlisted",
+              "disabled"
+            ],
+            "title": "Network Mode",
+            "type": "string"
+          },
+          "project_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Project Id",
+            "type": "string"
+          },
+          "prompt": {
+            "minLength": 1,
+            "title": "Prompt",
+            "type": "string"
+          },
+          "recipe_id": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipe Id"
+          },
+          "requested_by": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Requested By",
+            "type": "string"
+          },
+          "requested_via_agent_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Requested Via Agent Id",
+            "type": "string"
+          },
+          "run_kind": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Run Kind",
+            "type": "string"
+          },
+          "target_paths": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Target Paths",
+            "type": "array"
+          },
+          "workspace_archive_b64": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Archive B64"
+          },
+          "workspace_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Path"
+          }
+        },
+        "required": [
+          "backend",
+          "project_id",
+          "prompt",
+          "requested_by",
+          "requested_via_agent_id",
+          "run_kind"
+        ],
+        "title": "WorkRunCreateRequest",
+        "type": "object"
+      },
+      "WorkRunInfo": {
+        "description": "Semantic Work Run view over existing sandbox task records.",
+        "properties": {
+          "acceptance_criteria": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Acceptance Criteria",
+            "type": "array"
+          },
+          "artifact_manifest": {
+            "$ref": "#/components/schemas/JsonMap"
+          },
+          "backend": {
+            "title": "Backend",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "execution_profile_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Profile Id"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "latest_event": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/packages__shared__api_types__DevTaskEventInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "network_mode": {
+            "title": "Network Mode",
+            "type": "string"
+          },
+          "project_id": {
+            "title": "Project Id",
+            "type": "string"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "recipe_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipe Id"
+          },
+          "requested_by": {
+            "title": "Requested By",
+            "type": "string"
+          },
+          "requested_via_agent_id": {
+            "title": "Requested Via Agent Id",
+            "type": "string"
+          },
+          "result_summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result Summary"
+          },
+          "review_status": {
+            "title": "Review Status",
+            "type": "string"
+          },
+          "run_kind": {
+            "title": "Run Kind",
+            "type": "string"
+          },
+          "runtime": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DevTaskRuntimeInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "target_paths": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Target Paths",
+            "type": "array"
+          },
+          "work_run_id": {
+            "title": "Work Run Id",
+            "type": "string"
+          },
+          "workspace_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Workspace Path"
+          }
+        },
+        "required": [
+          "backend",
+          "created_at",
+          "network_mode",
+          "project_id",
+          "prompt",
+          "requested_by",
+          "requested_via_agent_id",
+          "review_status",
+          "run_kind",
+          "status",
+          "work_run_id"
+        ],
+        "title": "WorkRunInfo",
+        "type": "object"
+      },
+      "WorkRunReviewRequest": {
+        "description": "Governed review request for a Work Run result or patch.",
+        "properties": {
+          "action": {
+            "enum": [
+              "accept",
+              "apply_patch",
+              "publish",
+              "reject",
+              "request_changes"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "reviewed_by": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Reviewed By",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "reviewed_by"
+        ],
+        "title": "WorkRunReviewRequest",
+        "type": "object"
+      },
+      "WorkRunRuntimeEventPage": {
+        "description": "Incremental page of sandbox runtime events using Work Run terminology.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DevTaskRuntimeEventInfo"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_after": {
+            "default": 0,
+            "title": "Next After",
+            "type": "integer"
+          }
+        },
+        "title": "WorkRunRuntimeEventPage",
+        "type": "object"
+      },
       "WorkspaceFileEntryInfo": {
         "description": "One workspace file-system entry.",
         "properties": {
@@ -19367,6 +19798,423 @@
           }
         },
         "summary": "Get Trace Detail",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/projects/{project_id}/work-runs": {
+      "get": {
+        "description": "List recent sandbox-backed Work Runs through the authenticated Gateway facade.",
+        "operationId": "list_project_work_runs_api_projects__project_id__work_runs_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WorkRunInfo"
+                  },
+                  "title": "Response List Project Work Runs Api Projects  Project Id  Work Runs Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Project Work Runs",
+        "tags": [
+          "projects"
+        ]
+      },
+      "post": {
+        "description": "Create one sandbox-backed Work Run through the authenticated Gateway facade.",
+        "operationId": "create_project_work_run_api_projects__project_id__work_runs_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkRunCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkRunInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Create Project Work Run",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/projects/{project_id}/work-runs/{work_run_id}": {
+      "get": {
+        "description": "Fetch one sandbox-backed Work Run through the authenticated Gateway facade.",
+        "operationId": "get_project_work_run_api_projects__project_id__work_runs__work_run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "work_run_id",
+            "required": true,
+            "schema": {
+              "title": "Work Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkRunInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Project Work Run",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/projects/{project_id}/work-runs/{work_run_id}/artifacts": {
+      "get": {
+        "description": "List Work Run artifacts through the authenticated Gateway facade.",
+        "operationId": "list_project_work_run_artifacts_api_projects__project_id__work_runs__work_run_id__artifacts_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "work_run_id",
+            "required": true,
+            "schema": {
+              "title": "Work Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WorkRunArtifactInfo"
+                  },
+                  "title": "Response List Project Work Run Artifacts Api Projects  Project Id  Work Runs  Work Run Id  Artifacts Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Project Work Run Artifacts",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/projects/{project_id}/work-runs/{work_run_id}/artifacts/content": {
+      "get": {
+        "description": "Read one Work Run artifact through the authenticated Gateway facade.",
+        "operationId": "read_project_work_run_artifact_api_projects__project_id__work_runs__work_run_id__artifacts_content_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "work_run_id",
+            "required": true,
+            "schema": {
+              "title": "Work Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "artifact_id",
+            "required": true,
+            "schema": {
+              "title": "Artifact Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkRunArtifactContent"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Read Project Work Run Artifact",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/projects/{project_id}/work-runs/{work_run_id}/review": {
+      "post": {
+        "description": "Accept, reject, or request changes for one Work Run through the sandbox review facade.",
+        "operationId": "review_project_work_run_api_projects__project_id__work_runs__work_run_id__review_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "work_run_id",
+            "required": true,
+            "schema": {
+              "title": "Work Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkRunReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkRunInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Review Project Work Run",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/projects/{project_id}/work-runs/{work_run_id}/runtime-events": {
+      "get": {
+        "description": "List sandbox runtime events through the Work Run facade.",
+        "operationId": "list_project_work_run_runtime_events_api_projects__project_id__work_runs__work_run_id__runtime_events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "work_run_id",
+            "required": true,
+            "schema": {
+              "title": "Work Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "title": "After",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkRunRuntimeEventPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Project Work Run Runtime Events",
         "tags": [
           "projects"
         ]

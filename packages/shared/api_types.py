@@ -2231,6 +2231,88 @@ class DevTaskRuntimeEventPage(BaseModel):
     next_after: int = 0
 
 
+class WorkRunCreateRequest(BaseModel):
+    """Semantic payload for creating one sandbox-backed Work Run."""
+
+    project_id: str = Field(min_length=1, max_length=64)
+    requested_by: str = Field(min_length=1, max_length=128)
+    requested_via_agent_id: str = Field(min_length=1, max_length=128)
+    backend: Literal["codex"]
+    run_kind: str = Field(min_length=1, max_length=64)
+    network_mode: Literal["disabled", "allowlisted"] = "disabled"
+    recipe_id: str | None = Field(default=None, max_length=120)
+    execution_profile_id: str | None = Field(default=None, max_length=120)
+    target_paths: list[str] = Field(default_factory=list)
+    prompt: str = Field(min_length=1)
+    acceptance_criteria: list[str] = Field(default_factory=list)
+    workspace_path: str | None = None
+    workspace_archive_b64: str | None = None
+
+
+class WorkRunInfo(BaseModel):
+    """Semantic Work Run view over existing sandbox task records."""
+
+    work_run_id: str
+    project_id: str
+    requested_by: str
+    requested_via_agent_id: str
+    backend: str
+    run_kind: str
+    status: str
+    review_status: str
+    network_mode: str
+    recipe_id: str | None = None
+    execution_profile_id: str | None = None
+    workspace_path: str | None = None
+    target_paths: list[str] = Field(default_factory=list)
+    prompt: str
+    acceptance_criteria: list[str] = Field(default_factory=list)
+    result_summary: str | None = None
+    artifact_manifest: JsonMap = Field(default_factory=dict)
+    created_at: datetime
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    latest_event: DevTaskEventInfo | None = None
+    runtime: DevTaskRuntimeInfo | None = None
+
+
+class WorkRunReviewRequest(BaseModel):
+    """Governed review request for a Work Run result or patch."""
+
+    action: Literal["accept", "reject", "request_changes", "publish", "apply_patch"]
+    reviewed_by: str = Field(min_length=1, max_length=128)
+    comment: str | None = Field(default=None, max_length=1000)
+
+
+class WorkRunArtifactInfo(BaseModel):
+    """Typed metadata for one Work Run artifact."""
+
+    artifact_id: str
+    artifact_kind: str
+    path: str
+    size_bytes: int
+    summary: str | None = None
+    metadata: JsonMap = Field(default_factory=dict)
+
+
+class WorkRunArtifactContent(BaseModel):
+    """Typed response for one Work Run artifact payload."""
+
+    artifact_id: str
+    artifact_kind: str
+    encoding: Literal["utf-8", "base64"]
+    content: str
+    size_bytes: int
+    metadata: JsonMap = Field(default_factory=dict)
+
+
+class WorkRunRuntimeEventPage(BaseModel):
+    """Incremental page of sandbox runtime events using Work Run terminology."""
+
+    items: list[DevTaskRuntimeEventInfo] = Field(default_factory=list)
+    next_after: int = 0
+
+
 class CurrentUser(BaseModel):
     """Current authenticated user info."""
 

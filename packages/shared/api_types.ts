@@ -1807,6 +1807,76 @@ export interface VisibleExtensionCatalogItem {
   request_access_required?: boolean;
 }
 
+export interface WorkRunArtifactContent {
+  artifact_id: string;
+  artifact_kind: string;
+  content: string;
+  encoding: "base64" | "utf-8";
+  metadata?: JsonMap;
+  size_bytes: number;
+}
+
+export interface WorkRunArtifactInfo {
+  artifact_id: string;
+  artifact_kind: string;
+  metadata?: JsonMap;
+  path: string;
+  size_bytes: number;
+  summary?: string | null;
+}
+
+export interface WorkRunCreateRequest {
+  acceptance_criteria?: string[];
+  backend: "codex";
+  execution_profile_id?: string | null;
+  network_mode?: "allowlisted" | "disabled";
+  project_id: string;
+  prompt: string;
+  recipe_id?: string | null;
+  requested_by: string;
+  requested_via_agent_id: string;
+  run_kind: string;
+  target_paths?: string[];
+  workspace_archive_b64?: string | null;
+  workspace_path?: string | null;
+}
+
+export interface WorkRunInfo {
+  acceptance_criteria?: string[];
+  artifact_manifest?: JsonMap;
+  backend: string;
+  created_at: string;
+  execution_profile_id?: string | null;
+  finished_at?: string | null;
+  latest_event?: packages__shared__api_types__DevTaskEventInfo | null;
+  network_mode: string;
+  project_id: string;
+  prompt: string;
+  recipe_id?: string | null;
+  requested_by: string;
+  requested_via_agent_id: string;
+  result_summary?: string | null;
+  review_status: string;
+  run_kind: string;
+  runtime?: DevTaskRuntimeInfo | null;
+  started_at?: string | null;
+  status: string;
+  target_paths?: string[];
+  work_run_id: string;
+  workspace_path?: string | null;
+}
+
+export interface WorkRunReviewRequest {
+  action: "accept" | "apply_patch" | "publish" | "reject" | "request_changes";
+  comment?: string | null;
+  reviewed_by: string;
+}
+
+export interface WorkRunRuntimeEventPage {
+  items?: DevTaskRuntimeEventInfo[];
+  next_after?: number;
+}
+
 export interface WorkspaceFileEntryInfo {
   is_dir: boolean;
   path: string;
@@ -2227,6 +2297,12 @@ export interface components {
     UpdateUserStatusResponse: UpdateUserStatusResponse;
     ValidationError: ValidationError;
     VisibleExtensionCatalogItem: VisibleExtensionCatalogItem;
+    WorkRunArtifactContent: WorkRunArtifactContent;
+    WorkRunArtifactInfo: WorkRunArtifactInfo;
+    WorkRunCreateRequest: WorkRunCreateRequest;
+    WorkRunInfo: WorkRunInfo;
+    WorkRunReviewRequest: WorkRunReviewRequest;
+    WorkRunRuntimeEventPage: WorkRunRuntimeEventPage;
     WorkspaceFileEntryInfo: WorkspaceFileEntryInfo;
     WorkspaceListRequest: WorkspaceListRequest;
     WorkspaceListResponse: WorkspaceListResponse;
@@ -2637,6 +2713,25 @@ export interface paths {
   };
   "/api/projects/{project_id}/traces/{trace_id}": {
     get: { parameters: { path: { project_id: string; trace_id: string } }; responses: { 200: { content: { "application/json": TraceDetail } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/work-runs": {
+    get: { parameters: { path: { project_id: string }; query?: { limit?: number; status?: string | null } }; responses: { 200: { content: { "application/json": WorkRunInfo[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+    post: { parameters: { path: { project_id: string } }; requestBody: { content: { "application/json": WorkRunCreateRequest } }; responses: { 201: { content: { "application/json": WorkRunInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/work-runs/{work_run_id}": {
+    get: { parameters: { path: { project_id: string; work_run_id: string } }; responses: { 200: { content: { "application/json": WorkRunInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/work-runs/{work_run_id}/artifacts": {
+    get: { parameters: { path: { project_id: string; work_run_id: string } }; responses: { 200: { content: { "application/json": WorkRunArtifactInfo[] } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/work-runs/{work_run_id}/artifacts/content": {
+    get: { parameters: { path: { project_id: string; work_run_id: string }; query: { artifact_id: string } }; responses: { 200: { content: { "application/json": WorkRunArtifactContent } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/work-runs/{work_run_id}/review": {
+    post: { parameters: { path: { project_id: string; work_run_id: string } }; requestBody: { content: { "application/json": WorkRunReviewRequest } }; responses: { 200: { content: { "application/json": WorkRunInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/work-runs/{work_run_id}/runtime-events": {
+    get: { parameters: { path: { project_id: string; work_run_id: string }; query?: { after?: number } }; responses: { 200: { content: { "application/json": WorkRunRuntimeEventPage } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/templates": {
     get: { responses: { 200: { content: { "application/json": TemplateInfo[] } } } };

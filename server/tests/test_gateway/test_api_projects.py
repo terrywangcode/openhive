@@ -605,6 +605,23 @@ async def test_get_project_detail_allows_archived_read_only_inspection(tmp_path:
             {"approved": True, "approved_by": "ou_pm1"},
         ),
         (
+            "POST",
+            "/api/projects/proj1/work-runs",
+            {
+                "project_id": "proj1",
+                "requested_by": "ou_pm1",
+                "requested_via_agent_id": "keeper:proj1",
+                "backend": "codex",
+                "run_kind": "report",
+                "prompt": "Generate the report.",
+            },
+        ),
+        (
+            "POST",
+            "/api/projects/proj1/work-runs/task-1/review",
+            {"action": "accept", "reviewed_by": "ou_pm1"},
+        ),
+        (
             "PUT",
             "/api/projects/proj1/ai-settings",
             {"default_profile": "balanced", "allowed_profiles": ["balanced"], "role_overrides": {}},

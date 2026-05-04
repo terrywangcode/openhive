@@ -121,6 +121,12 @@ from packages.shared.api_types import (
     TraceListItem,
     UpdateChannelRequest,
     UpdateScoutRequest,
+    WorkRunArtifactContent,
+    WorkRunArtifactInfo,
+    WorkRunCreateRequest,
+    WorkRunInfo,
+    WorkRunReviewRequest,
+    WorkRunRuntimeEventPage,
 )
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import case, func, select, update
@@ -4814,6 +4820,110 @@ def _effective_ai_settings_group_key(
     )
 
 
+def _dev_task_create_from_work_run(request: WorkRunCreateRequest) -> DevTaskCreateRequest:
+    return DevTaskCreateRequest(
+        project_id=request.project_id,
+        requested_by=request.requested_by,
+        requested_via_agent_id=request.requested_via_agent_id,
+        backend=request.backend,
+        task_type=request.run_kind,
+        network_mode=request.network_mode,
+        recipe_id=request.recipe_id,
+        execution_profile_id=request.execution_profile_id,
+        target_paths=list(request.target_paths),
+        prompt=request.prompt,
+        acceptance_criteria=list(request.acceptance_criteria),
+        workspace_path=request.workspace_path,
+        workspace_archive_b64=request.workspace_archive_b64,
+    )
+
+
+def _work_run_review_to_dev_task_approval(
+    request: WorkRunReviewRequest,
+    *,
+    reviewed_by: str,
+) -> DevTaskApprovalRequest:
+    return DevTaskApprovalRequest(
+        approved=request.action in {"accept", "publish", "apply_patch"},
+        approved_by=reviewed_by,
+        comment=request.comment,
+    )
+
+
+def _artifact_manifest_from_dev_task(task: DevTaskInfo) -> JsonMap:
+    manifest: JsonMap = {}
+    if task.patch_manifest:
+        manifest["patch"] = task.patch_manifest
+    if task.test_summary:
+        manifest["test_summary"] = task.test_summary
+    if task.result_summary:
+        manifest["summary"] = task.result_summary
+    if task.target_paths:
+        manifest["target_paths"] = list(task.target_paths)
+    return manifest
+
+
+def _review_status_from_dev_task(task: DevTaskInfo) -> str:
+    if task.status == "awaiting_approval":
+        return "awaiting_review"
+    if task.status == "approved":
+        return "accepted"
+    if task.status == "rejected":
+        return "rejected"
+    if task.status in {"completed", "failed", "cancelled", "stale"}:
+        return task.status
+    return "not_ready"
+
+
+def _work_run_from_dev_task(task: DevTaskInfo) -> WorkRunInfo:
+    return WorkRunInfo(
+        work_run_id=task.id,
+        project_id=task.project_id,
+        requested_by=task.requested_by,
+        requested_via_agent_id=task.requested_via_agent_id,
+        backend=task.backend,
+        run_kind=task.task_type,
+        status=task.status,
+        review_status=_review_status_from_dev_task(task),
+        network_mode=task.network_mode,
+        recipe_id=task.recipe_id,
+        execution_profile_id=task.execution_profile_id,
+        workspace_path=task.workspace_path,
+        target_paths=list(task.target_paths),
+        prompt=task.prompt,
+        acceptance_criteria=list(task.acceptance_criteria),
+        result_summary=task.result_summary,
+        artifact_manifest=_artifact_manifest_from_dev_task(task),
+        created_at=task.created_at,
+        started_at=task.started_at,
+        finished_at=task.finished_at,
+        latest_event=task.latest_event,
+        runtime=task.runtime,
+    )
+
+
+def _work_run_artifact_from_dev_task(artifact: DevTaskArtifactInfo) -> WorkRunArtifactInfo:
+    return WorkRunArtifactInfo(
+        artifact_id=artifact.artifact_id,
+        artifact_kind=artifact.kind,
+        path=artifact.path,
+        size_bytes=artifact.size_bytes,
+        summary=artifact.summary,
+        metadata=artifact.metadata,
+    )
+
+
+def _work_run_artifact_content_from_dev_task(content: DevTaskArtifactContent) -> WorkRunArtifactContent:
+    return WorkRunArtifactContent(
+        artifact_id=content.artifact_id,
+        artifact_kind=content.kind,
+        encoding=content.encoding,
+        content=content.content,
+        size_bytes=content.size_bytes,
+        metadata=content.metadata,
+    )
+
+
 @router.post("/{project_id}/dev-tasks", response_model=DevTaskInfo, status_code=201)
 async def create_project_dev_task(
     project_id: str,
@@ -4955,6 +5065,154 @@ async def approve_project_dev_task(
         json_body=approval_request.model_dump(mode="json"),
     )
     return DevTaskInfo.model_validate(response.json())
+
+
+@router.post("/{project_id}/work-runs", response_model=WorkRunInfo, status_code=201)
+async def create_project_work_run(
+    project_id: str,
+    request: WorkRunCreateRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> WorkRunInfo:
+    """Create one sandbox-backed Work Run through the authenticated Gateway facade."""
+    await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Work Run creation",
+    )
+    if request.project_id != project_id:
+        raise HTTPException(status_code=403, detail="Project scope mismatch")
+    dev_task_request = _dev_task_create_from_work_run(request)
+    response = await _sandbox_request(
+        "POST",
+        "/dev-tasks",
+        project_id=project_id,
+        json_body=dev_task_request.model_dump(mode="json"),
+    )
+    return _work_run_from_dev_task(DevTaskInfo.model_validate(response.json()))
+
+
+@router.get("/{project_id}/work-runs", response_model=list[WorkRunInfo])
+async def list_project_work_runs(
+    project_id: str,
+    limit: int = 25,
+    status: str | None = None,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> list[WorkRunInfo]:
+    """List recent sandbox-backed Work Runs through the authenticated Gateway facade."""
+    await _get_project_for_user(project_id, current_user, session)
+    response = await _sandbox_request(
+        "GET",
+        "/dev-tasks",
+        project_id=project_id,
+        params={"limit": limit, "status": status},
+    )
+    return [_work_run_from_dev_task(DevTaskInfo.model_validate(item)) for item in response.json()]
+
+
+@router.get("/{project_id}/work-runs/{work_run_id}", response_model=WorkRunInfo)
+async def get_project_work_run(
+    project_id: str,
+    work_run_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> WorkRunInfo:
+    """Fetch one sandbox-backed Work Run through the authenticated Gateway facade."""
+    await _get_project_for_user(project_id, current_user, session)
+    response = await _sandbox_request(
+        "GET",
+        f"/dev-tasks/{work_run_id}",
+        project_id=project_id,
+    )
+    return _work_run_from_dev_task(DevTaskInfo.model_validate(response.json()))
+
+
+@router.get("/{project_id}/work-runs/{work_run_id}/artifacts", response_model=list[WorkRunArtifactInfo])
+async def list_project_work_run_artifacts(
+    project_id: str,
+    work_run_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> list[WorkRunArtifactInfo]:
+    """List Work Run artifacts through the authenticated Gateway facade."""
+    await _get_project_for_user(project_id, current_user, session)
+    response = await _sandbox_request(
+        "GET",
+        f"/dev-tasks/{work_run_id}/artifacts",
+        project_id=project_id,
+    )
+    return [_work_run_artifact_from_dev_task(DevTaskArtifactInfo.model_validate(item)) for item in response.json()]
+
+
+@router.get("/{project_id}/work-runs/{work_run_id}/artifacts/content", response_model=WorkRunArtifactContent)
+async def read_project_work_run_artifact(
+    project_id: str,
+    work_run_id: str,
+    artifact_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> WorkRunArtifactContent:
+    """Read one Work Run artifact through the authenticated Gateway facade."""
+    await _get_project_for_user(project_id, current_user, session)
+    response = await _sandbox_request(
+        "GET",
+        f"/dev-tasks/{work_run_id}/artifacts/content",
+        project_id=project_id,
+        params={"artifact_id": artifact_id},
+    )
+    return _work_run_artifact_content_from_dev_task(DevTaskArtifactContent.model_validate(response.json()))
+
+
+@router.get("/{project_id}/work-runs/{work_run_id}/runtime-events", response_model=WorkRunRuntimeEventPage)
+async def list_project_work_run_runtime_events(
+    project_id: str,
+    work_run_id: str,
+    after: int = 0,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> WorkRunRuntimeEventPage:
+    """List sandbox runtime events through the Work Run facade."""
+    await _get_project_for_user(project_id, current_user, session)
+    response = await _sandbox_request(
+        "GET",
+        f"/dev-tasks/{work_run_id}/runtime-events",
+        project_id=project_id,
+        params={"after": after},
+    )
+    page = DevTaskRuntimeEventPage.model_validate(response.json())
+    return WorkRunRuntimeEventPage(items=page.items, next_after=page.next_after)
+
+
+@router.post("/{project_id}/work-runs/{work_run_id}/review", response_model=WorkRunInfo)
+async def review_project_work_run(
+    project_id: str,
+    work_run_id: str,
+    request: WorkRunReviewRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> WorkRunInfo:
+    """Accept, reject, or request changes for one Work Run through the sandbox review facade."""
+    await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Work Run review decisions",
+    )
+    approval_request = _work_run_review_to_dev_task_approval(
+        request,
+        reviewed_by=str(current_user["user_id"]),
+    )
+    response = await _sandbox_request(
+        "POST",
+        f"/dev-tasks/{work_run_id}/approval",
+        project_id=project_id,
+        json_body=approval_request.model_dump(mode="json"),
+    )
+    return _work_run_from_dev_task(DevTaskInfo.model_validate(response.json()))
 
 
 @router.get("/{project_id}/ai-settings", response_model=ProjectAISettingsResponse)

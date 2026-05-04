@@ -146,6 +146,12 @@ import type {
   packages__shared__api_types__DevTaskInfo as ProjectDevTaskInfo,
   UpdateUserFeishuBindingRequest,
   UpdateChannelRequest,
+  WorkRunArtifactContent,
+  WorkRunArtifactInfo,
+  WorkRunCreateRequest,
+  WorkRunInfo,
+  WorkRunReviewRequest,
+  WorkRunRuntimeEventPage,
 } from "@/types/api";
 import { createApiClient } from "@/lib/api-client";
 import {
@@ -3213,6 +3219,73 @@ export const projectsApi = {
   ): Promise<ProjectDevTaskInfo> =>
     apiClient.POST("/api/projects/{project_id}/dev-tasks/{task_id}/approval", {
       params: { path: { project_id: id, task_id: taskId } },
+      body: data,
+    }),
+
+  listWorkRuns: (
+    id: string,
+    params?: { limit?: number; status?: string },
+  ): Promise<WorkRunInfo[]> =>
+    apiClient.GET("/api/projects/{project_id}/work-runs", {
+      params: {
+        path: { project_id: id },
+        query: {
+          limit: params?.limit,
+          status: params?.status,
+        },
+      },
+    }),
+
+  createWorkRun: (
+    id: string,
+    data: WorkRunCreateRequest,
+  ): Promise<WorkRunInfo> =>
+    apiClient.POST("/api/projects/{project_id}/work-runs", {
+      params: { path: { project_id: id } },
+      body: data,
+    }),
+
+  getWorkRun: (id: string, workRunId: string): Promise<WorkRunInfo> =>
+    apiClient.GET("/api/projects/{project_id}/work-runs/{work_run_id}", {
+      params: { path: { project_id: id, work_run_id: workRunId } },
+    }),
+
+  listWorkRunArtifacts: (id: string, workRunId: string): Promise<WorkRunArtifactInfo[]> =>
+    apiClient.GET("/api/projects/{project_id}/work-runs/{work_run_id}/artifacts", {
+      params: { path: { project_id: id, work_run_id: workRunId } },
+    }),
+
+  getWorkRunArtifactContent: (
+    id: string,
+    workRunId: string,
+    artifactId: string,
+  ): Promise<WorkRunArtifactContent> =>
+    apiClient.GET("/api/projects/{project_id}/work-runs/{work_run_id}/artifacts/content", {
+      params: {
+        path: { project_id: id, work_run_id: workRunId },
+        query: { artifact_id: artifactId },
+      },
+    }),
+
+  listWorkRunRuntimeEvents: (
+    id: string,
+    workRunId: string,
+    after = 0,
+  ): Promise<WorkRunRuntimeEventPage> =>
+    apiClient.GET("/api/projects/{project_id}/work-runs/{work_run_id}/runtime-events", {
+      params: {
+        path: { project_id: id, work_run_id: workRunId },
+        query: { after },
+      },
+    }),
+
+  reviewWorkRun: (
+    id: string,
+    workRunId: string,
+    data: WorkRunReviewRequest,
+  ): Promise<WorkRunInfo> =>
+    apiClient.POST("/api/projects/{project_id}/work-runs/{work_run_id}/review", {
+      params: { path: { project_id: id, work_run_id: workRunId } },
       body: data,
     }),
 
