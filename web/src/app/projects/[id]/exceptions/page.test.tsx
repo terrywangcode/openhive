@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ProjectExceptionsPage from "./page";
-import type { OperationalActionProposalPage, ProjectDetail } from "@/types/api";
+import type { OperationalActionProposalPage, OperationalActionProposalRecord, ProjectDetail } from "@/types/api";
 
 vi.mock("next/navigation", () => ({
   useParams: () => ({ id: "proj-123" }),
@@ -81,6 +81,88 @@ const actionPage: OperationalActionProposalPage = {
       updated_at: "2026-05-03T00:00:00Z",
     },
   ],
+};
+
+const marketIntelProposal: OperationalActionProposalRecord = {
+  ...actionPage.items[0],
+  proposal_id: "21",
+  proposal_key: "proposal:market_intelligence:competitor_launch:work_run_report:88",
+  finding_id: "11",
+  change_id: "102",
+  title: "Generate competitor launch brief",
+  summary: "Create a governed report artifact from launch-related market signals.",
+  action_type: "work_run_report",
+  target: { system: "openhive", label: "Work Runs" },
+  payload: {
+    operational_pack_id: "market_intelligence",
+    run_kind: "market_intelligence_report",
+    artifact_kind: "report",
+    requires_review_before_publish: true,
+  },
+  status: "applied",
+  finding: {
+    finding_id: "11",
+    project_id: "proj-123",
+    finding_key: "finding:market_intelligence:competitor_launch:88",
+    title: "Competitor launch detected",
+    summary: "A competing product launch appeared in monitored signals.",
+    severity: "medium",
+    confidence: 0.82,
+    subject: { kind: "product", label: "Aurora Sparkling Tea" },
+    status: "open",
+    evidence: {
+      why_it_matters: "Launch evidence should be reviewed before any report is published.",
+      excerpts: [{ text: "Rival brand announced a sparkling tea line.", sender: "market-feed" }],
+      refs: [{ ref_type: "signal", ref_id: "88", label: "Authorized social feed" }],
+    },
+    source_pack_id: "market_intelligence",
+    rule_id: "competitor_launch_report",
+    metadata: {},
+    created_at: "2026-05-03T00:03:00Z",
+    updated_at: "2026-05-03T00:03:00Z",
+  },
+  latest_execution: {
+    execution_id: "502",
+    project_id: "proj-123",
+    proposal_id: "21",
+    change_id: "102",
+    connector_id: "fixture.external_action",
+    status: "succeeded",
+    dry_run_result: {
+      redacted_payload_preview: { target_binding_id: "analyst-review" },
+    },
+    result: { target_binding_id: "analyst-review" },
+    external_ref: { system: "fixture", label: "Report WR-502", secret_token: "do-not-render" },
+    affected_paths: [],
+    idempotency_key: "idem-502",
+    attempt_count: 1,
+    created_at: "2026-05-03T00:04:00Z",
+    updated_at: "2026-05-03T00:04:00Z",
+    completed_at: "2026-05-03T00:04:00Z",
+  },
+  latest_outcome: {
+    outcome_id: "703",
+    outcome_key: "outcome:proj-123:21",
+    project_id: "proj-123",
+    proposal_id: "21",
+    execution_id: "502",
+    connector_id: "fixture.external_action",
+    external_ref: { system: "fixture", label: "Report WR-502", secret_token: "do-not-render" },
+    status: "escalated",
+    summary: "Analyst requested a deeper source review.",
+    source: "manual",
+    sync_status: "not_synced",
+    sync_error: null,
+    metadata: {},
+    observed_at: "2026-05-03T00:05:00Z",
+    observed_by: "analyst",
+    created_at: "2026-05-03T00:05:00Z",
+    updated_at: "2026-05-03T00:05:00Z",
+    last_synced_at: null,
+  },
+  audit_events: [],
+  created_at: "2026-05-03T00:03:00Z",
+  updated_at: "2026-05-03T00:04:00Z",
 };
 
 beforeEach(() => {
@@ -255,6 +337,35 @@ describe("ProjectExceptionsPage", () => {
         metadata: { source_surface: "action_inbox" },
       });
     });
+  });
+
+  it("filters and renders a market-intelligence action without scenario-specific UI", async () => {
+    const user = userEvent.setup();
+    projectsApi.listOperationalActions.mockResolvedValue({
+      total_count: 2,
+      items: [actionPage.items[0], marketIntelProposal],
+    });
+    projectsApi.getOperationalAction.mockImplementation((_projectId: string, proposalId: string) => {
+      if (proposalId === "21") return Promise.resolve(marketIntelProposal);
+      return Promise.resolve(actionPage.items[0]);
+    });
+
+    renderWithClient(<ProjectExceptionsPage />);
+
+    expect(await screen.findByRole("heading", { name: "Action Inbox" })).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Pack"), "market_intelligence");
+    await user.selectOptions(screen.getByLabelText("Entity"), "Aurora Sparkling Tea");
+    await user.selectOptions(screen.getByLabelText("Source"), "Authorized social feed");
+    await user.selectOptions(screen.getByLabelText("Outcome"), "escalated");
+
+    await waitFor(() => {
+      expect(screen.getAllByText("Generate competitor launch brief").length).toBeGreaterThan(0);
+      expect(screen.queryByText("Notify CSM and create escalation note")).not.toBeInTheDocument();
+    });
+    expect(screen.getByText("Launch evidence should be reviewed before any report is published.")).toBeInTheDocument();
+    expect(screen.getByText("market_intelligence · Authorized social feed")).toBeInTheDocument();
+    expect(screen.getByText("Analyst requested a deeper source review.")).toBeInTheDocument();
+    expect(screen.queryByText(/do-not-render/)).not.toBeInTheDocument();
   });
 });
 

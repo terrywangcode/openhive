@@ -32,6 +32,14 @@ export default function ProjectExceptionsPage() {
   const { language, t } = useDashboardLanguage();
   const [selectedProposalId, setSelectedProposalId] = useState<string | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
+  const [filters, setFilters] = useState<ActionInboxFilters>({
+    pack: "",
+    entity: "",
+    source: "",
+    severity: "",
+    status: "",
+    outcome: "",
+  });
 
   const { data: project, isPending: projectPending, error: projectError } = useQuery({
     queryKey: ["project", projectId],
@@ -45,11 +53,17 @@ export default function ProjectExceptionsPage() {
   });
 
   const proposals = useMemo(() => actionPage?.items ?? [], [actionPage?.items]);
-  const preferredProposalId = proposals[0]?.proposal_id ?? null;
-  const effectiveProposalId = proposals.some((item) => item.proposal_id === selectedProposalId)
+  const filterOptions = useMemo(() => buildFilterOptions(proposals), [proposals]);
+  const filteredProposals = useMemo(
+    () => proposals.filter((proposal) => proposalMatchesFilters(proposal, filters)),
+    [filters, proposals],
+  );
+  const hasActiveFilters = Object.values(filters).some(Boolean);
+  const preferredProposalId = filteredProposals[0]?.proposal_id ?? null;
+  const effectiveProposalId = filteredProposals.some((item) => item.proposal_id === selectedProposalId)
     ? selectedProposalId
     : preferredProposalId;
-  const selectedFromList = proposals.find((item) => item.proposal_id === effectiveProposalId) ?? null;
+  const selectedFromList = filteredProposals.find((item) => item.proposal_id === effectiveProposalId) ?? null;
 
   const { data: selectedDetail } = useQuery({
     queryKey: ["operational-action", projectId, effectiveProposalId],
@@ -130,45 +144,193 @@ export default function ProjectExceptionsPage() {
         {proposals.length === 0 ? (
           <EmptyState title={t("exceptions.page.emptyTitle")} description={t("exceptions.page.emptyDescription")} />
         ) : (
-          <div className="grid gap-4 xl:grid-cols-[minmax(18rem,0.82fr)_minmax(0,1.18fr)]">
-            <div className="space-y-2">
-              {proposals.map((proposal) => (
-                <button
-                  key={proposal.proposal_id}
-                  type="button"
-                  className={`w-full rounded-[1rem] border px-4 py-3 text-left transition ${proposal.proposal_id === selected?.proposal_id ? "border-[#d7dbd4] bg-white shadow-[0_4px_12px_rgba(20,24,22,0.05)]" : "border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] hover:bg-white"}`}
-                  onClick={() => setSelectedProposalId(proposal.proposal_id)}
-                >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Chip tone={SEVERITY_TONES[proposal.finding?.severity ?? "medium"] ?? "warning"}>{proposal.finding?.severity ?? "medium"}</Chip>
-                    <Chip tone={proposal.status === "pending" ? "warning" : proposal.status === "applied" ? "success" : proposal.status === "failed" ? "danger" : "neutral"}>{proposal.status}</Chip>
-                  </div>
-                  <p className="mt-2 text-sm font-semibold text-[var(--text-primary)]">{proposal.title}</p>
-                  <p className="mt-1 text-sm leading-6 text-[var(--text-secondary)]">{proposal.summary}</p>
-                  <p className="mt-2 text-xs text-[var(--text-tertiary)] [overflow-wrap:anywhere]">
-                    {stringValue(proposal.finding?.subject?.label) || proposal.action_type} · {formatDashboardDateTime(language, proposal.created_at)}
-                  </p>
-                </button>
-              ))}
-            </div>
+          <div className="space-y-4">
+            <ActionInboxFiltersPanel
+              filters={filters}
+              options={filterOptions}
+              resultCount={filteredProposals.length}
+              onChange={setFilters}
+              onClear={() => setFilters({ pack: "", entity: "", source: "", severity: "", status: "", outcome: "" })}
+            />
+            <div className="grid gap-4 xl:grid-cols-[minmax(18rem,0.82fr)_minmax(0,1.18fr)]">
+              <div className="space-y-2">
+                {filteredProposals.length === 0 ? (
+                  <EmptyState
+                    title={t("exceptions.filters.emptyTitle")}
+                    description={t("exceptions.filters.emptyDescription")}
+                  />
+                ) : filteredProposals.map((proposal) => (
+                  <button
+                    key={proposal.proposal_id}
+                    type="button"
+                    className={`w-full rounded-[1rem] border px-4 py-3 text-left transition ${proposal.proposal_id === selected?.proposal_id ? "border-[#d7dbd4] bg-white shadow-[0_4px_12px_rgba(20,24,22,0.05)]" : "border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] hover:bg-white"}`}
+                    onClick={() => setSelectedProposalId(proposal.proposal_id)}
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Chip tone={SEVERITY_TONES[proposal.finding?.severity ?? "medium"] ?? "warning"}>{proposal.finding?.severity ?? "medium"}</Chip>
+                      <Chip tone={proposal.status === "pending" ? "warning" : proposal.status === "applied" ? "success" : proposal.status === "failed" ? "danger" : "neutral"}>{proposal.status}</Chip>
+                      {proposal.latest_outcome ? <Chip tone="info">{proposal.latest_outcome.status}</Chip> : null}
+                    </div>
+                    <p className="mt-2 text-sm font-semibold text-[var(--text-primary)]">{proposal.title}</p>
+                    <p className="mt-1 text-sm leading-6 text-[var(--text-secondary)]">{proposal.summary}</p>
+                    <p className="mt-2 text-xs text-[var(--text-tertiary)] [overflow-wrap:anywhere]">
+                      {stringValue(proposal.finding?.subject?.label) || proposal.action_type} · {formatDashboardDateTime(language, proposal.created_at)}
+                    </p>
+                    <p className="mt-1 text-xs text-[var(--text-tertiary)] [overflow-wrap:anywhere]">
+                      {packLabel(proposal) || t("exceptions.filters.unassignedPack")} · {sourceLabels(proposal).join(", ") || t("exceptions.filters.unassignedSource")}
+                    </p>
+                  </button>
+                ))}
+              </div>
 
-            {selected ? (
-              <OperationalActionInspector
-                proposal={selected}
-                projectId={projectId}
-                archived={project.status === "archived"}
-                acting={reviewMutation.isPending}
-                actionError={reviewError}
-                onApprove={() => reviewMutation.mutate({ proposal: selected, approved: true })}
-                onReject={() => reviewMutation.mutate({ proposal: selected, approved: false })}
-              />
-            ) : (
-              <EmptyState title={t("exceptions.panel.noSelectionTitle")} description={t("exceptions.panel.noSelectionDescription")} />
-            )}
+              {selected ? (
+                <OperationalActionInspector
+                  proposal={selected}
+                  projectId={projectId}
+                  archived={project.status === "archived"}
+                  acting={reviewMutation.isPending}
+                  actionError={reviewError}
+                  onApprove={() => reviewMutation.mutate({ proposal: selected, approved: true })}
+                  onReject={() => reviewMutation.mutate({ proposal: selected, approved: false })}
+                />
+              ) : (
+                <EmptyState
+                  title={hasActiveFilters ? t("exceptions.filters.emptyTitle") : t("exceptions.panel.noSelectionTitle")}
+                  description={hasActiveFilters ? t("exceptions.filters.emptyDescription") : t("exceptions.panel.noSelectionDescription")}
+                />
+              )}
+            </div>
           </div>
         )}
       </Surface>
     </ProjectWorkspaceShell>
+  );
+}
+
+type ActionInboxFilters = {
+  pack: string;
+  entity: string;
+  source: string;
+  severity: string;
+  status: string;
+  outcome: string;
+};
+
+type ActionInboxFilterOptions = {
+  packs: string[];
+  entities: string[];
+  sources: string[];
+  severities: string[];
+  statuses: string[];
+  outcomes: string[];
+};
+
+function ActionInboxFiltersPanel({
+  filters,
+  options,
+  resultCount,
+  onChange,
+  onClear,
+}: {
+  filters: ActionInboxFilters;
+  options: ActionInboxFilterOptions;
+  resultCount: number;
+  onChange: (filters: ActionInboxFilters) => void;
+  onClear: () => void;
+}) {
+  const { t } = useDashboardLanguage();
+
+  return (
+    <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">{t("exceptions.filters.title")}</p>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">{t("exceptions.filters.resultCount", { count: resultCount })}</p>
+        </div>
+        <button
+          type="button"
+          className="rounded-full border border-[var(--border-subtle)] bg-white px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition hover:bg-[var(--surface-panel-muted)] disabled:cursor-not-allowed disabled:opacity-50"
+          disabled={!Object.values(filters).some(Boolean)}
+          onClick={onClear}
+        >
+          {t("exceptions.filters.clear")}
+        </button>
+      </div>
+      <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <FilterSelect
+          label={t("exceptions.filters.pack")}
+          value={filters.pack}
+          options={options.packs}
+          emptyLabel={t("exceptions.filters.allPacks")}
+          onChange={(pack) => onChange({ ...filters, pack })}
+        />
+        <FilterSelect
+          label={t("exceptions.filters.entity")}
+          value={filters.entity}
+          options={options.entities}
+          emptyLabel={t("exceptions.filters.allEntities")}
+          onChange={(entity) => onChange({ ...filters, entity })}
+        />
+        <FilterSelect
+          label={t("exceptions.filters.source")}
+          value={filters.source}
+          options={options.sources}
+          emptyLabel={t("exceptions.filters.allSources")}
+          onChange={(source) => onChange({ ...filters, source })}
+        />
+        <FilterSelect
+          label={t("exceptions.filters.severity")}
+          value={filters.severity}
+          options={options.severities}
+          emptyLabel={t("exceptions.filters.allSeverities")}
+          onChange={(severity) => onChange({ ...filters, severity })}
+        />
+        <FilterSelect
+          label={t("exceptions.filters.status")}
+          value={filters.status}
+          options={options.statuses}
+          emptyLabel={t("exceptions.filters.allStatuses")}
+          onChange={(status) => onChange({ ...filters, status })}
+        />
+        <FilterSelect
+          label={t("exceptions.filters.outcome")}
+          value={filters.outcome}
+          options={options.outcomes}
+          emptyLabel={t("exceptions.filters.allOutcomes")}
+          onChange={(outcome) => onChange({ ...filters, outcome })}
+        />
+      </div>
+    </div>
+  );
+}
+
+function FilterSelect({
+  label,
+  value,
+  options,
+  emptyLabel,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: string[];
+  emptyLabel: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="block">
+      <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-tertiary)]">{label}</span>
+      <select
+        value={value}
+        className="mt-1 w-full rounded-[0.75rem] border border-[var(--border-subtle)] bg-white px-3 py-2 text-sm text-[var(--text-primary)] outline-none transition focus:border-[var(--accent-primary)]"
+        onChange={(event) => onChange(event.target.value)}
+      >
+        <option value="">{emptyLabel}</option>
+        {options.map((option) => (
+          <option key={option} value={option}>{option}</option>
+        ))}
+      </select>
+    </label>
   );
 }
 
@@ -435,4 +597,52 @@ function actionPreview(proposal: OperationalActionProposalRecord): string {
   const application = objectValue(payload.application);
   const path = stringValue(application.path);
   return path ? `record approved action at ${path}` : proposal.summary;
+}
+
+function buildFilterOptions(proposals: OperationalActionProposalRecord[]): ActionInboxFilterOptions {
+  return {
+    packs: sortedUnique(proposals.map(packLabel)),
+    entities: sortedUnique(proposals.map(entityLabel)),
+    sources: sortedUnique(proposals.flatMap(sourceLabels)),
+    severities: sortedUnique(proposals.map((proposal) => proposal.finding?.severity ?? "")),
+    statuses: sortedUnique(proposals.map((proposal) => proposal.status)),
+    outcomes: sortedUnique(proposals.map((proposal) => proposal.latest_outcome?.status ?? "")),
+  };
+}
+
+function proposalMatchesFilters(proposal: OperationalActionProposalRecord, filters: ActionInboxFilters): boolean {
+  if (filters.pack && packLabel(proposal) !== filters.pack) return false;
+  if (filters.entity && entityLabel(proposal) !== filters.entity) return false;
+  if (filters.source && !sourceLabels(proposal).includes(filters.source)) return false;
+  if (filters.severity && proposal.finding?.severity !== filters.severity) return false;
+  if (filters.status && proposal.status !== filters.status) return false;
+  if (filters.outcome && proposal.latest_outcome?.status !== filters.outcome) return false;
+  return true;
+}
+
+function packLabel(proposal: OperationalActionProposalRecord): string {
+  return stringValue(proposal.finding?.source_pack_id)
+    || stringValue(objectValue(proposal.payload).operational_pack_id)
+    || stringValue(objectValue(proposal.payload).demo_pack_id);
+}
+
+function entityLabel(proposal: OperationalActionProposalRecord): string {
+  const subject = objectValue(proposal.finding?.subject);
+  return stringValue(subject.label);
+}
+
+function sourceLabels(proposal: OperationalActionProposalRecord): string[] {
+  const evidence = objectValue(proposal.finding?.evidence);
+  const refs = Array.isArray(evidence.refs) ? evidence.refs : [];
+  return sortedUnique(
+    refs
+      .map((ref) => objectValue(ref))
+      .map((ref) => stringValue(ref.label) || stringValue(ref.ref_id) || stringValue(ref.ref_type)),
+  );
+}
+
+function sortedUnique(values: string[]): string[] {
+  return [...new Set(values.map((value) => value.trim()).filter(Boolean))].sort((left, right) => (
+    left.localeCompare(right)
+  ));
 }
