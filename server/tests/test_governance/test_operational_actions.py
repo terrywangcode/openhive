@@ -462,6 +462,59 @@ async def test_market_intelligence_fixture_pack_triggers_alert_and_report_work_r
 
 
 @pytest.mark.asyncio
+async def test_market_intelligence_fixture_pack_triggers_trend_review() -> None:
+    pack = load_operational_pack("market_intelligence")
+    db = FakeScopedDB()
+    base_time = datetime(2026, 5, 4, 12, 0, tzinfo=UTC)
+    db.signals.append(
+        {
+            "id": 20,
+            "project_id": "demo",
+            "group_id": "market-fixture-feed",
+            "raw_content": "Historical authorized feedback trend baseline sample.",
+            "signal_type": "market_signal",
+            "sender_name": "Fixture market feed",
+            "extra": {
+                "subject_label": "Configurable Product A",
+                "subject_kind": "product",
+                "signal_label": "negative_feedback_trend",
+            },
+            "processed": True,
+            "created_at": base_time - timedelta(minutes=240),
+        }
+    )
+    for signal_id, minutes_ago in [(21, 90), (22, 45), (23, 0)]:
+        db.signals.append(
+            {
+                "id": signal_id,
+                "project_id": "demo",
+                "group_id": "market-fixture-feed",
+                "raw_content": f"Current authorized feedback trend sample {signal_id}.",
+                "signal_type": "market_signal",
+                "sender_name": "Fixture market feed",
+                "extra": {
+                    "subject_label": "Configurable Product A",
+                    "subject_kind": "product",
+                    "signal_label": "negative_feedback_trend",
+                },
+                "processed": False,
+                "created_at": base_time - timedelta(minutes=minutes_ago),
+            }
+        )
+
+    result = await OperationalActionRuleProcessor(project_id="demo", db=db).process_operational_pack(pack)
+
+    assert result.generated_change_ids == (100,)
+    assert result.processed_signal_ids == (21, 22, 23)
+    metadata = db.changes[0]["proposal_metadata"]
+    assert metadata["finding"]["type"] == "negative_feedback_trend"
+    assert metadata["proposed_action"]["type"] == "create_trend_review_task"
+    assert metadata["evidence_packet"]["source_signal_ids"] == [21, 22, 23]
+    assert metadata["proposed_action"]["payload"]["trend_baseline"]["baseline_count"] == 1
+    assert metadata["display"]["inbox_title"] == "Market Intelligence Inbox"
+
+
+@pytest.mark.asyncio
 async def test_market_intelligence_publish_rule_creates_governed_proposal_only() -> None:
     pack = load_operational_pack("market_intelligence")
     db = FakeScopedDB()
