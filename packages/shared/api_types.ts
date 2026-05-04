@@ -864,6 +864,7 @@ export interface OperationalActionProposalRecord {
   finding?: OperationalFindingRecord | null;
   finding_id?: string | null;
   latest_execution?: OperationalActionExecutionRecord | null;
+  latest_outcome?: OperationalOutcomeRecord | null;
   payload?: JsonMap;
   project_id: string;
   proposal_id: string;
@@ -896,6 +897,36 @@ export interface OperationalFindingRecord {
   summary: string;
   title: string;
   updated_at?: string | null;
+}
+
+export interface OperationalOutcomeRecord {
+  connector_id?: string | null;
+  created_at?: string | null;
+  execution_id?: string | null;
+  external_ref?: JsonMap | null;
+  last_synced_at?: string | null;
+  metadata?: JsonMap;
+  observed_at: string;
+  observed_by?: string | null;
+  outcome_id: string;
+  outcome_key: string;
+  project_id: string;
+  proposal_id?: string | null;
+  source?: string;
+  status: string;
+  summary?: string | null;
+  sync_error?: string | null;
+  sync_status?: string;
+  updated_at?: string | null;
+}
+
+export interface OperationalOutcomeUpdateRequest {
+  external_ref?: JsonMap | null;
+  metadata?: JsonMap;
+  observed_at?: string | null;
+  observed_by?: string | null;
+  status: string;
+  summary?: string | null;
 }
 
 export interface OrphanedProjectInfo {
@@ -2013,6 +2044,8 @@ export interface components {
     OperationalActionProposalRecord: OperationalActionProposalRecord;
     OperationalFindingPage: OperationalFindingPage;
     OperationalFindingRecord: OperationalFindingRecord;
+    OperationalOutcomeRecord: OperationalOutcomeRecord;
+    OperationalOutcomeUpdateRequest: OperationalOutcomeUpdateRequest;
     OrphanedProjectInfo: OrphanedProjectInfo;
     PlatformAISettings: PlatformAISettings;
     PlatformExtensionEntitlementRecord: PlatformExtensionEntitlementRecord;
@@ -2377,6 +2410,9 @@ export interface paths {
   };
   "/api/projects/{project_id}/operational-executions": {
     get: { parameters: { path: { project_id: string }; query?: { proposal_id?: number | null; status?: string | null; limit?: number; offset?: number } }; responses: { 200: { content: { "application/json": OperationalActionExecutionPage } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/operational-executions/{execution_id}/outcome": {
+    post: { parameters: { path: { project_id: string; execution_id: string } }; requestBody: { content: { "application/json": OperationalOutcomeUpdateRequest } }; responses: { 200: { content: { "application/json": OperationalOutcomeRecord } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/operational-findings": {
     get: { parameters: { path: { project_id: string }; query?: { status?: string | null; limit?: number; offset?: number } }; responses: { 200: { content: { "application/json": OperationalFindingPage } }; 422: { content: { "application/json": HTTPValidationError } } } };

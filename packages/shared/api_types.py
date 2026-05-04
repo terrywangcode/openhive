@@ -307,6 +307,40 @@ class OperationalActionExecutionRecord(BaseModel):
     completed_at: datetime | None = None
 
 
+class OperationalOutcomeRecord(BaseModel):
+    """Generic outcome state for an executed operational action."""
+
+    outcome_id: str
+    project_id: str
+    proposal_id: str | None = None
+    execution_id: str | None = None
+    connector_id: str | None = None
+    outcome_key: str
+    status: str
+    summary: str | None = None
+    observed_by: str | None = None
+    observed_at: datetime
+    source: str = "manual"
+    external_ref: JsonMap | None = None
+    sync_status: str = "not_synced"
+    sync_error: str | None = None
+    last_synced_at: datetime | None = None
+    metadata: JsonMap = Field(default_factory=dict)
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class OperationalOutcomeUpdateRequest(BaseModel):
+    """Manual outcome update payload for an operational action execution."""
+
+    status: str = Field(min_length=1, max_length=32)
+    summary: str | None = Field(default=None, max_length=4000)
+    observed_by: str | None = Field(default=None, max_length=128)
+    observed_at: datetime | None = None
+    external_ref: JsonMap | None = None
+    metadata: JsonMap = Field(default_factory=dict)
+
+
 class OperationalActionAuditEventRecord(BaseModel):
     """One immutable lifecycle/audit event for operational actions."""
 
@@ -339,6 +373,7 @@ class OperationalActionProposalRecord(BaseModel):
     status: str
     finding: OperationalFindingRecord | None = None
     latest_execution: OperationalActionExecutionRecord | None = None
+    latest_outcome: OperationalOutcomeRecord | None = None
     audit_events: list[OperationalActionAuditEventRecord] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime | None = None

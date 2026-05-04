@@ -71,6 +71,8 @@ from packages.shared.api_types import (
     OperationalActionProposalRecord,
     OperationalFindingPage,
     OperationalFindingRecord,
+    OperationalOutcomeRecord,
+    OperationalOutcomeUpdateRequest,
     PlatformAISettings,
     PostLocalChatRoomMessageRequest,
     PostRunReviewCandidate,
@@ -183,6 +185,13 @@ from hive.extensions.policy import normalize_platform_extension_entitlement_righ
 from hive.governance.approval_results import ToolApprovalResult, ToolApprovalStatus
 from hive.governance.change_control import GovernedChangeService
 from hive.governance.operational_actions import list_demo_pack_ids, load_demo_pack, parse_operational_action_metadata
+from hive.governance.operational_outcomes import (
+    OperationalOutcomeError,
+    OperationalOutcomeStore,
+)
+from hive.governance.operational_outcomes import (
+    OperationalOutcomeRecordRequest as GovernanceOutcomeRecordRequest,
+)
 from hive.governance.operational_policy import approval_policy_from_project_config
 from hive.governance.operational_store import OperationalActionStore
 from hive.governance.post_run_review import (
@@ -1335,6 +1344,29 @@ def _serialize_operational_audit_event_row(row: Mapping[str, object]) -> Operati
     )
 
 
+def _serialize_operational_outcome_row(row: Mapping[str, object]) -> OperationalOutcomeRecord:
+    return OperationalOutcomeRecord(
+        outcome_id=_serialize_record_id(row.get("id")),
+        project_id=str(row.get("project_id") or ""),
+        proposal_id=_row_optional_record_id(row, "proposal_id"),
+        execution_id=_row_optional_record_id(row, "execution_id"),
+        connector_id=cast(str | None, row.get("connector_id")),
+        outcome_key=str(row.get("outcome_key") or ""),
+        status=str(row.get("status") or ""),
+        summary=cast(str | None, row.get("summary")),
+        observed_by=cast(str | None, row.get("observed_by")),
+        observed_at=_row_datetime(row, "observed_at"),
+        source=str(row.get("source") or "manual"),
+        external_ref=_serialize_optional_json_map(row.get("external_ref")),
+        sync_status=str(row.get("sync_status") or "not_synced"),
+        sync_error=cast(str | None, row.get("sync_error")),
+        last_synced_at=_row_optional_datetime(row, "last_synced_at"),
+        metadata=_serialize_optional_json_map(row.get("extra") or row.get("metadata")) or {},
+        created_at=_row_optional_datetime(row, "created_at"),
+        updated_at=_row_optional_datetime(row, "updated_at"),
+    )
+
+
 def _serialize_connector_descriptor(descriptor: ConnectorDescriptor) -> ConnectorDescriptorRecord:
     return ConnectorDescriptorRecord(
         connector_id=descriptor.connector_id,
@@ -1399,6 +1431,12 @@ async def _serialize_operational_proposal_row(
         if latest_execution_row is not None
         else None
     )
+    latest_outcome = None
+    if latest_execution_row is not None:
+        execution_id = _required_project_api_int(latest_execution_row.get("id"), "execution id")
+        latest_outcome_row = await OperationalOutcomeStore(store.db).latest_for_execution(execution_id)
+        if latest_outcome_row is not None:
+            latest_outcome = _serialize_operational_outcome_row(latest_outcome_row)
     audit_events: list[OperationalActionAuditEventRecord] = []
     if include_audit:
         audit_events = [
@@ -1420,6 +1458,7 @@ async def _serialize_operational_proposal_row(
         status=str(row.get("status") or "pending"),
         finding=finding,
         latest_execution=latest_execution,
+        latest_outcome=latest_outcome,
         audit_events=audit_events,
         created_at=_row_datetime(row, "created_at"),
         updated_at=_row_optional_datetime(row, "updated_at"),
@@ -2545,6 +2584,16 @@ def _build_operational_action_store(*, project_id: str, session: AsyncSession) -
     return OperationalActionStore(ScopedDB(scope, _session_factory))
 
 
+def _build_operational_outcome_store(*, project_id: str, session: AsyncSession) -> OperationalOutcomeStore:
+    scope = AgentScope(project_id=project_id, agent_id=f"gateway:operational-outcomes:{project_id}")
+
+    @asynccontextmanager
+    async def _session_factory():
+        yield session
+
+    return OperationalOutcomeStore(ScopedDB(scope, _session_factory))
+
+
 def _build_connector_installation_store(*, project_id: str, session: AsyncSession) -> ConnectorInstallationStore:
     scope = AgentScope(project_id=project_id, agent_id=f"gateway:connectors:{project_id}")
 
@@ -2655,6 +2704,39 @@ async def list_project_operational_executions(
         items=items[offset : offset + limit],
         total_count=len(items),
     )
+
+
+@router.post(
+    "/{project_id}/operational-executions/{execution_id}/outcome",
+    response_model=OperationalOutcomeRecord,
+)
+async def record_project_operational_execution_outcome(
+    project_id: str,
+    execution_id: str,
+    request: OperationalOutcomeUpdateRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Record a manual outcome for an execution without connector status sync."""
+    await _get_project_for_user(project_id, current_user, session)
+    actor_id = request.observed_by or str(current_user.get("user_id") or current_user.get("username") or "")
+    outcome_store = _build_operational_outcome_store(project_id=project_id, session=session)
+    try:
+        row = await outcome_store.record_execution_outcome(
+            GovernanceOutcomeRecordRequest(
+                execution_id=_required_project_api_int(execution_id, "execution id"),
+                status=request.status,
+                summary=request.summary,
+                observed_by=actor_id or None,
+                observed_at=request.observed_at or datetime.now(UTC),
+                source="manual",
+                external_ref=request.external_ref,
+                metadata=request.metadata,
+            )
+        )
+    except OperationalOutcomeError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return _serialize_operational_outcome_row(row)
 
 
 @router.get("/{project_id}/connectors", response_model=ProjectConnectorSettingsInfo)
