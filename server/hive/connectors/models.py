@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, Protocol
 
@@ -109,6 +109,32 @@ class BusinessActionExecutionResult(BaseModel):
     commit_hash: str | None = None
 
 
+class ConnectorOutcomeSyncRequest(BaseModel):
+    """Credential-free status sync request for one external execution ref."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    project_id: str
+    execution_id: str
+    proposal_id: str | None = None
+    connector_id: str
+    external_ref: JsonMap | None = None
+    target_binding_id: str | None = None
+    credential_handle: str | None = None
+
+
+class ConnectorOutcomeSyncResult(BaseModel):
+    """Redacted connector-observed outcome state safe to persist."""
+
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+    status: str = Field(min_length=1, max_length=32)
+    summary: str | None = None
+    external_ref: JsonMap | None = None
+    observed_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    metadata: JsonMap = Field(default_factory=dict)
+
+
 class BusinessActionConnector(Protocol):
     """Runtime interface for connectors that execute approved business actions."""
 
@@ -118,6 +144,14 @@ class BusinessActionConnector(Protocol):
     def dry_run(self, request: BusinessActionExecutionRequest) -> BusinessActionDryRunResult: ...
 
     def execute(self, request: BusinessActionExecutionRequest) -> BusinessActionExecutionResult: ...
+
+
+class OutcomeSyncConnector(Protocol):
+    """Optional connector interface for syncing external execution status."""
+
+    connector_id: str
+
+    def sync_outcome(self, request: ConnectorOutcomeSyncRequest) -> ConnectorOutcomeSyncResult: ...
 
 
 class ConnectorFactoryContext(BaseModel):

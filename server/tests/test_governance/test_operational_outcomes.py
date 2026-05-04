@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from hive.connectors.models import ConnectorOutcomeSyncRequest, ConnectorOutcomeSyncResult
 from hive.governance.operational_outcomes import (
     OperationalOutcomeError,
     OperationalOutcomeRecordRequest,
@@ -58,6 +59,23 @@ def _execution(project_id: str = "proj1") -> dict[str, Any]:
         "connector_id": "fixture.external_action",
         "status": "succeeded",
     }
+
+
+class FakeOutcomeSyncConnector:
+    connector_id = "fixture.external_action"
+
+    def __init__(self, *, should_fail: bool = False) -> None:
+        self.should_fail = should_fail
+
+    def sync_outcome(self, request: ConnectorOutcomeSyncRequest) -> ConnectorOutcomeSyncResult:
+        if self.should_fail:
+            raise RuntimeError("fixture sync unavailable")
+        return ConnectorOutcomeSyncResult(
+            status="resolved",
+            summary=f"Synced {request.execution_id}.",
+            external_ref=request.external_ref,
+            metadata={"sync_fixture": True},
+        )
 
 
 @pytest.mark.asyncio
@@ -134,3 +152,57 @@ async def test_record_execution_outcome_blocks_cross_project_execution() -> None
 
     assert db.rows["operational_action_outcomes"] == []
     assert db.rows["operational_action_audit_events"] == []
+
+
+@pytest.mark.asyncio
+async def test_sync_execution_outcome_records_connector_observed_status() -> None:
+    db = FakeScopedDB()
+    db.rows["operational_action_executions"].append(
+        {
+            **_execution(),
+            "external_ref": {"system": "fixture.external_action", "id": "fixture-1"},
+        }
+    )
+
+    row = await OperationalOutcomeStore(db).sync_execution_outcome(  # type: ignore[arg-type]
+        execution_id=30,
+        connector=FakeOutcomeSyncConnector(),
+        target_binding_id="fixture_binding",
+        credential_handle="credential-handle://fixture",
+    )
+
+    assert row["status"] == "resolved"
+    assert row["summary"] == "Synced 30."
+    assert row["source"] == "connector_sync"
+    assert row["sync_status"] == "succeeded"
+    assert row["external_ref"] == {"system": "fixture.external_action", "id": "fixture-1"}
+    assert row["extra"] == {"sync_fixture": True}
+
+
+@pytest.mark.asyncio
+async def test_sync_execution_outcome_failure_preserves_previous_status() -> None:
+    db = FakeScopedDB()
+    db.rows["operational_action_executions"].append(
+        {
+            **_execution(),
+            "external_ref": {"system": "fixture.external_action", "id": "fixture-1"},
+        }
+    )
+    store = OperationalOutcomeStore(db)  # type: ignore[arg-type]
+    await store.record_execution_outcome(
+        OperationalOutcomeRecordRequest(
+            execution_id=30,
+            status="escalated",
+            summary="Owner is still working it.",
+            metadata={"keep": "this"},
+        )
+    )
+
+    row = await store.sync_execution_outcome(execution_id=30, connector=FakeOutcomeSyncConnector(should_fail=True))
+
+    assert row["status"] == "escalated"
+    assert row["summary"] == "Owner is still working it."
+    assert row["sync_status"] == "failed"
+    assert row["sync_error"] == "fixture sync unavailable"
+    assert row["extra"]["keep"] == "this"
+    assert row["extra"]["last_sync_failure"]["connector_id"] == "fixture.external_action"

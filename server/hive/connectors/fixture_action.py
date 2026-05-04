@@ -8,6 +8,8 @@ from hive.connectors.models import (
     BusinessActionExecutionResult,
     ConnectorDescriptor,
     ConnectorFactoryContext,
+    ConnectorOutcomeSyncRequest,
+    ConnectorOutcomeSyncResult,
     ConnectorTargetBinding,
 )
 
@@ -22,7 +24,7 @@ FIXTURE_EXTERNAL_ACTION_DESCRIPTOR = ConnectorDescriptor(
     capabilities=[FIXTURE_EXTERNAL_ACTION_CAPABILITY_ID],
     supports_dry_run=True,
     supports_idempotency=True,
-    supports_status_sync=False,
+    supports_status_sync=True,
     external_write=True,
     credential_classes=["fixture_handle"],
 )
@@ -64,6 +66,23 @@ class FixtureExternalActionConnector:
                 "target_binding_id": self.target_binding.binding_id,
                 "target_type": self.target_binding.target_type,
                 "external_id": synthetic_external_id,
+            },
+        )
+
+    def sync_outcome(self, request: ConnectorOutcomeSyncRequest) -> ConnectorOutcomeSyncResult:
+        if request.project_id != self.project_id or request.connector_id != self.connector_id:
+            from hive.governance.operational_execution import OperationalExecutionError
+
+            raise OperationalExecutionError("Fixture status sync request does not match connector binding project.")
+        fixture_status = self.target_binding.target_ref.get("fixture_status", "resolved")
+        status = fixture_status if isinstance(fixture_status, str) and fixture_status else "resolved"
+        return ConnectorOutcomeSyncResult(
+            status=status,
+            summary=f"Fixture external action status synced as {status}.",
+            external_ref=request.external_ref,
+            metadata={
+                "target_binding_id": self.target_binding.binding_id,
+                "target_type": self.target_binding.target_type,
             },
         )
 

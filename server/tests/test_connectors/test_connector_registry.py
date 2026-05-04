@@ -43,6 +43,7 @@ def test_registry_lists_local_record_descriptor() -> None:
     fixture_descriptor = registry.get_descriptor(FIXTURE_EXTERNAL_ACTION_CONNECTOR_ID)
     assert fixture_descriptor.external_write is True
     assert fixture_descriptor.supports_dry_run is True
+    assert fixture_descriptor.supports_status_sync is True
 
 
 def test_registry_unknown_connector_fails_closed() -> None:
