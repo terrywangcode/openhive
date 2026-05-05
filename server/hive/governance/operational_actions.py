@@ -428,6 +428,7 @@ class OperationalPackConfig(_StrictModel):
     rules: list[OperationalPackRuleConfig]
     approval_defaults: OperationalPackApprovalDefaults = Field(default_factory=OperationalPackApprovalDefaults)
     dashboard: OperationalPackDashboardConfig = Field(default_factory=OperationalPackDashboardConfig)
+    sample_signals: list[SampleSignalConfig] = Field(default_factory=list)
 
 
 class OperationalPackDocument(_StrictModel):
@@ -435,7 +436,7 @@ class OperationalPackDocument(_StrictModel):
 
 
 def load_demo_pack(pack_id: str, packs_root: Path | None = None) -> DemoPackConfig:
-    """Load one local YAML demo pack by id."""
+    """Load one local YAML pack by id as a legacy demo-compatible view."""
     root = packs_root or _DEFAULT_PACKS_ROOT
     path = root / f"{pack_id}.yaml"
     if not path.exists():
@@ -443,9 +444,15 @@ def load_demo_pack(pack_id: str, packs_root: Path | None = None) -> DemoPackConf
         raise DemoPackError(f"Demo pack {pack_id!r} not found. Available: {available or '(none)'}")
     try:
         raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-        return DemoPackDocument.model_validate(raw).demo_pack
+        if not isinstance(raw, Mapping):
+            raise DemoPackError("pack YAML must be a mapping")
+        if "demo_pack" in raw:
+            return DemoPackDocument.model_validate(raw).demo_pack
+        if "operational_pack" in raw:
+            return operational_pack_to_demo_pack(OperationalPackDocument.model_validate(raw).operational_pack)
     except (OSError, ValidationError, yaml.YAMLError) as exc:
         raise DemoPackError(f"Failed to load demo pack {pack_id!r}: {exc}") from exc
+    raise DemoPackError(f"Pack {pack_id!r} must contain demo_pack or operational_pack.")
 
 
 def load_operational_pack(pack_id: str, packs_root: Path | None = None) -> OperationalPackConfig:
@@ -522,6 +529,7 @@ def operational_pack_from_demo_pack(pack: DemoPackConfig) -> OperationalPackConf
             subject_label=pack.subject_label,
             action_label=pack.action_label,
         ),
+        sample_signals=list(pack.sample_signals),
     )
 
 
@@ -563,6 +571,7 @@ def operational_pack_to_demo_pack(pack: OperationalPackConfig) -> DemoPackConfig
             for rule in pack.rules
             if rule.rule_type == "single_signal_match"
         ],
+        sample_signals=list(pack.sample_signals),
     )
 
 

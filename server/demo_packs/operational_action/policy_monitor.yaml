@@ -1,25 +1,30 @@
-demo_pack:
+operational_pack:
+  schema_version: operational_pack.v1
   id: policy_monitor
+  version: 1.0.0
   display_name: Policy Monitor
-  inbox_title: Policy Exceptions
-  subject_label: Policy
-  action_label: Review action
-  signal_sources:
-    - type: policy_update
-      label: Policy update fixture
-  exception_rules:
+  description: Detect authorized policy update signals that need governed compliance review.
+  source_requirements:
+    - capability: policy_update.read
+      recommended_connectors: [fixture.source]
+  entity_requirements:
+    - entity_type: policy
+      required: false
+  rules:
     - id: deadline
-      title: Compliance deadline detected
-      summary: The policy text includes a deadline that needs owner review.
-      severity: high
-      confidence: 0.84
+      rule_type: single_signal_match
       match:
-        keywords: ["deadline", "effective", "by", "within 30 days", "before"]
-      evidence:
+        any_keywords: [deadline, effective, by, within 30 days, before]
+      finding_template:
+        title: Compliance deadline detected
+        summary: The policy text includes a deadline that needs owner review.
+        severity: high
+        confidence: 0.84
+      evidence_template:
         include_excerpt: true
         include_sender: false
         why_it_matters: Deadlines need a visible review action so the organization can assign ownership before the date passes.
-      action:
+      action_template:
         type: create_task_stub
         title: Assign compliance deadline review
         summary: Record a local compliance review note with the deadline evidence.
@@ -30,17 +35,19 @@ demo_pack:
           owner_role: Compliance
           next_step: Confirm applicability and assign review owner.
     - id: new_requirement
-      title: New policy requirement detected
-      summary: The policy text appears to introduce a new operational requirement.
-      severity: medium
-      confidence: 0.76
+      rule_type: single_signal_match
       match:
-        keywords: ["must", "required", "shall", "new requirement", "obligation"]
-      evidence:
+        any_keywords: [must, required, shall, new requirement, obligation]
+      finding_template:
+        title: New policy requirement detected
+        summary: The policy text appears to introduce a new operational requirement.
+        severity: medium
+        confidence: 0.76
+      evidence_template:
         include_excerpt: true
         include_sender: false
         why_it_matters: New requirements should be captured before teams assume current controls are sufficient.
-      action:
+      action_template:
         type: save_note
         title: Save requirement review note
         summary: Record a local note for compliance owner review.
@@ -48,17 +55,19 @@ demo_pack:
         application_action: record_approved_action
         application_path: actions/policy-monitor.md
     - id: penalty
-      title: Penalty or enforcement risk detected
-      summary: The policy text references penalties, fines, or enforcement.
-      severity: high
-      confidence: 0.83
+      rule_type: single_signal_match
       match:
-        keywords: ["penalty", "fine", "enforcement", "sanction", "violation"]
-      evidence:
+        any_keywords: [penalty, fine, enforcement, sanction, violation]
+      finding_template:
+        title: Penalty or enforcement risk detected
+        summary: The policy text references penalties, fines, or enforcement.
+        severity: high
+        confidence: 0.83
+      evidence_template:
         include_excerpt: true
         include_sender: false
         why_it_matters: Penalty language increases risk and should route to a human reviewer before downstream action.
-      action:
+      action_template:
         type: create_task_stub
         title: Assign enforcement impact review
         summary: Save a local enforcement-risk review note.
@@ -66,23 +75,31 @@ demo_pack:
         application_action: record_approved_action
         application_path: actions/policy-monitor.md
     - id: compliance_impact
-      title: Compliance impact detected
-      summary: The update may affect internal compliance operations.
-      severity: medium
-      confidence: 0.73
+      rule_type: single_signal_match
       match:
-        keywords: ["compliance", "privacy", "audit", "reporting", "controls"]
-      evidence:
+        any_keywords: [compliance, privacy, audit, reporting, controls]
+      finding_template:
+        title: Compliance impact detected
+        summary: The update may affect internal compliance operations.
+        severity: medium
+        confidence: 0.73
+      evidence_template:
         include_excerpt: true
         include_sender: false
         why_it_matters: Compliance-impact signals need a durable evidence packet before owners decide whether to act.
-      action:
+      action_template:
         type: record_only
         title: Save compliance impact note
         summary: Record a local compliance impact note for later audit.
         target_label: Compliance impact note
         application_action: record_approved_action
         application_path: actions/policy-monitor.md
+  approval_defaults:
+    required_role: pm
+  dashboard:
+    inbox_title: Policy Exceptions
+    subject_label: Policy
+    action_label: Review action
   sample_signals:
     - group_id: policy-demo-feed
       signal_type: policy_update

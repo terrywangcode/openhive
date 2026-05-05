@@ -1,25 +1,32 @@
-demo_pack:
+operational_pack:
+  schema_version: operational_pack.v1
   id: customer_signal_triage
+  version: 1.0.0
   display_name: Customer Signal Triage
-  inbox_title: Customer Exceptions
-  subject_label: Customer
-  action_label: Suggested action
-  signal_sources:
-    - type: local_chat
-      label: Customer group signal
-  exception_rules:
+  description: Detect authorized customer conversation signals that need governed owner follow-up.
+  source_requirements:
+    - capability: group_message.read
+      recommended_connectors: [feishu.group_message.source, fixture.source]
+    - capability: local_chat.read
+      recommended_connectors: [fixture.source]
+  entity_requirements:
+    - entity_type: customer
+      required: false
+  rules:
     - id: churn_risk
-      title: Renewal or churn risk detected
-      summary: A customer indicates renewal or expansion risk that needs owner follow-up.
-      severity: high
-      confidence: 0.86
+      rule_type: single_signal_match
       match:
-        keywords: ["cancel", "churn", "not renew", "renewal", "pause expansion", "refund"]
-      evidence:
+        any_keywords: [cancel, churn, not renew, renewal, pause expansion, refund]
+      finding_template:
+        title: Renewal or churn risk detected
+        summary: A customer indicates renewal or expansion risk that needs owner follow-up.
+        severity: high
+        confidence: 0.86
+      evidence_template:
         include_excerpt: true
         include_sender: true
         why_it_matters: Renewal risk should be reviewed before the account owner misses the promised follow-up window.
-      action:
+      action_template:
         type: notify_owner
         title: Notify CSM and create escalation note
         summary: Record an approved escalation note for the customer owner to follow up before renewal.
@@ -30,17 +37,19 @@ demo_pack:
           owner_role: CSM
           next_step: Prepare follow-up plan before renewal.
     - id: complaint
-      title: Escalated customer complaint detected
-      summary: A customer complaint indicates dissatisfaction that needs a response owner.
-      severity: medium
-      confidence: 0.78
+      rule_type: single_signal_match
       match:
-        keywords: ["angry", "complaint", "unacceptable", "broken", "frustrated"]
-      evidence:
+        any_keywords: [angry, complaint, unacceptable, broken, frustrated]
+      finding_template:
+        title: Escalated customer complaint detected
+        summary: A customer complaint indicates dissatisfaction that needs a response owner.
+        severity: medium
+        confidence: 0.78
+      evidence_template:
         include_excerpt: true
         include_sender: true
         why_it_matters: Complaints need prompt owner review so support and account teams do not work from stale context.
-      action:
+      action_template:
         type: create_task_stub
         title: Create support escalation note
         summary: Save a local support escalation stub for human assignment.
@@ -48,17 +57,19 @@ demo_pack:
         application_action: record_approved_action
         application_path: actions/customer-signal-triage.md
     - id: compliance_sensitive_question
-      title: Compliance-sensitive customer question
-      summary: The signal asks about regulated, security, or contractual handling.
-      severity: high
-      confidence: 0.82
+      rule_type: single_signal_match
       match:
-        keywords: ["compliance", "audit", "contract", "security review", "data retention"]
-      evidence:
+        any_keywords: [compliance, audit, contract, security review, data retention]
+      finding_template:
+        title: Compliance-sensitive customer question
+        summary: The signal asks about regulated, security, or contractual handling.
+        severity: high
+        confidence: 0.82
+      evidence_template:
         include_excerpt: true
         include_sender: true
         why_it_matters: Compliance-sensitive questions need approved handling before anyone sends an authoritative answer.
-      action:
+      action_template:
         type: draft_reply
         title: Draft safe review handoff
         summary: Record a local draft handoff for the account and compliance owners.
@@ -66,17 +77,19 @@ demo_pack:
         application_action: record_approved_action
         application_path: actions/customer-signal-triage.md
     - id: repeated_bug_report
-      title: Repeated bug report detected
-      summary: The signal indicates a recurring defect that may need product/engineering triage.
-      severity: medium
-      confidence: 0.74
+      rule_type: single_signal_match
       match:
-        keywords: ["again", "still failing", "same bug", "repeated", "keeps happening"]
-      evidence:
+        any_keywords: [again, still failing, same bug, repeated, keeps happening]
+      finding_template:
+        title: Repeated bug report detected
+        summary: The signal indicates a recurring defect that may need product/engineering triage.
+        severity: medium
+        confidence: 0.74
+      evidence_template:
         include_excerpt: true
         include_sender: true
         why_it_matters: Repeated reports are evidence for prioritization and should not be buried in chat history.
-      action:
+      action_template:
         type: create_task_stub
         title: Record product triage note
         summary: Save a local product triage note with the source excerpt.
@@ -84,23 +97,31 @@ demo_pack:
         application_action: record_approved_action
         application_path: actions/customer-signal-triage.md
     - id: unresolved_promise
-      title: Unresolved promise or deadline risk
-      summary: A customer references an expected follow-up that appears time-sensitive.
-      severity: high
-      confidence: 0.8
+      rule_type: single_signal_match
       match:
-        keywords: ["promised", "by Friday", "next week", "deadline", "before renewal"]
-      evidence:
+        any_keywords: [promised, by Friday, next week, deadline, before renewal]
+      finding_template:
+        title: Unresolved promise or deadline risk
+        summary: A customer references an expected follow-up that appears time-sensitive.
+        severity: high
+        confidence: 0.8
+      evidence_template:
         include_excerpt: true
         include_sender: true
         why_it_matters: Open promises need visible ownership before they become trust or renewal issues.
-      action:
+      action_template:
         type: save_note
         title: Save owner follow-up note
         summary: Record a local follow-up note for the human owner to verify and assign.
         target_label: Owner follow-up
         application_action: record_approved_action
         application_path: actions/customer-signal-triage.md
+  approval_defaults:
+    required_role: pm
+  dashboard:
+    inbox_title: Customer Exceptions
+    subject_label: Customer
+    action_label: Suggested action
   sample_signals:
     - group_id: customer-demo-room
       signal_type: local_chat

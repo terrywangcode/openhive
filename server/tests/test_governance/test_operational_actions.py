@@ -177,17 +177,28 @@ def test_operational_action_read_parser_degrades_for_malformed_metadata() -> Non
     assert parsed.reason
 
 
-def test_operational_pack_loader_compat_reads_existing_demo_pack() -> None:
+def test_builtin_customer_signal_triage_pack_uses_operational_pack_v1() -> None:
     pack = load_operational_pack("customer_signal_triage")
     demo_pack = operational_pack_to_demo_pack(pack)
     original = load_demo_pack("customer_signal_triage")
 
     assert pack.schema_version == OPERATIONAL_PACK_SCHEMA
+    assert pack.version == "1.0.0"
     assert pack.id == original.id
     assert pack.dashboard.inbox_title == original.inbox_title
     assert [rule.id for rule in pack.rules] == [rule.id for rule in original.exception_rules]
     assert demo_pack.exception_rules[0].match.keywords == original.exception_rules[0].match.keywords
     assert demo_pack.exception_rules[0].action.application_path == "actions/customer-signal-triage.md"
+    assert pack.sample_signals[0].subject_label == "Acme Retail"
+
+
+def test_builtin_policy_monitor_pack_uses_operational_pack_v1() -> None:
+    pack = load_operational_pack("policy_monitor")
+
+    assert pack.schema_version == OPERATIONAL_PACK_SCHEMA
+    assert pack.version == "1.0.0"
+    assert [rule.id for rule in pack.rules] == ["deadline", "new_requirement", "penalty", "compliance_impact"]
+    assert pack.sample_signals[0].subject_kind == "policy"
 
 
 def test_operational_pack_loader_reads_v1_pack_fixture(tmp_path) -> None:
