@@ -551,6 +551,36 @@ async def test_get_project_detail_admin_can_access_any():
 
 
 @pytest.mark.asyncio
+async def test_get_project_detail_defaults_unknown_group_type_instead_of_500():
+    """Unexpected runtime group_type values must not break project detail rendering."""
+    project = _make_project(pm_user_id="ou_other_pm")
+    agent = _make_agent()
+    group = _make_group(group_type="external_proof")
+    change = _make_change()
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result([project]),  # project lookup
+        _scalar_result([agent]),  # agents
+        _scalar_result([group]),  # scouts
+        _scalar_result([]),  # extension assignments
+        _scalar_result([change]),  # changes
+    ]
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_admin", "role": "admin"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: _FAKE_WORKSPACE
+
+    client = TestClient(app)
+    resp = client.get("/api/projects/proj1")
+
+    assert resp.status_code == 200
+    assert resp.json()["scouts"][0]["group_type"] == "internal"
+
+
+@pytest.mark.asyncio
 async def test_get_project_detail_allows_archived_read_only_inspection(tmp_path: Path):
     """Archived projects remain readable for project detail inspection."""
     project = _make_project(status="archived")

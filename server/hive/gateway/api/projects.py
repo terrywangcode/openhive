@@ -750,7 +750,8 @@ def _serialize_agent_status(value: object) -> _AgentStatusLiteral:
 def _serialize_group_type(value: object) -> _GroupType:
     if value in {"internal", "client"}:
         return cast(_GroupType, value)
-    raise ValueError(f"Unsupported group type: {value!r}")
+    logger.warning("projects.unsupported_group_type_defaulted", group_type=value, default="internal")
+    return "internal"
 
 
 def _serialize_signal_severity(value: object) -> _SignalSeverity:
