@@ -166,7 +166,7 @@ from hive.connectors.installations import (
     ConnectorTargetBindingCreate,
     ConnectorTargetBindingUpdate,
 )
-from hive.connectors.local_record import build_default_connector_registry
+from hive.connectors.composition import build_default_connector_registry
 from hive.connectors.models import (
     ConnectorDescriptor,
     ConnectorFactoryContext,

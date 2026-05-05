@@ -12,10 +12,10 @@ from typing import Literal, cast
 
 from packages.shared.api_types import JsonMap
 
+from hive.connectors.composition import build_default_connector_registry
 from hive.connectors.local_record import (
     LOCAL_RECORD_CONNECTOR_ID,
     LocalRecordConnector,
-    build_default_connector_registry,
     default_local_record_target_binding,
     render_business_action_record,
 )

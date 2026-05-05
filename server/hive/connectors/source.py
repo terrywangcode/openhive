@@ -10,6 +10,7 @@ from uuid import uuid4
 from packages.shared.api_types import JsonMap
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from hive.channels import ConversationKind, InboundMessage
 from hive.connectors.models import ConnectorDescriptor
 from hive.db.scoped import ScopedDB
 
@@ -112,6 +113,23 @@ class SignalSourceConnector(Protocol):
     connector_id: str
 
     def normalize(self, payload: Mapping[str, object]) -> list[NormalizedSignal]: ...
+
+
+class InboundMessageSourceConnector(Protocol):
+    """Optional source connector interface for provider-neutral gateway messages."""
+
+    connector_id: str
+
+    def normalize_inbound(
+        self,
+        *,
+        project_id: str,
+        message: InboundMessage,
+        source_binding_id: str | None = None,
+        group_display_name: str | None = None,
+        occurred_at: datetime | None = None,
+        metadata: Mapping[str, object] | None = None,
+    ) -> NormalizedSignal | None: ...
 
 
 class SourceSignalLoopService(Protocol):
@@ -217,6 +235,22 @@ class SourceBindingStore:
             if all(stored_ref.get(key) == value for key, value in external_ref.items()):
                 return binding
         return None
+
+    async def find_enabled_bindings_for_external_ref(
+        self,
+        *,
+        external_ref: Mapping[str, object],
+    ) -> list[dict[str, object]]:
+        """Return enabled bindings whose external ref contains the requested values."""
+        bindings = await self.list_bindings(enabled=True)
+        matched: list[dict[str, object]] = []
+        for binding in bindings:
+            stored_ref = binding.get("external_ref")
+            if not isinstance(stored_ref, Mapping):
+                continue
+            if all(stored_ref.get(key) == value for key, value in external_ref.items()):
+                matched.append(binding)
+        return matched
 
     async def update_binding(self, binding_id: str, request: SourceBindingUpdate) -> dict[str, object] | None:
         existing = await self.db.get_by_id("source_bindings", binding_id)
@@ -354,6 +388,41 @@ class FixtureSourceConnector:
     """Deterministic source connector for fixture-backed tests and demos."""
 
     connector_id = FIXTURE_SOURCE_CONNECTOR_ID
+
+    def normalize_inbound(
+        self,
+        *,
+        project_id: str,
+        message: InboundMessage,
+        source_binding_id: str | None = None,
+        group_display_name: str | None = None,
+        occurred_at: datetime | None = None,
+        metadata: Mapping[str, object] | None = None,
+    ) -> NormalizedSignal | None:
+        if message.provider != "fixture" or message.conversation_kind != ConversationKind.GROUP:
+            return None
+        if not message.message_id or not message.text.strip():
+            return None
+        return NormalizedSignal(
+            project_id=project_id,
+            source_connector_id=self.connector_id,
+            source_binding_id=source_binding_id,
+            provider="fixture",
+            source_event_id=message.message_id,
+            source_thread_id=message.chat_id,
+            occurred_at=occurred_at or datetime.now(UTC),
+            actor=SignalActor(actor_id=message.sender_id, display_name=message.sender_name, actor_type="user"),
+            conversation=SignalConversation(
+                conversation_id=message.chat_id,
+                display_name=group_display_name,
+                conversation_type="group",
+                provider="fixture",
+            ),
+            raw_text=message.text,
+            normalized_text=_normalize_text(message.text),
+            source_type="group_message",
+            metadata={"group_binding_id": source_binding_id, **dict(metadata or {})},
+        )
 
     def normalize(self, payload: Mapping[str, object]) -> list[NormalizedSignal]:
         return [

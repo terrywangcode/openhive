@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from hive.channels import ConversationKind, InboundMessage
+from hive.connectors.source import FIXTURE_SOURCE_CONNECTOR_ID
 from hive.gateway.feishu import FeishuMessage
 from hive.gateway.router import _record_deterministic_group_signal, route_message
 
@@ -423,6 +424,45 @@ async def test_deterministic_group_signal_uses_enabled_source_binding(deps):
     assert signal["extra"]["source_binding_id"] == "source_binding_1"
     assert signal["extra"]["pack_ids"] == ["customer_signal_triage"]
     assert event["source_binding_id"] == "source_binding_1"
+
+
+@pytest.mark.asyncio
+async def test_deterministic_group_signal_uses_provider_neutral_fixture_source(deps):
+    db = _DeterministicIngestDB()
+    db.rows["source_bindings"].append(
+        {
+            "id": "fixture_source_binding_1",
+            "project_id": "proj_test",
+            "connector_id": FIXTURE_SOURCE_CONNECTOR_ID,
+            "source_type": "group_message",
+            "external_ref": {"conversation_id": "fixture_room_001"},
+            "display_name": "Fixture group",
+            "pack_ids": ["market_intelligence"],
+            "entity_hint_config": {},
+            "enabled": True,
+        }
+    )
+
+    with patch("hive.db.scoped.ScopedDB", return_value=db):
+        await _record_deterministic_group_signal(
+            msg=InboundMessage(
+                provider="fixture",
+                conversation_kind=ConversationKind.GROUP,
+                conversation_id="fixture_room_001",
+                message_id="fixture_msg_1",
+                sender_id="fixture_user",
+                sender_display_name="Fixture User",
+                text="Competitor launch signal.",
+            ),
+            group_row=_group_row(chat_id="fixture_room_001"),
+            session_factory=deps["session_factory"],
+        )
+
+    assert len(db.rows["signal_queue"]) == 1
+    assert len(db.rows["normalized_source_events"]) == 1
+    assert db.rows["signal_queue"][0]["extra"]["source_connector_id"] == FIXTURE_SOURCE_CONNECTOR_ID
+    assert db.rows["signal_queue"][0]["extra"]["source_binding_id"] == "fixture_source_binding_1"
+    assert db.rows["normalized_source_events"][0]["provider"] == "fixture"
 
 
 @pytest.mark.asyncio

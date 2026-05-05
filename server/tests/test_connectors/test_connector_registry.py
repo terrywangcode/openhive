@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from hive.connectors.composition import build_default_connector_registry
 from hive.connectors.feishu_source import FEISHU_GROUP_MESSAGE_SOURCE_CONNECTOR_ID
 from hive.connectors.fixture_action import (
     FIXTURE_EXTERNAL_ACTION_CAPABILITY_ID,
@@ -21,7 +22,6 @@ from hive.connectors.local_record import (
     LOCAL_RECORD_ALLOWED_ACTION,
     LOCAL_RECORD_CAPABILITY_ID,
     LOCAL_RECORD_CONNECTOR_ID,
-    build_default_connector_registry,
     default_local_record_target_binding,
 )
 from hive.connectors.models import ConnectorFactoryContext, ConnectorTargetBinding

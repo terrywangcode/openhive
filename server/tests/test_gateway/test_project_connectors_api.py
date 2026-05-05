@@ -8,11 +8,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from hive.connectors.composition import build_default_connector_registry
 from hive.connectors.local_record import (
     LOCAL_RECORD_ALLOWED_ACTION,
     LOCAL_RECORD_CAPABILITY_ID,
     LOCAL_RECORD_CONNECTOR_ID,
-    build_default_connector_registry,
 )
 from hive.connectors.models import ConnectorTargetBinding
 from hive.db.models import Project

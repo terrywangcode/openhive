@@ -287,6 +287,38 @@ async def test_source_binding_store_finds_enabled_binding_by_external_ref() -> N
 
 
 @pytest.mark.asyncio
+async def test_source_binding_store_finds_enabled_bindings_provider_neutrally() -> None:
+    db = FakeScopedDB()
+    store = SourceBindingStore(db)  # type: ignore[arg-type]
+    await store.create_binding(
+        SourceBindingCreate(
+            binding_id="binding_a",
+            connector_id=FEISHU_GROUP_MESSAGE_SOURCE_CONNECTOR_ID,
+            source_type="group_message",
+            external_ref={"chat_id": "oc_group_1"},
+            display_name="Feishu group",
+        )
+    )
+    await store.create_binding(
+        SourceBindingCreate(
+            binding_id="binding_b",
+            connector_id="fixture.source",
+            source_type="group_message",
+            external_ref={"conversation_id": "oc_group_1"},
+            display_name="Fixture group",
+        )
+    )
+
+    chat_matches = await store.find_enabled_bindings_for_external_ref(external_ref={"chat_id": "oc_group_1"})
+    conversation_matches = await store.find_enabled_bindings_for_external_ref(
+        external_ref={"conversation_id": "oc_group_1"}
+    )
+
+    assert [row["id"] for row in chat_matches] == ["binding_a"]
+    assert [row["id"] for row in conversation_matches] == ["binding_b"]
+
+
+@pytest.mark.asyncio
 async def test_source_binding_store_rejects_secret_like_external_ref() -> None:
     db = FakeScopedDB()
 

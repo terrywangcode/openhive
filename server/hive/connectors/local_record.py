@@ -14,7 +14,6 @@ from hive.connectors.models import (
     ConnectorDescriptor,
     ConnectorTargetBinding,
 )
-from hive.connectors.registry import ConnectorRegistry
 
 LOCAL_RECORD_CONNECTOR_ID = "local_record"
 LOCAL_RECORD_CAPABILITY_ID = "local_record.action"
@@ -188,35 +187,6 @@ def default_local_record_target_binding(project_id: str) -> ConnectorTargetBindi
         credential_ref=None,
         enabled=True,
     )
-
-
-def build_default_connector_registry() -> ConnectorRegistry:
-    """Build a registry with built-in scenario-agnostic connectors."""
-    from hive.connectors.feishu_source import (
-        FEISHU_GROUP_MESSAGE_SOURCE_DESCRIPTOR,
-        FeishuGroupMessageSourceConnector,
-    )
-    from hive.connectors.fixture_action import (
-        FIXTURE_EXTERNAL_ACTION_DESCRIPTOR,
-        fixture_external_action_factory,
-    )
-    from hive.connectors.fixture_publish import FIXTURE_PUBLISH_DESCRIPTOR, fixture_publish_factory
-    from hive.connectors.source import FIXTURE_SOURCE_DESCRIPTOR, FixtureSourceConnector
-
-    registry = ConnectorRegistry()
-    registry.register_source_connector(FEISHU_GROUP_MESSAGE_SOURCE_DESCRIPTOR, FeishuGroupMessageSourceConnector)
-    registry.register_source_connector(FIXTURE_SOURCE_DESCRIPTOR, FixtureSourceConnector)
-    registry.register_action_connector(
-        LOCAL_RECORD_DESCRIPTOR,
-        lambda context: LocalRecordConnector(
-            project_id=context.project_id,
-            workspace=context.workspace,
-            target_binding=context.target_binding,
-        ),
-    )
-    registry.register_action_connector(FIXTURE_EXTERNAL_ACTION_DESCRIPTOR, fixture_external_action_factory)
-    registry.register_action_connector(FIXTURE_PUBLISH_DESCRIPTOR, fixture_publish_factory)
-    return registry
 
 
 def render_business_action_record(

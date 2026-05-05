@@ -593,7 +593,7 @@ async def _route_group(
         )
         return  # Drop silently; PM notification is a Phase 2 enhancement
 
-    if msg.provider == "feishu" and msg.message_id:
+    if msg.message_id:
         await _record_deterministic_group_signal(
             msg=msg.model_copy(update={"text": _text_for_scout}),
             group_row=group_row,
