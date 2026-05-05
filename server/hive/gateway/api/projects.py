@@ -166,7 +166,12 @@ from hive.connectors.installations import (
     ConnectorTargetBindingUpdate,
 )
 from hive.connectors.local_record import build_default_connector_registry
-from hive.connectors.models import ConnectorDescriptor, ConnectorTargetBinding
+from hive.connectors.models import (
+    ConnectorDescriptor,
+    ConnectorFactoryContext,
+    ConnectorTargetBinding,
+    OutcomeSyncConnector,
+)
 from hive.connectors.registry import ConnectorRegistryError
 from hive.connectors.source import (
     SourceBindingCreate,
@@ -1466,6 +1471,23 @@ def _serialize_connector_target_binding(binding: ConnectorTargetBinding) -> Conn
         credential_ref=binding.credential_ref,
         enabled=binding.enabled,
     )
+
+
+def _execution_target_binding_id(row: Mapping[str, object]) -> str | None:
+    result = row.get("result")
+    if isinstance(result, Mapping):
+        target_binding_id = result.get("target_binding_id")
+        if isinstance(target_binding_id, str) and target_binding_id.strip():
+            return target_binding_id.strip()
+
+    dry_run_result = row.get("dry_run_result")
+    if isinstance(dry_run_result, Mapping):
+        preview = dry_run_result.get("redacted_payload_preview")
+        if isinstance(preview, Mapping):
+            target_binding_id = preview.get("target_binding_id")
+            if isinstance(target_binding_id, str) and target_binding_id.strip():
+                return target_binding_id.strip()
+    return None
 
 
 def _serialize_source_binding_row(row: Mapping[str, object]) -> SourceBindingRecord:
@@ -3016,7 +3038,13 @@ async def record_project_operational_execution_outcome(
     session: AsyncSession = Depends(get_db_session),
 ):
     """Record a manual outcome for an execution without connector status sync."""
-    await _get_project_for_user(project_id, current_user, session)
+    await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Operational outcome update",
+    )
     actor_id = request.observed_by or str(current_user.get("user_id") or current_user.get("username") or "")
     outcome_store = _build_operational_outcome_store(project_id=project_id, session=session)
     try:
@@ -3034,6 +3062,78 @@ async def record_project_operational_execution_outcome(
         )
     except OperationalOutcomeError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return _serialize_operational_outcome_row(row)
+
+
+@router.post(
+    "/{project_id}/operational-executions/{execution_id}/outcome/sync",
+    response_model=OperationalOutcomeRecord,
+)
+async def sync_project_operational_execution_outcome(
+    project_id: str,
+    execution_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
+):
+    """Sync an execution outcome through its connector status hook."""
+    await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Operational outcome sync",
+    )
+    execution_id_int = _required_project_api_int(execution_id, "execution id")
+    outcome_store = _build_operational_outcome_store(project_id=project_id, session=session)
+    execution = await outcome_store.db.get_by_id("operational_action_executions", execution_id_int)
+    if execution is None:
+        raise HTTPException(status_code=404, detail="Execution not found")
+
+    connector_id = str(execution.get("connector_id") or "")
+    registry = build_default_connector_registry()
+    try:
+        descriptor = registry.get_descriptor(connector_id)
+    except ConnectorRegistryError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not descriptor.supports_status_sync:
+        raise HTTPException(status_code=400, detail=f"Connector {connector_id!r} does not support outcome sync.")
+
+    target_binding_id = _execution_target_binding_id(execution)
+    if target_binding_id is None:
+        raise HTTPException(status_code=400, detail="Execution is missing an outcome-sync target binding.")
+    installation_store = _build_connector_installation_store(project_id=project_id, session=session)
+    target_binding = await installation_store.get_target_binding(target_binding_id)
+    if target_binding is None or not target_binding.enabled:
+        raise HTTPException(status_code=400, detail="Enabled connector target binding required for outcome sync.")
+    if target_binding.connector_id != connector_id:
+        raise HTTPException(status_code=400, detail="Connector target binding does not match execution connector.")
+
+    try:
+        connector = registry.create_action_connector(
+            connector_id,
+            ConnectorFactoryContext(
+                project_id=project_id,
+                workspace=workspace,
+                target_binding=target_binding,
+            ),
+        )
+    except ConnectorRegistryError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    sync_outcome = getattr(connector, "sync_outcome", None)
+    if not callable(sync_outcome):
+        raise HTTPException(status_code=400, detail=f"Connector {connector_id!r} has no outcome sync hook.")
+
+    try:
+        row = await outcome_store.sync_execution_outcome(
+            execution_id=execution_id_int,
+            connector=cast(OutcomeSyncConnector, connector),
+            target_binding_id=target_binding.binding_id,
+            credential_handle=target_binding.credential_ref,
+        )
+    except OperationalOutcomeError as exc:
+        status_code = 404 if "not found" in str(exc).lower() else 400
+        raise HTTPException(status_code=status_code, detail=str(exc)) from exc
     return _serialize_operational_outcome_row(row)
 
 

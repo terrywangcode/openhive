@@ -2993,6 +2993,14 @@ export const projectsApi = {
       body: request,
     }),
 
+  syncOperationalOutcome: (
+    id: string,
+    executionId: string,
+  ): Promise<OperationalOutcomeRecord> =>
+    apiClient.POST("/api/projects/{project_id}/operational-executions/{execution_id}/outcome/sync", {
+      params: { path: { project_id: id, execution_id: executionId } },
+    }),
+
   getOperationalActionSettings: (
     id: string,
   ): Promise<ProjectOperationalActionSettingsInfo> =>

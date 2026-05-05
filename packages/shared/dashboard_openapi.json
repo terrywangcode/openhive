@@ -18154,6 +18154,58 @@
         ]
       }
     },
+    "/api/projects/{project_id}/operational-executions/{execution_id}/outcome/sync": {
+      "post": {
+        "description": "Sync an execution outcome through its connector status hook.",
+        "operationId": "sync_project_operational_execution_outcome_api_projects__project_id__operational_executions__execution_id__outcome_sync_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "execution_id",
+            "required": true,
+            "schema": {
+              "title": "Execution Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationalOutcomeRecord"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sync Project Operational Execution Outcome",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/api/projects/{project_id}/operational-findings": {
       "get": {
         "description": "List first-class operational findings/exceptions for one project.",

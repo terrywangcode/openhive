@@ -668,6 +668,8 @@ async def test_get_project_detail_allows_archived_read_only_inspection(tmp_path:
             "/api/projects/proj1/operational-action-settings",
             {"enabled_pack_ids": ["customer_signal_triage"], "approval_required": True, "required_role": "pm"},
         ),
+        ("POST", "/api/projects/proj1/operational-executions/30/outcome", {"status": "resolved"}),
+        ("POST", "/api/projects/proj1/operational-executions/30/outcome/sync", None),
         (
             "POST",
             "/api/projects/proj1/connectors/source-bindings",
