@@ -17,6 +17,7 @@ describe("ProjectWorkspaceTabs", () => {
     expect(screen.getByRole("link", { name: "Action Inbox" })).toHaveAttribute("href", "/projects/proj-001/action-inbox");
     expect(screen.getByRole("link", { name: "Skill Evolution" })).toHaveAttribute("href", "/projects/proj-001/skill-evolution");
     expect(screen.getByRole("link", { name: "Work Runs" })).toHaveAttribute("href", "/projects/proj-001/work-runs");
+    expect(screen.getByRole("link", { name: "Audit" })).toHaveAttribute("href", "/audit?scope=project&projectId=proj-001");
   });
 
   it("keeps the grouped console navigation non-sticky below the desktop breakpoint", () => {
@@ -36,6 +37,7 @@ describe("ProjectWorkspaceTabs", () => {
     expect(screen.queryByRole("link", { name: "Local Chat" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Skill Evolution" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Work Runs" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Audit" })).not.toBeInTheDocument();
     expect(screen.queryByText("Govern")).not.toBeInTheDocument();
   });
 });

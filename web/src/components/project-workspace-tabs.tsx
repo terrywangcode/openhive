@@ -44,6 +44,7 @@ export function ProjectWorkspaceTabs({
           { label: t("workspace.tabs.exceptions"), href: `${basePath}/action-inbox`, active: pathname.startsWith(`${basePath}/action-inbox`) || pathname.startsWith(`${basePath}/exceptions`) },
           { label: t("workspace.tabs.prompts"), href: `${basePath}/skill-evolution`, active: pathname.startsWith(`${basePath}/skill-evolution`) || pathname.startsWith(`${basePath}/prompts`) },
           { label: t("workspace.tabs.devTasks"), href: `${basePath}/work-runs`, active: pathname.startsWith(`${basePath}/work-runs`) || pathname.startsWith(`${basePath}/dev-tasks`) },
+          { label: t("workspace.tabs.audit"), href: `/audit?scope=project&projectId=${encodeURIComponent(projectId)}`, active: false },
         ],
       }]
       : []),
