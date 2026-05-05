@@ -149,10 +149,10 @@ describe("SessionDetailPage", () => {
     expect(screen.getAllByRole("link", { name: "Local Chat" }).some((link) => link.getAttribute("href") === "/projects/proj-123/local-chat")).toBe(true);
     expect(screen.getByText("session-1")).toBeInTheDocument();
     expect(screen.getAllByText("run-1").length).toBeGreaterThan(0);
-    expect(screen.getByRole("link", { name: "Audit" })).toHaveAttribute(
-      "href",
-      "/audit?scope=project&projectId=proj-123",
-    );
+    expect(
+      screen.getAllByRole("link", { name: "Audit" })
+        .some((link) => link.getAttribute("href") === "/audit?scope=project&projectId=proj-123"),
+    ).toBe(true);
   });
 
   it("loads older session messages on upward scroll instead of rendering the full transcript at once", async () => {

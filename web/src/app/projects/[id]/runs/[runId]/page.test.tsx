@@ -111,10 +111,10 @@ describe("ProjectRunDetailPage", () => {
       "/projects/proj-123/runs",
     );
     expect(screen.getAllByRole("link", { name: "Monitoring" }).some((link) => link.getAttribute("href") === "/projects/proj-123/usage")).toBe(true);
-    expect(screen.getByRole("link", { name: "Audit" })).toHaveAttribute(
-      "href",
-      "/audit?scope=project&projectId=proj-123",
-    );
+    expect(
+      screen.getAllByRole("link", { name: "Audit" })
+        .some((link) => link.getAttribute("href") === "/audit?scope=project&projectId=proj-123"),
+    ).toBe(true);
     expect(screen.getByText("Run Inspector")).toBeInTheDocument();
     expect(screen.getAllByText("run-1").length).toBeGreaterThan(0);
   });
