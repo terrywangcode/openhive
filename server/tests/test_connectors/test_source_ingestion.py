@@ -62,6 +62,14 @@ class FakeScopedDB:
         row.update(data)
 
 
+class FakeLoopService:
+    def __init__(self) -> None:
+        self.processed_signal_ids: list[int] = []
+
+    async def process_signal(self, signal_id: int) -> None:
+        self.processed_signal_ids.append(signal_id)
+
+
 def _feishu_message(message_id: str = "om_123", text: str = " Need help before renewal. ") -> InboundMessage:
     return InboundMessage(
         provider="feishu",
@@ -101,7 +109,8 @@ async def test_feishu_group_message_fixture_creates_normalized_signal() -> None:
     )
     assert signal is not None
 
-    result = await NormalizedSignalIngestionService(db).ingest(signal)
+    loop_service = FakeLoopService()
+    result = await NormalizedSignalIngestionService(db, loop_service=loop_service).ingest(signal)
 
     assert result.status == "created"
     assert result.signal_id == 200
@@ -118,6 +127,7 @@ async def test_feishu_group_message_fixture_creates_normalized_signal() -> None:
     assert signal_row["sender_id"] == "ou_user_1"
     assert signal_row["extra"]["source_binding_id"] == "binding_1"
     assert signal_row["extra"]["pack_ids"] == ["customer_signal_triage"]
+    assert loop_service.processed_signal_ids == [200]
 
 
 @pytest.mark.asyncio
@@ -125,7 +135,8 @@ async def test_duplicate_provider_message_id_is_idempotent() -> None:
     db = FakeScopedDB()
     db.rows["source_bindings"].append(_source_binding())
     connector = FeishuGroupMessageSourceConnector()
-    service = NormalizedSignalIngestionService(db)
+    loop_service = FakeLoopService()
+    service = NormalizedSignalIngestionService(db, loop_service=loop_service)
     first_signal = connector.normalize_inbound(
         project_id="proj1",
         message=_feishu_message(),
@@ -146,6 +157,7 @@ async def test_duplicate_provider_message_id_is_idempotent() -> None:
     assert duplicate.signal_id == first.signal_id
     assert len(db.rows["normalized_source_events"]) == 1
     assert len(db.rows["signal_queue"]) == 1
+    assert loop_service.processed_signal_ids == [200]
 
 
 @pytest.mark.asyncio

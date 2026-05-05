@@ -114,6 +114,12 @@ class SignalSourceConnector(Protocol):
     def normalize(self, payload: Mapping[str, object]) -> list[NormalizedSignal]: ...
 
 
+class SourceSignalLoopService(Protocol):
+    """Minimal loop hook used after a source signal is durably persisted."""
+
+    async def process_signal(self, signal_id: int) -> object: ...
+
+
 class SourceBindingCreate(BaseModel):
     """Typed request for binding a deterministic source connector to one project."""
 
@@ -241,8 +247,16 @@ class SourceBindingStore:
 class NormalizedSignalIngestionService:
     """Persist normalized source events and pack-processable signal rows via ScopedDB."""
 
-    def __init__(self, db: ScopedDB) -> None:
+    def __init__(
+        self,
+        db: ScopedDB,
+        *,
+        loop_service: SourceSignalLoopService | None = None,
+        trigger_loop: bool = True,
+    ) -> None:
         self.db = db
+        self.loop_service = loop_service
+        self.trigger_loop = trigger_loop
 
     async def ingest(self, signal: NormalizedSignal) -> NormalizedSignalIngestionResult:
         self._validate_scope(signal)
@@ -305,11 +319,23 @@ class NormalizedSignalIngestionService:
             extra=dict(signal.metadata),
             signal_id=signal_id,
         )
-        return NormalizedSignalIngestionResult(
+        result = NormalizedSignalIngestionResult(
             status="created",
             source_event_id=_required_int(event_row.get("id"), "source event id"),
             signal_id=signal_id,
         )
+        await self._trigger_loop(signal.project_id, signal_id)
+        return result
+
+    async def _trigger_loop(self, project_id: str, signal_id: int) -> None:
+        if not self.trigger_loop:
+            return
+        loop_service = self.loop_service
+        if loop_service is None:
+            from hive.governance.operational_loop import OperationalActionLoopService
+
+            loop_service = OperationalActionLoopService(project_id=project_id, db=self.db)
+        await loop_service.process_signal(signal_id)
 
     def _validate_scope(self, signal: NormalizedSignal) -> None:
         scope = getattr(self.db, "scope", None)
