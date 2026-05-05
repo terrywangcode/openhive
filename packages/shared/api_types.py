@@ -252,6 +252,11 @@ class ChangeDecisionRequest(BaseModel):
 
     approved: bool
     comment: str | None = Field(default=None, max_length=2000)
+    target_binding_id: str | None = Field(
+        default=None,
+        max_length=128,
+        description="Optional connector target binding to use when approving a governed business action.",
+    )
 
 
 class ChangeDecisionResult(BaseModel):

@@ -100,7 +100,10 @@ class FixturePublishConnector:
             raise OperationalExecutionError("Connector target binding capability is not allowed for fixture publish.")
         if not self.target_binding.enabled:
             raise OperationalExecutionError("Connector target binding is disabled.")
-        if request.action_type not in self.target_binding.allowed_actions:
+        if (
+            request.action_type not in self.target_binding.allowed_actions
+            and FIXTURE_PUBLISH_ALLOWED_ACTION not in self.target_binding.allowed_actions
+        ):
             raise OperationalExecutionError("Connector target binding does not allow fixture publish action.")
         if request.target_binding_id != self.target_binding.binding_id:
             raise OperationalExecutionError("Execution request target binding does not match connector binding.")

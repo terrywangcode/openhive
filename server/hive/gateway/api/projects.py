@@ -2814,6 +2814,12 @@ async def review_project_change(
         except ConfigError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         _enforce_operational_action_review_policy(project_config=project_config, current_user=current_user)
+    target_binding = None
+    if request.approved and change.change_type == "business_action" and request.target_binding_id:
+        installation_store = _build_connector_installation_store(project_id=project_id, session=session)
+        target_binding = await installation_store.get_target_binding(request.target_binding_id)
+        if target_binding is None or not target_binding.enabled:
+            raise HTTPException(status_code=400, detail="Connector target binding is not available for approval.")
 
     @asynccontextmanager
     async def _session_factory():
@@ -2829,6 +2835,7 @@ async def review_project_change(
         approved=request.approved,
         approved_by=str(current_user["user_id"]),
         comment=request.comment,
+        target_binding=target_binding,
     )
 
     reviewed_result = await session.execute(

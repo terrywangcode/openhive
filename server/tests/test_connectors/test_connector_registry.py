@@ -253,6 +253,37 @@ async def test_fixture_external_connector_requires_explicit_target_binding(tmp_p
 
 
 @pytest.mark.asyncio
+async def test_publish_proposal_requires_explicit_target_binding_without_local_fallback(tmp_path: Path) -> None:
+    (tmp_path / "proj1").mkdir()
+    db = FakeScopedDB()
+    store = OperationalActionStore(db)  # type: ignore[arg-type]
+    metadata = _metadata()
+    metadata["proposed_action"]["type"] = "propose_publish_report"
+    metadata["proposed_action"]["payload"] = {
+        "artifact_kind": "report",
+        "requires_review_before_publish": True,
+        "requires_target_binding": True,
+    }
+
+    with pytest.raises(OperationalExecutionError, match="requires an explicit connector target binding"):
+        await OperationalActionExecutionService(
+            project_id="proj1",
+            workspace=tmp_path,
+            store=store,
+        ).execute_approved_change(
+            change_id=101,
+            description="Publish reviewed artifact",
+            metadata=metadata,
+            approved_by="pm@example.com",
+        )
+
+    execution = db.rows["operational_action_executions"][0]
+    assert execution["connector_id"] == "unresolved"
+    assert execution["status"] == "failed"
+    assert not (tmp_path / "proj1" / "actions" / "customer-signal-triage.md").exists()
+
+
+@pytest.mark.asyncio
 async def test_fixture_external_connector_executes_with_redacted_result_and_idempotency(tmp_path: Path) -> None:
     (tmp_path / "proj1").mkdir()
     db = FakeScopedDB()

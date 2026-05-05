@@ -275,6 +275,7 @@ export interface CapabilityBundleRecord {
 export interface ChangeDecisionRequest {
   approved: boolean;
   comment?: string | null;
+  target_binding_id?: string | null;
 }
 
 export interface ChangeDecisionResult {

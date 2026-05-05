@@ -100,9 +100,33 @@ class OperationalActionExecutionService:
             metadata=metadata,
             status="executing",
         )
-        connector_id = self.connector.connector_id if self.connector is not None else self._resolve_connector_id(
-            operational_action
-        )
+        try:
+            connector_id = self.connector.connector_id if self.connector is not None else self._resolve_connector_id(
+                operational_action
+            )
+        except OperationalExecutionError as exc:
+            connector_id = "unresolved"
+            idempotency_key = compute_business_action_idempotency_key(
+                project_id=self.project_id,
+                change_id=change_id,
+                connector_id=connector_id,
+                metadata=operational_action,
+            )
+            failed_execution = await self.store.create_execution(
+                proposal_id=materialized.proposal_id,
+                change_id=change_id,
+                connector_id=connector_id,
+                idempotency_key=idempotency_key,
+                status="queued",
+            )
+            await self._mark_execution_failed(
+                execution_id=_required_int(failed_execution.get("id"), "execution id"),
+                proposal_id=materialized.proposal_id,
+                change_id=change_id,
+                approved_by=approved_by,
+                error_detail=str(exc),
+            )
+            raise
         idempotency_key = compute_business_action_idempotency_key(
             project_id=self.project_id,
             change_id=change_id,
@@ -284,9 +308,13 @@ class OperationalActionExecutionService:
     def _resolve_connector_id(self, metadata: OperationalActionMetadata) -> str:
         if self.connector_id:
             return self.connector_id
+        if self.target_binding is not None:
+            return self.target_binding.connector_id
         payload_connector_id = metadata.proposed_action.payload.get("connector_id")
         if isinstance(payload_connector_id, str) and payload_connector_id.strip():
             return payload_connector_id.strip()
+        if metadata.proposed_action.payload.get("requires_target_binding") is True:
+            raise OperationalExecutionError("Operational action requires an explicit connector target binding.")
         return LOCAL_RECORD_CONNECTOR_ID
 
     def _resolve_target_binding(self, connector_id: str) -> ConnectorTargetBinding | None:

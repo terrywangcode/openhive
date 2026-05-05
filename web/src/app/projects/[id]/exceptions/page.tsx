@@ -24,6 +24,8 @@ const SEVERITY_TONES: Record<string, SeverityTone> = {
   medium: "warning",
   high: "danger",
 };
+const FIXTURE_PUBLISH_CONNECTOR_ID = "fixture.publish";
+const FIXTURE_PUBLISH_ALLOWED_ACTION = "publish_artifact";
 
 export default function ProjectExceptionsPage() {
   const params = useParams();
@@ -73,11 +75,22 @@ export default function ProjectExceptionsPage() {
   const selected = selectedDetail ?? selectedFromList;
 
   const reviewMutation = useMutation({
-    mutationFn: ({ proposal, approved }: { proposal: OperationalActionProposalRecord; approved: boolean }) => {
+    mutationFn: ({
+      proposal,
+      approved,
+      targetBindingId,
+    }: {
+      proposal: OperationalActionProposalRecord;
+      approved: boolean;
+      targetBindingId?: string;
+    }) => {
       if (!proposal.change_id) {
         throw new Error("Operational action is not linked to a governed change.");
       }
-      return projectsApi.reviewChange(projectId, proposal.change_id, { approved });
+      return projectsApi.reviewChange(projectId, proposal.change_id, {
+        approved,
+        ...(targetBindingId ? { target_binding_id: targetBindingId } : {}),
+      });
     },
     onMutate: () => setReviewError(null),
     onSuccess: async () => {
@@ -190,7 +203,11 @@ export default function ProjectExceptionsPage() {
                   archived={project.status === "archived"}
                   acting={reviewMutation.isPending}
                   actionError={reviewError}
-                  onApprove={() => reviewMutation.mutate({ proposal: selected, approved: true })}
+                  onApprove={(targetBindingId) => reviewMutation.mutate({
+                    proposal: selected,
+                    approved: true,
+                    targetBindingId,
+                  })}
                   onReject={() => reviewMutation.mutate({ proposal: selected, approved: false })}
                 />
               ) : (
@@ -348,7 +365,7 @@ function OperationalActionInspector({
   archived: boolean;
   acting: boolean;
   actionError: string | null;
-  onApprove: () => void;
+  onApprove: (targetBindingId?: string) => void;
   onReject: () => void;
 }) {
   const { language, t } = useDashboardLanguage();
@@ -359,7 +376,22 @@ function OperationalActionInspector({
   const auditEvents = proposal.audit_events ?? [];
   const change = proposalToChangeRecord(proposal, projectId);
   const reviewable = !!proposal.change_id && !archived;
+  const publishProposal = isPublishProposal(proposal);
   const canCreateWorkRun = !archived && proposal.status === "applied" && proposal.action_type.startsWith("start_work_run");
+  const { data: connectorSettings } = useQuery({
+    queryKey: ["project-connectors", projectId],
+    queryFn: () => projectsApi.getConnectors(projectId),
+    enabled: publishProposal && reviewable,
+  });
+  const fixturePublishBinding = (connectorSettings?.target_bindings ?? []).find((binding) => (
+    binding.connector_id === FIXTURE_PUBLISH_CONNECTOR_ID
+    && binding.enabled
+    && (
+      (binding.allowed_actions ?? []).includes(proposal.action_type)
+      || (binding.allowed_actions ?? []).includes(FIXTURE_PUBLISH_ALLOWED_ACTION)
+    )
+  ));
+  const canApprovePublish = reviewable && publishProposal && proposal.status === "pending" && !!fixturePublishBinding;
   const outcomeMutation = useMutation({
     mutationFn: (status: string) => {
       if (!proposal.latest_execution) {
@@ -464,6 +496,25 @@ function OperationalActionInspector({
                       ? workRunMutation.error.message
                       : t("exceptions.panel.startWorkRunFailed")}
                   </p>
+                ) : null}
+              </div>
+            ) : null}
+            {publishProposal ? (
+              <div className="mt-3 space-y-2">
+                <button
+                  type="button"
+                  className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-60"
+                  disabled={!canApprovePublish || acting}
+                  onClick={() => {
+                    if (fixturePublishBinding) {
+                      onApprove(fixturePublishBinding.binding_id);
+                    }
+                  }}
+                >
+                  {t("exceptions.panel.approvePublishFixture")}
+                </button>
+                {!canApprovePublish ? (
+                  <p className="text-xs leading-5 text-[var(--text-tertiary)]">{t("exceptions.panel.approvePublishFixtureDisabled")}</p>
                 ) : null}
               </div>
             ) : null}
@@ -573,11 +624,15 @@ function OperationalActionInspector({
         projectId={projectId}
         acting={acting}
         actionError={actionError}
-        onApprove={reviewable ? onApprove : undefined}
+        onApprove={reviewable ? () => onApprove() : undefined}
         onReject={reviewable ? onReject : undefined}
       />
     </div>
   );
+}
+
+function isPublishProposal(proposal: OperationalActionProposalRecord): boolean {
+  return proposal.payload?.requires_target_binding === true && proposal.action_type.startsWith("propose_publish");
 }
 
 function Panel({ title, children }: { title: string; children: ReactNode }) {

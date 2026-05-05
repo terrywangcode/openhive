@@ -1644,6 +1644,19 @@
               }
             ],
             "title": "Comment"
+          },
+          "target_binding_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional connector target binding to use when approving a governed business action.",
+            "title": "Target Binding Id"
           }
         },
         "required": [

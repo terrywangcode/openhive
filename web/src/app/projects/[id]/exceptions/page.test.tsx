@@ -14,6 +14,7 @@ vi.mock("next/navigation", () => ({
 const { projectsApi } = vi.hoisted(() => ({
   projectsApi: {
     get: vi.fn(),
+    getConnectors: vi.fn(),
     listOperationalActions: vi.fn(),
     getOperationalAction: vi.fn(),
     getOperationalActionWorkRunIntent: vi.fn(),
@@ -171,6 +172,27 @@ const marketIntelProposal: OperationalActionProposalRecord = {
 beforeEach(() => {
   vi.clearAllMocks();
   projectsApi.get.mockResolvedValue(project);
+  projectsApi.getConnectors.mockResolvedValue({
+    connectors: [],
+    installations: [],
+    target_bindings: [
+      {
+        binding_id: "fixture.publish.default",
+        project_id: "proj-123",
+        connector_id: "fixture.publish",
+        capability_id: "fixture.publish.create",
+        target_type: "fixture_publish_space",
+        target_ref: { channel: "fixture.default" },
+        display_name: "Fixture publish target",
+        allowed_actions: ["publish_artifact"],
+        approval_policy_ref: "default.business_action",
+        credential_ref: null,
+        enabled: true,
+      },
+    ],
+    source_bindings: [],
+    boundary_notes: [],
+  });
   projectsApi.listOperationalActions.mockResolvedValue(actionPage);
   projectsApi.getOperationalAction.mockResolvedValue({
     ...actionPage.items[0],
@@ -478,6 +500,43 @@ describe("ProjectExceptionsPage", () => {
       });
     });
     expect(screen.getByText("Work Run started: work-run-21")).toBeInTheDocument();
+  });
+
+  it("approves a publish proposal with an explicit fixture publish target binding", async () => {
+    const user = userEvent.setup();
+    const publishProposal: OperationalActionProposalRecord = {
+      ...marketIntelProposal,
+      proposal_id: "22",
+      change_id: "103",
+      action_type: "propose_publish_report",
+      status: "pending",
+      latest_execution: null,
+      latest_outcome: null,
+      payload: {
+        artifact_kind: "report",
+        publish_policy: "separate_approval_required",
+        requires_review_before_publish: true,
+        requires_target_binding: true,
+      },
+    };
+    projectsApi.listOperationalActions.mockResolvedValue({
+      total_count: 1,
+      items: [publishProposal],
+    });
+    projectsApi.getOperationalAction.mockResolvedValue(publishProposal);
+
+    renderWithClient(<ProjectExceptionsPage />);
+
+    await screen.findAllByText("Generate competitor launch brief");
+    await user.click(screen.getByRole("button", { name: "Approve via fixture publish binding" }));
+
+    await waitFor(() => {
+      expect(projectsApi.getConnectors).toHaveBeenCalledWith("proj-123");
+      expect(projectsApi.reviewChange).toHaveBeenCalledWith("proj-123", "103", {
+        approved: true,
+        target_binding_id: "fixture.publish.default",
+      });
+    });
   });
 });
 

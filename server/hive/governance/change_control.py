@@ -12,6 +12,7 @@ import structlog
 import yaml
 
 from hive.agent.scope import AgentScope
+from hive.connectors.models import ConnectorTargetBinding
 from hive.db.scoped import ScopedDB
 from hive.governance.operational_actions import OperationalActionSchemaError, validate_operational_action_metadata
 from hive.governance.operational_execution import (
@@ -459,6 +460,7 @@ class GovernedChangeService:
         approved: bool,
         approved_by: str,
         comment: str | None = None,
+        target_binding: ConnectorTargetBinding | None = None,
     ) -> ChangeReviewResult:
         row = await self.db.get_by_id("agent_changes", change_id)
         if row is None:
@@ -481,6 +483,7 @@ class GovernedChangeService:
                 change_id=change_id,
                 approved_by=approved_by,
                 comment=comment,
+                target_binding=target_binding,
             )
 
         if existing_status == "rejected":
@@ -533,6 +536,7 @@ class GovernedChangeService:
         change_id: int,
         approved_by: str,
         comment: str | None,
+        target_binding: ConnectorTargetBinding | None = None,
     ) -> ChangeReviewResult:
         metadata = _merge_review_metadata(
             row.get("proposal_metadata"),
@@ -556,6 +560,7 @@ class GovernedChangeService:
                     project_id=self.scope.project_id,
                     workspace=self._workspace,
                     store=self._operational_store,
+                    target_binding=target_binding,
                 ).execute_approved_change(
                     change_id=change_id,
                     description=description,
