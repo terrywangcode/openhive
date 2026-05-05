@@ -159,7 +159,10 @@ python3 scripts/validate.py full --profile release --include-live-backend --incl
 `--include-live-backend` expects a running backend server plus the release smoke
 environment such as `TEST_ADMIN_TOKEN`. The backend or all-scope release
 profile fails closed without this flag so the live-server lane cannot be
-treated as optional release proof.
+treated as optional release proof. Live validation subprocesses load repo-root
+`.env` values for missing environment keys without printing them, so operators
+can keep smoke credentials such as `TEST_ADMIN_TOKEN` and local URLs in `.env`;
+already exported shell variables take precedence.
 
 `--include-live-user-flow` adds the real browser-based activation, project
 creation, Keeper chat, dev-task approve/reject, and PM auth-denial flow from

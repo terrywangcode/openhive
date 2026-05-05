@@ -142,6 +142,7 @@ def test_include_live_backend_appends_live_api_checks() -> None:
     )
 
     assert _step_names(steps)[-2:] == ["Live API smoke", "Live backend integration smoke"]
+    assert all(step.load_repo_env for step in steps[-2:])
 
 
 def test_include_live_user_flow_appends_full_stack_acceptance_lane() -> None:
@@ -162,6 +163,79 @@ def test_include_live_user_flow_appends_full_stack_acceptance_lane() -> None:
     ]
     e2e_step = next(step for step in steps if step.name == "Frontend fixture-backed E2E regression")
     assert e2e_step.env == {"PLAYWRIGHT_REUSE_EXISTING_SERVER": "1"}
+    assert e2e_step.load_repo_env is True
+    assert steps[-1].load_repo_env is True
+
+
+def test_parse_env_line_supports_common_dotenv_forms() -> None:
+    assert validate._parse_env_line("DATABASE_URL=postgres://example") == (
+        "DATABASE_URL",
+        "postgres://example",
+    )
+    assert validate._parse_env_line("export TEST_ADMIN_TOKEN='token-value'") == (
+        "TEST_ADMIN_TOKEN",
+        "token-value",
+    )
+    assert validate._parse_env_line('HIVE_SANDBOX_URL="http://127.0.0.1:8091"') == (
+        "HIVE_SANDBOX_URL",
+        "http://127.0.0.1:8091",
+    )
+    assert validate._parse_env_line("# comment") is None
+    assert validate._parse_env_line("not valid") is None
+
+
+def test_run_step_loads_repo_env_without_overriding_process_env(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo_root = tmp_path / "repo"
+    repo_root.mkdir()
+    (repo_root / ".env").write_text(
+        "TEST_ADMIN_TOKEN=from-env-file\n"
+        "EXISTING_VALUE=from-env-file\n",
+        encoding="utf-8",
+    )
+    workdir = tmp_path / "work"
+    workdir.mkdir()
+    observed: dict[str, str | None] = {}
+
+    def _fake_repo_root() -> Path:
+        return repo_root
+
+    def _fake_run(
+        command: list[str],
+        *,
+        cwd: Path,
+        check: bool,
+        env: dict[str, str] | None,
+    ) -> object:
+        observed["token"] = None if env is None else env.get("TEST_ADMIN_TOKEN")
+        observed["existing"] = None if env is None else env.get("EXISTING_VALUE")
+        observed["explicit"] = None if env is None else env.get("STEP_ONLY")
+
+        class _Completed:
+            returncode = 0
+
+        return _Completed()
+
+    monkeypatch.setattr(validate, "_repo_root", _fake_repo_root)
+    monkeypatch.setattr(validate.subprocess, "run", _fake_run)
+    monkeypatch.setenv("EXISTING_VALUE", "from-process")
+
+    step = validate.ValidationStep(
+        name="Live API smoke",
+        command=["python", "script.py"],
+        cwd=workdir,
+        env={"STEP_ONLY": "from-step"},
+        load_repo_env=True,
+    )
+
+    assert validate._run_step(step) == 0
+    assert observed == {
+        "token": "from-env-file",
+        "existing": "from-process",
+        "explicit": "from-step",
+    }
 
 
 def test_release_profile_passes_scan_paths_to_trust_boundary_helper() -> None:

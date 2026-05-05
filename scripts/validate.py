@@ -20,6 +20,7 @@ class ValidationStep:
     command: list[str]
     cwd: Path
     env: dict[str, str] | None = None
+    load_repo_env: bool = False
 
 
 def _repo_root() -> Path:
@@ -31,6 +32,39 @@ def _backend_python(repo_root: Path) -> str:
     if candidate.exists():
         return str(candidate)
     return shutil.which("python3") or sys.executable
+
+
+def _parse_env_line(line: str) -> tuple[str, str] | None:
+    stripped = line.strip()
+    if not stripped or stripped.startswith("#"):
+        return None
+    if stripped.startswith("export "):
+        stripped = stripped.removeprefix("export ").strip()
+    if "=" not in stripped:
+        return None
+    key, raw_value = stripped.split("=", 1)
+    key = key.strip()
+    if not key or not (key[0].isalpha() or key[0] == "_"):
+        return None
+    if not all(char.isalnum() or char == "_" for char in key):
+        return None
+    value = raw_value.strip()
+    if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+        value = value[1:-1]
+    return key, value
+
+
+def _load_repo_env_file(repo_root: Path) -> dict[str, str]:
+    env_path = repo_root / ".env"
+    if not env_path.exists():
+        return {}
+    values: dict[str, str] = {}
+    for line in env_path.read_text(encoding="utf-8").splitlines():
+        parsed = _parse_env_line(line)
+        if parsed is not None:
+            key, value = parsed
+            values[key] = value
+    return values
 
 
 def _base_steps(repo_root: Path) -> tuple[list[ValidationStep], list[ValidationStep]]:
@@ -154,6 +188,7 @@ def _build_steps(
                 command=["npm", "run", "test:e2e"],
                 cwd=repo_root / "web",
                 env={"PLAYWRIGHT_REUSE_EXISTING_SERVER": "1"} if include_live_user_flow else None,
+                load_repo_env=include_live_user_flow,
             )
         )
     if profile == "release" and scope == "all":
@@ -171,6 +206,7 @@ def _build_steps(
                 name="Live API smoke",
                 command=[_backend_python(repo_root), "scripts/verify/api_smoke.py"],
                 cwd=repo_root,
+                load_repo_env=True,
             )
         )
         backend_python = _backend_python(repo_root)
@@ -179,6 +215,7 @@ def _build_steps(
                 name="Live backend integration smoke",
                 command=[backend_python, "-m", "pytest", "tests/test_e2e/", "-v", "--tb=short", "-m", "integration"],
                 cwd=repo_root / "server",
+                load_repo_env=True,
             )
         )
     if include_live_user_flow and scope == "all":
@@ -187,6 +224,7 @@ def _build_steps(
                 name="Live dashboard user-flow acceptance",
                 command=["node", "scripts/verify/live_user_flow_acceptance.mjs"],
                 cwd=repo_root,
+                load_repo_env=True,
             )
         )
     return steps
@@ -202,7 +240,14 @@ def _run_step(step: ValidationStep) -> int:
     print(f"\n==> {step.name}", flush=True)
     print(f"cwd: {display_cwd}", flush=True)
     print(f"cmd: {command_display}", flush=True)
-    env = None if step.env is None else {**os.environ, **step.env}
+    env = None
+    if step.load_repo_env or step.env is not None:
+        env = dict(os.environ)
+        if step.load_repo_env:
+            for key, value in _load_repo_env_file(_repo_root()).items():
+                env.setdefault(key, value)
+        if step.env is not None:
+            env.update(step.env)
     completed = subprocess.run(step.command, cwd=step.cwd, check=False, env=env)
     return completed.returncode
 
