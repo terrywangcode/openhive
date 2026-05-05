@@ -342,7 +342,7 @@ function ArchivedSettingsReadOnlySections({
             title={t("projectSettings.operationalActions.title")}
             description={t("projectSettings.operationalActions.description")}
             note={t("projectSettings.page.archivedOperationalActionsNote")}
-            actions={<ActionLink href={`/projects/${projectId}/exceptions`} variant="subtle">{t("workspace.tabs.exceptions")}</ActionLink>}
+            actions={<ActionLink href={`/projects/${projectId}/action-inbox`} variant="subtle">{t("workspace.tabs.exceptions")}</ActionLink>}
           />
           <ReadOnlySettingsSection
             id="project-connectors"

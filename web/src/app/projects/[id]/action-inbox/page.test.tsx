@@ -3,12 +3,12 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import ProjectExceptionsPage from "./page";
+import ProjectActionInboxPage from "./page";
 import type { OperationalActionProposalPage, OperationalActionProposalRecord, ProjectDetail } from "@/types/api";
 
 vi.mock("next/navigation", () => ({
   useParams: () => ({ id: "proj-123" }),
-  usePathname: () => "/projects/proj-123/exceptions",
+  usePathname: () => "/projects/proj-123/action-inbox",
 }));
 
 const { projectsApi } = vi.hoisted(() => ({
@@ -381,9 +381,9 @@ beforeEach(() => {
   });
 });
 
-describe("ProjectExceptionsPage", () => {
+describe("ProjectActionInboxPage", () => {
   it("renders operational evidence, policy, and approval controls", async () => {
-    renderWithClient(<ProjectExceptionsPage />);
+    renderWithClient(<ProjectActionInboxPage />);
 
     expect(await screen.findByRole("heading", { name: "Action Inbox" })).toBeInTheDocument();
     expect((await screen.findAllByText("Notify CSM and create escalation note")).length).toBeGreaterThan(0);
@@ -398,7 +398,7 @@ describe("ProjectExceptionsPage", () => {
 
   it("submits approval through the governed review API", async () => {
     const user = userEvent.setup();
-    renderWithClient(<ProjectExceptionsPage />);
+    renderWithClient(<ProjectActionInboxPage />);
 
     await screen.findAllByText("Notify CSM and create escalation note");
     await user.click(screen.getByRole("button", { name: "Approve change" }));
@@ -434,7 +434,7 @@ describe("ProjectExceptionsPage", () => {
       latest_outcome: null,
       audit_events: [],
     });
-    renderWithClient(<ProjectExceptionsPage />);
+    renderWithClient(<ProjectActionInboxPage />);
 
     expect((await screen.findAllByText("fixture.external_action")).length).toBeGreaterThan(0);
     expect(screen.getByText(/No outcome recorded yet/)).toBeInTheDocument();
@@ -452,7 +452,7 @@ describe("ProjectExceptionsPage", () => {
 
   it("syncs an execution outcome through the connector API helper", async () => {
     const user = userEvent.setup();
-    renderWithClient(<ProjectExceptionsPage />);
+    renderWithClient(<ProjectActionInboxPage />);
 
     expect(await screen.findByRole("button", { name: "Sync connector outcome" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Sync connector outcome" }));
@@ -490,7 +490,7 @@ describe("ProjectExceptionsPage", () => {
       latest_outcome: null,
       audit_events: [],
     });
-    renderWithClient(<ProjectExceptionsPage />);
+    renderWithClient(<ProjectActionInboxPage />);
 
     expect(await screen.findByRole("button", { name: "Retry execution" })).toBeInTheDocument();
     expect(screen.getByText("Attempt count")).toBeInTheDocument();
@@ -520,7 +520,7 @@ describe("ProjectExceptionsPage", () => {
       return Promise.resolve(primaryActionProposal);
     });
 
-    renderWithClient(<ProjectExceptionsPage />);
+    renderWithClient(<ProjectActionInboxPage />);
 
     expect(await screen.findByRole("heading", { name: "Action Inbox" })).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText("Pack"), "market_intelligence");
@@ -553,7 +553,7 @@ describe("ProjectExceptionsPage", () => {
     });
     projectsApi.getOperationalAction.mockResolvedValue(workRunProposal);
 
-    renderWithClient(<ProjectExceptionsPage />);
+    renderWithClient(<ProjectActionInboxPage />);
 
     await screen.findAllByText("Generate competitor launch brief");
     await user.click(screen.getByRole("button", { name: "Start Work Run" }));
@@ -598,7 +598,7 @@ describe("ProjectExceptionsPage", () => {
     });
     projectsApi.getOperationalAction.mockResolvedValue(publishProposal);
 
-    renderWithClient(<ProjectExceptionsPage />);
+    renderWithClient(<ProjectActionInboxPage />);
 
     await screen.findAllByText("Generate competitor launch brief");
     expect(screen.queryByRole("button", { name: "Approve change" })).not.toBeInTheDocument();

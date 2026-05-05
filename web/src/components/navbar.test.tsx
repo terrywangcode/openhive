@@ -107,7 +107,7 @@ describe("dashboard navigation helpers", () => {
     });
   });
 
-  it("returns product route context for governance aliases and compatibility routes", () => {
+  it("returns product route context for governance routes", () => {
     const baseContext = {
       parentLabel: "Projects",
       parentHref: "/projects",
@@ -116,11 +116,6 @@ describe("dashboard navigation helpers", () => {
     };
 
     expect(getRouteContext("/projects/proj-001/action-inbox")).toEqual({
-      label: "Action Inbox",
-      subtitle: "Review evidence-backed proposed actions, approve safe execution, and track outcomes.",
-      ...baseContext,
-    });
-    expect(getRouteContext("/projects/proj-001/exceptions")).toEqual({
       label: "Action Inbox",
       subtitle: "Review evidence-backed proposed actions, approve safe execution, and track outcomes.",
       ...baseContext,

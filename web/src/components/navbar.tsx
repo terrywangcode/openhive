@@ -286,7 +286,7 @@ export function getRouteContext(
       ...parentContext,
     };
   }
-  if (pathname.startsWith("/projects/") && (pathname.includes("/action-inbox") || pathname.includes("/exceptions"))) {
+  if (pathname.startsWith("/projects/") && pathname.includes("/action-inbox")) {
     return {
       label: translateDashboardText(language, "workspace.tabs.exceptions"),
       subtitle: translateDashboardText(language, "exceptions.page.subtitle"),
