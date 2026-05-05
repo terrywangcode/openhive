@@ -551,8 +551,11 @@ function OperationalActionInspector({
             <div className="space-y-2">
               <KeyValue label="Status" value={proposal.latest_execution.status} />
               <KeyValue label="Connector" value={proposal.latest_execution.connector_id} />
+              <KeyValue label="Attempt count" value={String(proposal.latest_execution.attempt_count ?? 0)} />
+              <KeyValue label="Target binding" value={executionTargetBindingLabel(proposal)} />
               <KeyValue label="External ref" value={externalRefLabel(proposal.latest_execution.external_ref)} />
               <KeyValue label="Affected paths" value={(proposal.latest_execution.affected_paths ?? []).join(", ") || "none"} />
+              <KeyValue label="Error detail" value={safeExecutionErrorDetail(proposal.latest_execution.error_detail)} />
               {canRetryExecution ? (
                 <div className="mt-3 space-y-2">
                   <button
@@ -778,6 +781,30 @@ function actionPreview(proposal: OperationalActionProposalRecord): string {
   const application = objectValue(payload.application);
   const path = stringValue(application.path);
   return path ? `record approved action at ${path}` : proposal.summary;
+}
+
+function executionTargetBindingLabel(proposal: OperationalActionProposalRecord): string {
+  const result = objectValue(proposal.latest_execution?.result);
+  const resultBinding = stringValue(result.target_binding_id);
+  if (resultBinding) {
+    return resultBinding;
+  }
+  const dryRun = objectValue(proposal.latest_execution?.dry_run_result);
+  const preview = objectValue(dryRun.redacted_payload_preview);
+  return stringValue(preview.target_binding_id);
+}
+
+function safeExecutionErrorDetail(value: unknown): string {
+  const text = stringValue(value);
+  if (!text) {
+    return "";
+  }
+  return looksSecretLike(text) ? "[redacted]" : text;
+}
+
+function looksSecretLike(value: string): boolean {
+  const lowered = value.toLowerCase();
+  return ["secret", "token", "apikey", "api_key", "sk_live", "sk-"].some((marker) => lowered.includes(marker));
 }
 
 function buildFilterOptions(proposals: OperationalActionProposalRecord[]): ActionInboxFilterOptions {

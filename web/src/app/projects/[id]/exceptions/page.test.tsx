@@ -493,6 +493,11 @@ describe("ProjectExceptionsPage", () => {
     renderWithClient(<ProjectExceptionsPage />);
 
     expect(await screen.findByRole("button", { name: "Retry execution" })).toBeInTheDocument();
+    expect(screen.getByText("Attempt count")).toBeInTheDocument();
+    expect(screen.getByText("Target binding")).toBeInTheDocument();
+    expect(screen.getByText("fixture.owner-task")).toBeInTheDocument();
+    expect(screen.getByText("Error detail")).toBeInTheDocument();
+    expect(screen.getByText("Fixture connector simulated retryable.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Retry execution" }));
 
     await waitFor(() => {
