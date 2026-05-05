@@ -102,6 +102,30 @@ def test_message_inbox_model_has_provider_neutral_identity_fields():
         assert _col(MessageInbox, name) is not None, f"MessageInbox is missing required field {name!r}."
 
 
+def test_operational_signal_pack_run_model_has_pack_scoped_ledger_fields():
+    """operational_signal_pack_runs must track signal processing per pack."""
+    from hive.db.models import OperationalSignalPackRun
+
+    for name in [
+        "project_id",
+        "signal_id",
+        "source_event_id",
+        "source_binding_id",
+        "pack_id",
+        "rule_id",
+        "status",
+        "ledger_key",
+        "dedupe_key",
+        "proposal_id",
+        "change_id",
+        "error_detail",
+    ]:
+        assert _col(OperationalSignalPackRun, name) is not None, (
+            f"OperationalSignalPackRun is missing required field {name!r}."
+        )
+    assert getattr(OperationalSignalPackRun, "extra") is not None
+
+
 def test_agent_session_summary_model_has_persisted_continuity_fields():
     """agent_session_summaries must be distinct from checkpoints and durable memory."""
     from hive.db.models import AgentSessionSummary

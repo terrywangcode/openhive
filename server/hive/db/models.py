@@ -277,6 +277,33 @@ class NormalizedSourceEvent(Base):
     )
 
 
+class OperationalSignalPackRun(Base):
+    __tablename__ = "operational_signal_pack_runs"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
+    signal_id = Column(BigInteger, nullable=False)
+    source_event_id = Column(BigInteger, nullable=True)
+    source_binding_id = Column(String(64), nullable=True)
+    pack_id = Column(String(128), nullable=False)
+    rule_id = Column(String(128), nullable=True)
+    status = Column(String(32), nullable=False)
+    ledger_key = Column(String(256), nullable=False)
+    dedupe_key = Column(String(256), nullable=True)
+    proposal_id = Column(BigInteger, nullable=True)
+    change_id = Column(BigInteger, nullable=True)
+    error_detail = Column(Text, nullable=True)
+    extra = Column("metadata", JSONB, nullable=False, default=dict)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("project_id", "ledger_key", name="uq_operational_signal_pack_runs_project_key"),
+        Index("idx_operational_signal_pack_runs_project_pack_status", "project_id", "pack_id", "status", "created_at"),
+        Index("idx_operational_signal_pack_runs_project_signal", "project_id", "signal_id"),
+    )
+
+
 # ---------------------------------------------------------------------------
 # connector installations / target bindings — project-scoped connector admin
 # ---------------------------------------------------------------------------

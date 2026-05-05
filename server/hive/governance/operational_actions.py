@@ -659,9 +659,23 @@ class OperationalActionRuleProcessor:
             skipped_duplicate_signal_ids=tuple(duplicate_ids),
         )
 
-    async def process_operational_pack(self, pack: OperationalPackConfig) -> OperationalActionProcessingResult:
+    async def process_operational_pack(
+        self,
+        pack: OperationalPackConfig,
+        *,
+        signal_ids: Iterable[int] | None = None,
+        mark_signals_processed: bool = True,
+    ) -> OperationalActionProcessingResult:
         """Process deterministic operational_pack.v1 rules without model calls."""
-        signals = await self.db.query("signal_queue", processed=False)
+        explicit_signal_ids = set(signal_ids) if signal_ids is not None else None
+        if explicit_signal_ids is None:
+            signals = await self.db.query("signal_queue", processed=False)
+        else:
+            signals = [
+                row
+                for row in await self.db.query("signal_queue")
+                if _required_int(row.get("id"), "signal id") in explicit_signal_ids
+            ]
         all_signals = (
             await self.db.query("signal_queue")
             if any(rule.rule_type == "trend_baseline" for rule in pack.rules)
@@ -808,13 +822,14 @@ class OperationalActionRuleProcessor:
             else:
                 continue
 
-        for signal_id in sorted(processed_ids):
-            await self.db.update_one(
-                "signal_queue",
-                signal_id,
-                processed=True,
-                processed_at=datetime.now(UTC).replace(tzinfo=None),
-            )
+        if mark_signals_processed:
+            for signal_id in sorted(processed_ids):
+                await self.db.update_one(
+                    "signal_queue",
+                    signal_id,
+                    processed=True,
+                    processed_at=datetime.now(UTC).replace(tzinfo=None),
+                )
 
         return OperationalActionProcessingResult(
             generated_change_ids=tuple(generated_ids),
