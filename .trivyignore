@@ -10,6 +10,9 @@ CVE-2026-25210
 CVE-2026-28390
 CVE-2026-27135
 CVE-2026-29111
+CVE-2026-4878
+CVE-2026-33845
+CVE-2026-33846
 
 # The dashboard runtime inherits npm from the upstream Node base image.
 # The app dependency tree is already on picomatch 4.0.4, so ignore the
