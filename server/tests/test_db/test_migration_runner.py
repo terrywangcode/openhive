@@ -195,6 +195,55 @@ def test_resolve_platform_extension_rights_legacy_revision_falls_back_when_schem
     assert target == "0041_extension_governance"
 
 
+def test_resolve_project_entity_registry_legacy_revision_uses_canonical_when_schema_matches() -> None:
+    sync_connection = object()
+    inspector = MagicMock()
+    inspector.has_table.return_value = True
+    inspector.get_columns.side_effect = [
+        [
+            {"name": "entity_type"},
+            {"name": "entity_key"},
+            {"name": "display_name"},
+            {"name": "attributes"},
+            {"name": "status"},
+        ],
+        [
+            {"name": "entity_id"},
+            {"name": "alias"},
+            {"name": "locale"},
+            {"name": "source"},
+        ],
+    ]
+    inspector.get_indexes.side_effect = [
+        [{"name": "idx_project_entities_project_type_status"}],
+        [{"name": "idx_project_entity_aliases_project_alias"}],
+    ]
+
+    with patch("hive.db.migration_runner.sa.inspect", return_value=inspector):
+        target = _resolve_legacy_revision_target(sync_connection, "0048_project_entity_registry")
+
+    assert target == "0048_project_entities"
+
+
+def test_resolve_project_entity_registry_legacy_revision_falls_back_when_aliases_missing() -> None:
+    sync_connection = object()
+    inspector = MagicMock()
+    inspector.has_table.side_effect = lambda table_name: table_name == "project_entities"
+    inspector.get_columns.return_value = [
+        {"name": "entity_type"},
+        {"name": "entity_key"},
+        {"name": "display_name"},
+        {"name": "attributes"},
+        {"name": "status"},
+    ]
+    inspector.get_indexes.return_value = [{"name": "idx_project_entities_project_type_status"}]
+
+    with patch("hive.db.migration_runner.sa.inspect", return_value=inspector):
+        target = _resolve_legacy_revision_target(sync_connection, "0048_project_entity_registry")
+
+    assert target == "0047_source_ingestion"
+
+
 def test_repair_legacy_revision_aliases_updates_alembic_version() -> None:
     execute_result = [("0038_post_run_review_candidate_lifecycle",)]
     executed_statements: list[tuple[str, dict[str, str] | None]] = []

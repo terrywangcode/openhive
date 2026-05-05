@@ -29,6 +29,7 @@
 - **pytest-asyncio**: requires `asyncio_mode = "auto"` in `pyproject.toml` and `@pytest.mark.asyncio` on async tests.
 - **APScheduler**: `AsyncIOScheduler` must be started after the event loop is running, not at import time.
 - **Alembic renamed revision aliases**: if a local DB stores a superseded revision id such as `0042_platform_extension_entitlement_rights`, startup must repair `alembic_version` before `command.upgrade()` loads the repo script directory. Add the alias to `_LEGACY_REVISION_REPAIRS` with schema checks so complete DBs are stamped to the canonical id and incomplete DBs fall back to the prior revision.
+- **Business-ops Alembic aliases**: business-operations slices may rename generated migration ids while local DBs still carry the old id. Confirmed case: `0048_project_entity_registry` must repair to `0048_project_entities` only when both `project_entities` and `project_entity_aliases` plus their indexes exist; otherwise fall back to `0047_source_ingestion` so Alembic can apply the entity migration normally.
 
 ## Patterns That Failed → What Worked
 

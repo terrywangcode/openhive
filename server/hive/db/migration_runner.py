@@ -17,44 +17,88 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 
 @dataclass(frozen=True)
-class _LegacyRevisionRepair:
-    canonical_revision: str
-    fallback_revision: str
+class _RequiredSchema:
     table_name: str
     required_columns: frozenset[str]
     required_indexes: frozenset[str]
+
+
+@dataclass(frozen=True)
+class _LegacyRevisionRepair:
+    canonical_revision: str
+    fallback_revision: str
+    required_schemas: tuple[_RequiredSchema, ...]
 
 
 _LEGACY_REVISION_REPAIRS: dict[str, _LegacyRevisionRepair] = {
     "0038_post_run_review_candidate_lifecycle": _LegacyRevisionRepair(
         canonical_revision="0038_post_run_review_lifecycle",
         fallback_revision="0037_post_run_review_candidates",
-        table_name="post_run_review_candidates",
-        required_columns=frozenset(
-            {
-                "review_count",
-                "last_reviewed_at",
-                "expires_at",
-                "expired_at",
-            }
+        required_schemas=(
+            _RequiredSchema(
+                table_name="post_run_review_candidates",
+                required_columns=frozenset(
+                    {
+                        "review_count",
+                        "last_reviewed_at",
+                        "expires_at",
+                        "expired_at",
+                    }
+                ),
+                required_indexes=frozenset({"idx_post_run_review_candidates_status_expires"}),
+            ),
         ),
-        required_indexes=frozenset({"idx_post_run_review_candidates_status_expires"}),
     ),
     "0042_platform_extension_entitlement_rights": _LegacyRevisionRepair(
         canonical_revision="0042_extension_entitlements",
         fallback_revision="0041_extension_governance",
-        table_name="platform_extension_entitlements",
-        required_columns=frozenset(
-            {
-                "can_assign",
-                "can_edit_local_copy",
-                "can_pin_version",
-                "can_upgrade_version",
-                "can_override_source",
-                "can_promote_shared",
-            }
+        required_schemas=(
+            _RequiredSchema(
+                table_name="platform_extension_entitlements",
+                required_columns=frozenset(
+                    {
+                        "can_assign",
+                        "can_edit_local_copy",
+                        "can_pin_version",
+                        "can_upgrade_version",
+                        "can_override_source",
+                        "can_promote_shared",
+                    }
+                ),
+                required_indexes=frozenset(),
+            ),
         ),
-        required_indexes=frozenset(),
+    ),
+    "0048_project_entity_registry": _LegacyRevisionRepair(
+        canonical_revision="0048_project_entities",
+        fallback_revision="0047_source_ingestion",
+        required_schemas=(
+            _RequiredSchema(
+                table_name="project_entities",
+                required_columns=frozenset(
+                    {
+                        "entity_type",
+                        "entity_key",
+                        "display_name",
+                        "attributes",
+                        "status",
+                    }
+                ),
+                required_indexes=frozenset({"idx_project_entities_project_type_status"}),
+            ),
+            _RequiredSchema(
+                table_name="project_entity_aliases",
+                required_columns=frozenset(
+                    {
+                        "entity_id",
+                        "alias",
+                        "locale",
+                        "source",
+                    }
+                ),
+                required_indexes=frozenset({"idx_project_entity_aliases_project_alias"}),
+            ),
+        ),
     ),
 }
 
@@ -92,17 +136,18 @@ def _resolve_legacy_revision_target(sync_connection, revision: str) -> str:
         return revision
 
     inspector = sa.inspect(sync_connection)
-    if not inspector.has_table(repair.table_name):
-        return repair.fallback_revision
+    for schema in repair.required_schemas:
+        if not inspector.has_table(schema.table_name):
+            return repair.fallback_revision
 
-    columns = {column["name"] for column in inspector.get_columns(repair.table_name)}
-    indexes = {index["name"] for index in inspector.get_indexes(repair.table_name)}
-    schema_matches_canonical_revision = repair.required_columns.issubset(columns) and repair.required_indexes.issubset(
-        indexes
-    )
-    if schema_matches_canonical_revision:
-        return repair.canonical_revision
-    return repair.fallback_revision
+        columns = {column["name"] for column in inspector.get_columns(schema.table_name)}
+        indexes = {index["name"] for index in inspector.get_indexes(schema.table_name)}
+        schema_matches_canonical_revision = schema.required_columns.issubset(
+            columns
+        ) and schema.required_indexes.issubset(indexes)
+        if not schema_matches_canonical_revision:
+            return repair.fallback_revision
+    return repair.canonical_revision
 
 
 async def _repair_legacy_revision_aliases(database_url: str) -> None:
