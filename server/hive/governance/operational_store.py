@@ -237,7 +237,7 @@ class OperationalActionStore:
             change_id=change_id,
             event_type="execution_created",
             message=f"Execution record created for connector {connector_id}.",
-            metadata={"status": status},
+            metadata={"status": status, "connector_id": connector_id},
         )
         return row
 
@@ -286,7 +286,7 @@ class OperationalActionStore:
             change_id=change_id,
             event_type=f"execution_{status}",
             message=f"Execution moved to {status}.",
-            metadata={"status": status},
+            metadata=_execution_audit_metadata(execution_row, status=status),
         )
 
     async def create_audit_event(
@@ -476,3 +476,61 @@ def _required_int(value: object, label: str) -> int:
     if isinstance(value, str) and value.isdigit():
         return int(value)
     raise OperationalActionSchemaError(f"{label} must be an integer")
+
+
+def _execution_audit_metadata(row: Mapping[str, object] | None, *, status: str) -> JsonMap:
+    metadata: JsonMap = {"status": status}
+    if row is None:
+        return metadata
+
+    connector_id = _string_value(row.get("connector_id"))
+    if connector_id:
+        metadata["connector_id"] = connector_id
+
+    attempt_count = row.get("attempt_count")
+    if isinstance(attempt_count, int) and not isinstance(attempt_count, bool):
+        metadata["attempt_count"] = attempt_count
+
+    target_binding_id = _target_binding_id_from_execution(row)
+    if target_binding_id:
+        metadata["target_binding_id"] = target_binding_id
+
+    external_ref = _safe_external_ref(row.get("external_ref"))
+    if external_ref:
+        metadata["external_ref"] = external_ref
+
+    return metadata
+
+
+def _target_binding_id_from_execution(row: Mapping[str, object]) -> str:
+    result = _mapping_value(row.get("result"))
+    target_binding_id = _string_value(result.get("target_binding_id"))
+    if target_binding_id:
+        return target_binding_id
+
+    dry_run = _mapping_value(row.get("dry_run_result"))
+    preview = _mapping_value(dry_run.get("redacted_payload_preview"))
+    return _string_value(preview.get("target_binding_id"))
+
+
+def _safe_external_ref(value: object) -> JsonMap:
+    ref = _mapping_value(value)
+    safe: JsonMap = {}
+    for key in ("system", "id", "external_id", "ref_id", "label"):
+        ref_value = _string_value(ref.get(key))
+        if ref_value and not _looks_secret_like(ref_value):
+            safe[key] = ref_value
+    return safe
+
+
+def _mapping_value(value: object) -> Mapping[str, object]:
+    return value if isinstance(value, Mapping) else {}
+
+
+def _string_value(value: object) -> str:
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _looks_secret_like(value: str) -> bool:
+    lowered = value.lower()
+    return any(marker in lowered for marker in ("secret", "token", "apikey", "api_key", "sk_live", "sk-"))

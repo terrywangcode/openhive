@@ -147,3 +147,50 @@ async def test_store_create_execution_deduplicates_idempotency_key() -> None:
 
     assert first["id"] == second["id"]
     assert len(db.rows["operational_action_executions"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_store_execution_audit_links_connector_binding_and_redacted_external_ref() -> None:
+    db = FakeScopedDB()
+    store = OperationalActionStore(db)  # type: ignore[arg-type]
+    materialized = await store.materialize_from_change(change_id=123, metadata=_metadata(), status="pending")
+
+    execution = await store.create_execution(
+        proposal_id=materialized.proposal_id,
+        change_id=123,
+        connector_id="fixture.external_action",
+        idempotency_key="project_alpha:123:fixture.external_action",
+        dry_run_result={
+            "redacted_payload_preview": {
+                "target_binding_id": "fixture.binding",
+                "unsafe_secret_fixture": "sk_live_DO_NOT_PERSIST",
+            }
+        },
+    )
+    await store.update_execution(
+        execution_id=execution["id"],
+        status="succeeded",
+        result={"target_binding_id": "fixture.binding", "unsafe_secret_fixture": "sk_live_DO_NOT_PERSIST"},
+        external_ref={
+            "system": "fixture.external_action",
+            "id": "fixture-123",
+            "label": "Fixture task",
+            "secret_token": "sk_live_DO_NOT_PERSIST",
+        },
+        attempt_count=1,
+    )
+
+    audit_event = db.rows["operational_action_audit_events"][-1]
+    assert audit_event["event_type"] == "execution_succeeded"
+    assert audit_event["extra"] == {
+        "status": "succeeded",
+        "connector_id": "fixture.external_action",
+        "attempt_count": 1,
+        "target_binding_id": "fixture.binding",
+        "external_ref": {
+            "system": "fixture.external_action",
+            "id": "fixture-123",
+            "label": "Fixture task",
+        },
+    }
+    assert "sk_live_DO_NOT_PERSIST" not in f"{audit_event!r}"
