@@ -21,6 +21,7 @@ const { projectsApi } = vi.hoisted(() => ({
     reviewChange: vi.fn(),
     recordOperationalOutcome: vi.fn(),
     syncOperationalOutcome: vi.fn(),
+    retryOperationalExecution: vi.fn(),
     createWorkRun: vi.fn(),
   },
 }));
@@ -309,6 +310,33 @@ beforeEach(() => {
     metadata: {},
     observed_at: "2026-05-03T00:03:00Z",
   });
+  projectsApi.retryOperationalExecution.mockResolvedValue({
+    change_id: "101",
+    requested_decision: "approve",
+    result_status: "applied",
+    message: "Change #101 approved and applied.",
+    reviewed_change: {
+      change_id: "101",
+      project_id: "proj-123",
+      agent_id: "keeper:proj-123",
+      change_type: "business_action",
+      description: "Retry operational execution.",
+      triggered_by: "keeper",
+      status: "applied",
+      diff_content: null,
+      proposal_risk_level: "high",
+      proposal_auto_apply: false,
+      proposal_application_safe: true,
+      proposal_metadata: null,
+      shadow_test_result: null,
+      related_run_id: null,
+      related_trace_id: null,
+      created_at: "2026-05-03T00:00:00Z",
+      applied_at: "2026-05-03T00:03:00Z",
+    },
+    affected_paths: [],
+    commit_hash: null,
+  });
   projectsApi.getOperationalActionWorkRunIntent.mockResolvedValue({
     proposal_id: "21",
     project_id: "proj-123",
@@ -433,6 +461,46 @@ describe("ProjectExceptionsPage", () => {
       expect(projectsApi.syncOperationalOutcome).toHaveBeenCalledWith("proj-123", "501");
     });
     expect(await screen.findByText("Connector outcome synced: resolved")).toBeInTheDocument();
+    expect(screen.queryByText(/do-not-render/)).not.toBeInTheDocument();
+  });
+
+  it("retries a failed execution through the governed retry API", async () => {
+    const user = userEvent.setup();
+    projectsApi.getOperationalAction.mockResolvedValue({
+      ...actionPage.items[0],
+      status: "failed",
+      latest_execution: {
+        execution_id: "501",
+        project_id: "proj-123",
+        proposal_id: "20",
+        change_id: "101",
+        connector_id: "fixture.external_action",
+        status: "retryable",
+        dry_run_result: { redacted_payload_preview: { target_binding_id: "fixture.owner-task" } },
+        result: { target_binding_id: "fixture.owner-task" },
+        external_ref: { system: "fixture", label: "Task EXT-501", secret_token: "do-not-render" },
+        affected_paths: [],
+        error_detail: "Fixture connector simulated retryable.",
+        idempotency_key: "idem-501",
+        attempt_count: 1,
+        created_at: "2026-05-03T00:01:00Z",
+        updated_at: "2026-05-03T00:01:00Z",
+        completed_at: "2026-05-03T00:01:00Z",
+      },
+      latest_outcome: null,
+      audit_events: [],
+    });
+    renderWithClient(<ProjectExceptionsPage />);
+
+    expect(await screen.findByRole("button", { name: "Retry execution" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Retry execution" }));
+
+    await waitFor(() => {
+      expect(projectsApi.retryOperationalExecution).toHaveBeenCalledWith("proj-123", "501", {
+        comment: "Retried from Action Inbox.",
+      });
+    });
+    expect(await screen.findByText("Retry submitted: applied")).toBeInTheDocument();
     expect(screen.queryByText(/do-not-render/)).not.toBeInTheDocument();
   });
 

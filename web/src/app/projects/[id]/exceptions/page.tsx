@@ -393,6 +393,9 @@ function OperationalActionInspector({
   ));
   const publishReviewableStatus = proposal.status === "pending" || proposal.status === "failed";
   const canApprovePublish = reviewable && publishProposal && publishReviewableStatus && !!fixturePublishBinding;
+  const canRetryExecution = !archived
+    && !!proposal.latest_execution
+    && (proposal.latest_execution.status === "failed" || proposal.latest_execution.status === "retryable");
   const outcomeMutation = useMutation({
     mutationFn: (status: string) => {
       if (!proposal.latest_execution) {
@@ -425,6 +428,23 @@ function OperationalActionInspector({
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["operational-actions", projectId] }),
         queryClient.invalidateQueries({ queryKey: ["operational-action", projectId, proposal.proposal_id] }),
+      ]);
+    },
+  });
+  const retryExecutionMutation = useMutation({
+    mutationFn: () => {
+      if (!proposal.latest_execution) {
+        throw new Error("No execution is available for retry.");
+      }
+      return projectsApi.retryOperationalExecution(projectId, proposal.latest_execution.execution_id, {
+        comment: "Retried from Action Inbox.",
+      });
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["operational-actions", projectId] }),
+        queryClient.invalidateQueries({ queryKey: ["operational-action", projectId, proposal.proposal_id] }),
+        queryClient.invalidateQueries({ queryKey: ["project", projectId] }),
       ]);
     },
   });
@@ -533,6 +553,32 @@ function OperationalActionInspector({
               <KeyValue label="Connector" value={proposal.latest_execution.connector_id} />
               <KeyValue label="External ref" value={externalRefLabel(proposal.latest_execution.external_ref)} />
               <KeyValue label="Affected paths" value={(proposal.latest_execution.affected_paths ?? []).join(", ") || "none"} />
+              {canRetryExecution ? (
+                <div className="mt-3 space-y-2">
+                  <button
+                    type="button"
+                    className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-60"
+                    disabled={retryExecutionMutation.isPending}
+                    onClick={() => retryExecutionMutation.mutate()}
+                  >
+                    {retryExecutionMutation.isPending
+                      ? t("exceptions.panel.retryExecutionPending")
+                      : t("exceptions.panel.retryExecution")}
+                  </button>
+                  {retryExecutionMutation.data ? (
+                    <p className="text-xs leading-5 text-[var(--success-primary)]">
+                      {t("exceptions.panel.retryExecutionSuccess", { status: retryExecutionMutation.data.result_status })}
+                    </p>
+                  ) : null}
+                  {retryExecutionMutation.error ? (
+                    <p className="text-xs leading-5 text-[var(--danger-primary)]">
+                      {retryExecutionMutation.error instanceof Error
+                        ? retryExecutionMutation.error.message
+                        : t("exceptions.panel.retryExecutionFailed")}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           ) : <p className="text-sm text-[var(--text-secondary)]">{t("exceptions.panel.noExecution")}</p>}
         </Panel>
