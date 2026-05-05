@@ -89,6 +89,7 @@ import type {
   SkillEvolutionDecisionResult,
   SkillEvolutionQueueSummary,
   InviteCodeInfo,
+  JsonMap,
   KeeperPairingCodeInfo,
   LocalChatRoomDetail,
   LocalChatRoomSummary,
@@ -3382,7 +3383,7 @@ export const projectsApi = {
     id: string,
     params?: {
       status?: SkillEvolutionCandidate["status"];
-      candidateType?: SkillEvolutionCandidate["candidate_type"];
+      candidateType?: PostRunReviewCandidate["candidate_type"];
       runId?: string;
       limit?: number;
     },

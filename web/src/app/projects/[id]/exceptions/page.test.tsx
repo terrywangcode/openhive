@@ -39,57 +39,57 @@ const project: ProjectDetail = {
   recent_changes: [],
 };
 
+const primaryActionProposal: OperationalActionProposalRecord = {
+  proposal_id: "20",
+  project_id: "proj-123",
+  proposal_key: "proposal:customer_signal_triage:churn_risk:notify_owner:31",
+  finding_id: "10",
+  change_id: "101",
+  title: "Notify CSM and create escalation note",
+  summary: "Create a reviewed escalation note for the account owner.",
+  action_type: "notify_owner",
+  target: { system: "local_record", label: "Project workspace" },
+  payload: { application: { path: "actions/customer-signal-triage.md" }, secret_token: "do-not-render" },
+  approval_policy: {
+    approval_required: true,
+    required_role: "pm",
+    explanation: "Operator approval is required before this action can execute.",
+  },
+  status: "pending",
+  finding: {
+    finding_id: "10",
+    project_id: "proj-123",
+    finding_key: "finding:customer_signal_triage:churn_risk:31",
+    title: "Renewal risk detected",
+    summary: "The account may churn before renewal.",
+    severity: "high",
+    confidence: 0.86,
+    subject: { kind: "customer", label: "Acme Retail" },
+    status: "open",
+    evidence: {
+      why_it_matters: "The renewal window is short.",
+      excerpts: [{ text: "We may cancel before renewal.", sender: "Morgan Lee" }],
+      refs: [{ ref_type: "signal", ref_id: "31", label: "Signal 31" }],
+    },
+    source_pack_id: "customer_signal_triage",
+    rule_id: "churn_risk",
+    metadata: {},
+    created_at: "2026-05-03T00:00:00Z",
+    updated_at: "2026-05-03T00:00:00Z",
+  },
+  latest_execution: null,
+  audit_events: [],
+  created_at: "2026-05-03T00:00:00Z",
+  updated_at: "2026-05-03T00:00:00Z",
+};
+
 const actionPage: OperationalActionProposalPage = {
   total_count: 1,
-  items: [
-    {
-      proposal_id: "20",
-      project_id: "proj-123",
-      proposal_key: "proposal:customer_signal_triage:churn_risk:notify_owner:31",
-      finding_id: "10",
-      change_id: "101",
-      title: "Notify CSM and create escalation note",
-      summary: "Create a reviewed escalation note for the account owner.",
-      action_type: "notify_owner",
-      target: { system: "local_record", label: "Project workspace" },
-      payload: { application: { path: "actions/customer-signal-triage.md" }, secret_token: "do-not-render" },
-      approval_policy: {
-        approval_required: true,
-        required_role: "pm",
-        explanation: "Operator approval is required before this action can execute.",
-      },
-      status: "pending",
-      finding: {
-        finding_id: "10",
-        project_id: "proj-123",
-        finding_key: "finding:customer_signal_triage:churn_risk:31",
-        title: "Renewal risk detected",
-        summary: "The account may churn before renewal.",
-        severity: "high",
-        confidence: 0.86,
-        subject: { kind: "customer", label: "Acme Retail" },
-        status: "open",
-        evidence: {
-          why_it_matters: "The renewal window is short.",
-          excerpts: [{ text: "We may cancel before renewal.", sender: "Morgan Lee" }],
-          refs: [{ ref_type: "signal", ref_id: "31", label: "Signal 31" }],
-        },
-        source_pack_id: "customer_signal_triage",
-        rule_id: "churn_risk",
-        metadata: {},
-        created_at: "2026-05-03T00:00:00Z",
-        updated_at: "2026-05-03T00:00:00Z",
-      },
-      latest_execution: null,
-      audit_events: [],
-      created_at: "2026-05-03T00:00:00Z",
-      updated_at: "2026-05-03T00:00:00Z",
-    },
-  ],
+  items: [primaryActionProposal],
 };
 
 const marketIntelProposal: OperationalActionProposalRecord = {
-  ...actionPage.items[0],
+  ...primaryActionProposal,
   proposal_id: "21",
   proposal_key: "proposal:market_intelligence:competitor_launch:work_run_report:88",
   finding_id: "11",
@@ -196,7 +196,7 @@ beforeEach(() => {
   });
   projectsApi.listOperationalActions.mockResolvedValue(actionPage);
   projectsApi.getOperationalAction.mockResolvedValue({
-    ...actionPage.items[0],
+    ...primaryActionProposal,
     latest_execution: {
       execution_id: "501",
       project_id: "proj-123",
@@ -413,7 +413,7 @@ describe("ProjectExceptionsPage", () => {
   it("records a manual outcome for an executed action before connector sync exists", async () => {
     const user = userEvent.setup();
     projectsApi.getOperationalAction.mockResolvedValue({
-      ...actionPage.items[0],
+      ...primaryActionProposal,
       latest_execution: {
         execution_id: "501",
         project_id: "proj-123",
@@ -467,7 +467,7 @@ describe("ProjectExceptionsPage", () => {
   it("retries a failed execution through the governed retry API", async () => {
     const user = userEvent.setup();
     projectsApi.getOperationalAction.mockResolvedValue({
-      ...actionPage.items[0],
+      ...primaryActionProposal,
       status: "failed",
       latest_execution: {
         execution_id: "501",
@@ -513,11 +513,11 @@ describe("ProjectExceptionsPage", () => {
     const user = userEvent.setup();
     projectsApi.listOperationalActions.mockResolvedValue({
       total_count: 2,
-      items: [actionPage.items[0], marketIntelProposal],
+      items: [primaryActionProposal, marketIntelProposal],
     });
     projectsApi.getOperationalAction.mockImplementation((_projectId: string, proposalId: string) => {
       if (proposalId === "21") return Promise.resolve(marketIntelProposal);
-      return Promise.resolve(actionPage.items[0]);
+      return Promise.resolve(primaryActionProposal);
     });
 
     renderWithClient(<ProjectExceptionsPage />);
