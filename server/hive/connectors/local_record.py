@@ -200,6 +200,7 @@ def build_default_connector_registry() -> ConnectorRegistry:
         FIXTURE_EXTERNAL_ACTION_DESCRIPTOR,
         fixture_external_action_factory,
     )
+    from hive.connectors.fixture_publish import FIXTURE_PUBLISH_DESCRIPTOR, fixture_publish_factory
     from hive.connectors.source import FIXTURE_SOURCE_DESCRIPTOR, FixtureSourceConnector
 
     registry = ConnectorRegistry()
@@ -214,6 +215,7 @@ def build_default_connector_registry() -> ConnectorRegistry:
         ),
     )
     registry.register_action_connector(FIXTURE_EXTERNAL_ACTION_DESCRIPTOR, fixture_external_action_factory)
+    registry.register_action_connector(FIXTURE_PUBLISH_DESCRIPTOR, fixture_publish_factory)
     return registry
 
 

@@ -12,6 +12,11 @@ from hive.connectors.fixture_action import (
     FIXTURE_EXTERNAL_ACTION_CONNECTOR_ID,
     FIXTURE_EXTERNAL_ALLOWED_ACTION,
 )
+from hive.connectors.fixture_publish import (
+    FIXTURE_PUBLISH_ALLOWED_ACTION,
+    FIXTURE_PUBLISH_CAPABILITY_ID,
+    FIXTURE_PUBLISH_CONNECTOR_ID,
+)
 from hive.connectors.local_record import (
     LOCAL_RECORD_ALLOWED_ACTION,
     LOCAL_RECORD_CAPABILITY_ID,
@@ -53,6 +58,7 @@ def test_registry_lists_local_record_descriptor() -> None:
     assert [descriptor.connector_id for descriptor in descriptors] == [
         FEISHU_GROUP_MESSAGE_SOURCE_CONNECTOR_ID,
         FIXTURE_EXTERNAL_ACTION_CONNECTOR_ID,
+        FIXTURE_PUBLISH_CONNECTOR_ID,
         FIXTURE_SOURCE_CONNECTOR_ID,
         LOCAL_RECORD_CONNECTOR_ID,
     ]
@@ -66,6 +72,10 @@ def test_registry_lists_local_record_descriptor() -> None:
     assert fixture_descriptor.external_write is True
     assert fixture_descriptor.supports_dry_run is True
     assert fixture_descriptor.supports_status_sync is True
+    publish_descriptor = registry.get_descriptor(FIXTURE_PUBLISH_CONNECTOR_ID)
+    assert publish_descriptor.connector_type == "publish"
+    assert publish_descriptor.external_write is True
+    assert publish_descriptor.capabilities == [FIXTURE_PUBLISH_CAPABILITY_ID]
     source_descriptor = registry.get_descriptor(FIXTURE_SOURCE_CONNECTOR_ID)
     assert source_descriptor.connector_type == "source"
     assert source_descriptor.external_write is False
@@ -295,4 +305,61 @@ async def test_fixture_external_connector_executes_with_redacted_result_and_idem
         "action_type": "notify_owner",
     }
     assert execution["result"]["target_binding_id"] == "fixture_binding"
+    assert sentinel not in persisted
+
+
+@pytest.mark.asyncio
+async def test_fixture_publish_connector_executes_with_redacted_result(tmp_path: Path) -> None:
+    (tmp_path / "proj1").mkdir()
+    db = FakeScopedDB()
+    store = OperationalActionStore(db)  # type: ignore[arg-type]
+    sentinel = "fixture-publish-secret-DO-NOT-PERSIST"
+    metadata = _metadata()
+    metadata["proposed_action"]["type"] = FIXTURE_PUBLISH_ALLOWED_ACTION
+    metadata["proposed_action"]["payload"] = {
+        "connector_id": FIXTURE_PUBLISH_CONNECTOR_ID,
+        "artifact_kind": "briefing",
+        "requires_review_before_publish": True,
+        "requires_target_binding": True,
+    }
+    binding = ConnectorTargetBinding(
+        binding_id="fixture_publish_binding",
+        project_id="proj1",
+        connector_id=FIXTURE_PUBLISH_CONNECTOR_ID,
+        capability_id=FIXTURE_PUBLISH_CAPABILITY_ID,
+        target_type="fixture_publish_space",
+        target_ref={"external_ref": "fixture-publish-space", "sentinel": sentinel},
+        display_name="Fixture publish target",
+        allowed_actions=[FIXTURE_PUBLISH_ALLOWED_ACTION],
+        credential_ref="credential-handle://fixture-publish",
+        enabled=True,
+    )
+
+    result = await OperationalActionExecutionService(
+        project_id="proj1",
+        workspace=tmp_path,
+        store=store,
+        target_binding=binding,
+    ).execute_approved_change(
+        change_id=101,
+        description="Publish reviewed artifact",
+        metadata=metadata,
+        approved_by="pm@example.com",
+    )
+
+    execution = db.rows["operational_action_executions"][0]
+    persisted = f"{execution!r}\n{db.rows['operational_action_audit_events']!r}"
+    assert result.status == "applied"
+    assert execution["connector_id"] == FIXTURE_PUBLISH_CONNECTOR_ID
+    assert execution["status"] == "succeeded"
+    assert execution["affected_paths"] == []
+    assert execution["external_ref"]["system"] == FIXTURE_PUBLISH_CONNECTOR_ID
+    assert execution["dry_run_result"]["redacted_payload_preview"] == {
+        "target_binding_id": "fixture_publish_binding",
+        "target_type": "fixture_publish_space",
+        "action_type": FIXTURE_PUBLISH_ALLOWED_ACTION,
+        "artifact_kind": "briefing",
+    }
+    assert execution["result"]["target_binding_id"] == "fixture_publish_binding"
+    assert execution["result"]["artifact_kind"] == "briefing"
     assert sentinel not in persisted
