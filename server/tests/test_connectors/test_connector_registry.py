@@ -340,6 +340,49 @@ async def test_fixture_external_connector_executes_with_redacted_result_and_idem
 
 
 @pytest.mark.asyncio
+async def test_fixture_external_connector_retryable_failure_remains_visible(tmp_path: Path) -> None:
+    (tmp_path / "proj1").mkdir()
+    db = FakeScopedDB()
+    store = OperationalActionStore(db)  # type: ignore[arg-type]
+    sentinel = "fixture-retry-secret-DO-NOT-PERSIST"
+    binding = ConnectorTargetBinding(
+        binding_id="fixture_retry_binding",
+        project_id="proj1",
+        connector_id=FIXTURE_EXTERNAL_ACTION_CONNECTOR_ID,
+        capability_id=FIXTURE_EXTERNAL_ACTION_CAPABILITY_ID,
+        target_type="fixture_task_space",
+        target_ref={"fixture_execute_status": "retryable", "sentinel": sentinel},
+        display_name="Fixture retry target",
+        allowed_actions=[FIXTURE_EXTERNAL_ALLOWED_ACTION],
+        credential_ref="credential-handle://fixture",
+        enabled=True,
+    )
+
+    with pytest.raises(OperationalExecutionError, match="simulated retryable"):
+        await OperationalActionExecutionService(
+            project_id="proj1",
+            workspace=tmp_path,
+            store=store,
+            connector_id=FIXTURE_EXTERNAL_ACTION_CONNECTOR_ID,
+            target_binding=binding,
+        ).execute_approved_change(
+            change_id=101,
+            description="Renewal risk",
+            metadata=_metadata(),
+            approved_by="pm@example.com",
+        )
+
+    execution = db.rows["operational_action_executions"][0]
+    proposal = db.rows["operational_action_proposals"][0]
+    persisted = f"{execution!r}\n{proposal!r}\n{db.rows['operational_action_audit_events']!r}"
+    assert execution["status"] == "retryable"
+    assert execution["dry_run_result"]["redacted_payload_preview"]["target_binding_id"] == "fixture_retry_binding"
+    assert execution["result"]["simulated_status"] == "retryable"
+    assert proposal["status"] == "retryable"
+    assert sentinel not in persisted
+
+
+@pytest.mark.asyncio
 async def test_fixture_publish_connector_executes_with_redacted_result(tmp_path: Path) -> None:
     (tmp_path / "proj1").mkdir()
     db = FakeScopedDB()

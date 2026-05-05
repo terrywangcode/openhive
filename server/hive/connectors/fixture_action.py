@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from hive.connectors.models import (
     BusinessActionDryRunResult,
     BusinessActionExecutionRequest,
@@ -57,6 +59,21 @@ class FixtureExternalActionConnector:
     def execute(self, request: BusinessActionExecutionRequest) -> BusinessActionExecutionResult:
         self._validate_request(request)
         synthetic_external_id = f"fixture-{request.idempotency_key.rsplit(':', 1)[-1]}"
+        simulated_status = _fixture_execution_status(self.target_binding)
+        if simulated_status != "succeeded":
+            return BusinessActionExecutionResult(
+                status=simulated_status,
+                summary=f"Fixture external action simulated {simulated_status}.",
+                external_ref={"system": self.connector_id, "id": synthetic_external_id},
+                affected_paths=[],
+                redacted_result={
+                    "target_binding_id": self.target_binding.binding_id,
+                    "target_type": self.target_binding.target_type,
+                    "external_id": synthetic_external_id,
+                    "simulated_status": simulated_status,
+                },
+                error_detail=f"Fixture external action simulated {simulated_status}.",
+            )
         return BusinessActionExecutionResult(
             status="succeeded",
             summary=f"Fixture external action created for {request.action_type}.",
@@ -107,3 +124,10 @@ class FixtureExternalActionConnector:
 
 def fixture_external_action_factory(context: ConnectorFactoryContext) -> FixtureExternalActionConnector:
     return FixtureExternalActionConnector(project_id=context.project_id, target_binding=context.target_binding)
+
+
+def _fixture_execution_status(target_binding: ConnectorTargetBinding) -> Literal["succeeded", "failed", "retryable"]:
+    value = target_binding.target_ref.get("fixture_execute_status", "succeeded")
+    if value == "failed" or value == "retryable":
+        return value
+    return "succeeded"
