@@ -320,8 +320,6 @@ class OperationalActionExecutionService:
         return LOCAL_RECORD_CONNECTOR_ID
 
     def _resolve_target_binding(self, connector_id: str) -> ConnectorTargetBinding | None:
-        if self.connector is not None:
-            return self.target_binding
         if self.target_binding is not None:
             if self.target_binding.project_id != self.project_id:
                 raise OperationalExecutionError("Connector target binding project does not match execution project.")

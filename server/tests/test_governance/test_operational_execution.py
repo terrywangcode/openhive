@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from hive.connectors.models import ConnectorTargetBinding
 from hive.governance.operational_actions import build_operational_action_metadata, load_demo_pack
 from hive.governance.operational_execution import (
     BusinessActionDryRunResult,
@@ -192,6 +193,43 @@ async def test_execution_service_records_terminal_failure_when_connector_raises(
     assert db.rows["operational_action_proposals"][0]["status"] == "failed"
     assert any(row["event_type"] == "execution_failed" for row in db.rows["operational_action_audit_events"])
     assert any(row["event_type"] == "proposal_failed" for row in db.rows["operational_action_audit_events"])
+
+
+@pytest.mark.asyncio
+async def test_injected_connector_target_binding_still_enforces_project_scope(tmp_path: Path) -> None:
+    (tmp_path / "proj1").mkdir()
+    db = FakeScopedDB()
+    store = OperationalActionStore(db)  # type: ignore[arg-type]
+    binding = ConnectorTargetBinding(
+        binding_id="cross-project",
+        project_id="other-project",
+        connector_id=RaisingConnector.connector_id,
+        capability_id="fixture.execute",
+        target_type="fixture",
+        target_ref={},
+        display_name="Cross-project target",
+        allowed_actions=[],
+        enabled=True,
+    )
+
+    service = OperationalActionExecutionService(
+        project_id="proj1",
+        workspace=tmp_path,
+        store=store,
+        connector=RaisingConnector(),
+        target_binding=binding,
+    )
+
+    with pytest.raises(OperationalExecutionError, match="project does not match"):
+        await service.execute_approved_change(
+            change_id=101,
+            description="Renewal risk",
+            metadata=_metadata(),
+            approved_by="pm@example.com",
+        )
+
+    assert db.rows["operational_action_executions"][0]["status"] == "failed"
+    assert db.rows["operational_action_executions"][0]["connector_id"] == RaisingConnector.connector_id
 
 
 def test_local_record_connector_dry_run_redacts_to_safe_preview(tmp_path: Path) -> None:
