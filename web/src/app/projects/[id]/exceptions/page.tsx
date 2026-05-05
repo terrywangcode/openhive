@@ -381,6 +381,20 @@ function OperationalActionInspector({
       ]);
     },
   });
+  const syncOutcomeMutation = useMutation({
+    mutationFn: () => {
+      if (!proposal.latest_execution) {
+        throw new Error("No execution is available for outcome sync.");
+      }
+      return projectsApi.syncOperationalOutcome(projectId, proposal.latest_execution.execution_id);
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["operational-actions", projectId] }),
+        queryClient.invalidateQueries({ queryKey: ["operational-action", projectId, proposal.proposal_id] }),
+      ]);
+    },
+  });
   const workRunMutation = useMutation({
     mutationFn: async () => {
       const intent = await projectsApi.getOperationalActionWorkRunIntent(projectId, proposal.proposal_id);
@@ -511,6 +525,32 @@ function OperationalActionInspector({
               ) : null}
             </div>
           )}
+          {!archived && proposal.latest_execution ? (
+            <div className="mt-3 space-y-2">
+              <button
+                type="button"
+                className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-60"
+                disabled={syncOutcomeMutation.isPending}
+                onClick={() => syncOutcomeMutation.mutate()}
+              >
+                {syncOutcomeMutation.isPending
+                  ? t("exceptions.panel.syncOutcomePending")
+                  : t("exceptions.panel.syncOutcome")}
+              </button>
+              {syncOutcomeMutation.data ? (
+                <p className="text-xs leading-5 text-[var(--success-primary)]">
+                  {t("exceptions.panel.syncOutcomeSuccess", { status: syncOutcomeMutation.data.status })}
+                </p>
+              ) : null}
+              {syncOutcomeMutation.error ? (
+                <p className="text-xs leading-5 text-[var(--danger-primary)]">
+                  {syncOutcomeMutation.error instanceof Error
+                    ? syncOutcomeMutation.error.message
+                    : t("exceptions.panel.syncOutcomeFailed")}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
         </Panel>
 
         <Panel title={t("exceptions.panel.auditTitle")}>

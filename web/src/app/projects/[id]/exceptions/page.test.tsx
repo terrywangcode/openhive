@@ -19,6 +19,7 @@ const { projectsApi } = vi.hoisted(() => ({
     getOperationalActionWorkRunIntent: vi.fn(),
     reviewChange: vi.fn(),
     recordOperationalOutcome: vi.fn(),
+    syncOperationalOutcome: vi.fn(),
     createWorkRun: vi.fn(),
   },
 }));
@@ -270,6 +271,22 @@ beforeEach(() => {
     metadata: {},
     observed_at: "2026-05-03T00:02:00Z",
   });
+  projectsApi.syncOperationalOutcome.mockResolvedValue({
+    outcome_id: "704",
+    outcome_key: "outcome:proj-123:20",
+    project_id: "proj-123",
+    proposal_id: "20",
+    execution_id: "501",
+    connector_id: "fixture.external_action",
+    external_ref: { system: "fixture", label: "Task EXT-501" },
+    status: "resolved",
+    summary: "Fixture connector reported the external action is resolved.",
+    source: "connector_sync",
+    sync_status: "succeeded",
+    sync_error: null,
+    metadata: {},
+    observed_at: "2026-05-03T00:03:00Z",
+  });
   projectsApi.getOperationalActionWorkRunIntent.mockResolvedValue({
     proposal_id: "21",
     project_id: "proj-123",
@@ -381,6 +398,20 @@ describe("ProjectExceptionsPage", () => {
         metadata: { source_surface: "action_inbox" },
       });
     });
+  });
+
+  it("syncs an execution outcome through the connector API helper", async () => {
+    const user = userEvent.setup();
+    renderWithClient(<ProjectExceptionsPage />);
+
+    expect(await screen.findByRole("button", { name: "Sync connector outcome" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Sync connector outcome" }));
+
+    await waitFor(() => {
+      expect(projectsApi.syncOperationalOutcome).toHaveBeenCalledWith("proj-123", "501");
+    });
+    expect(await screen.findByText("Connector outcome synced: resolved")).toBeInTheDocument();
+    expect(screen.queryByText(/do-not-render/)).not.toBeInTheDocument();
   });
 
   it("filters and renders a market-intelligence action without scenario-specific UI", async () => {
