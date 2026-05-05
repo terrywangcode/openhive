@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { adminApi, channelsApi, extensionsApi, projectsApi, scoutsApi, type ApiError } from "@/lib/api";
-import type { RuntimeApprovalResumeRequest } from "@/types/api";
+import type { RuntimeApprovalResumeRequest, WorkRunCreateRequest } from "@/types/api";
 import { getE2eMocks } from "@/lib/e2e-mocks";
 
 describe("typed DELETE facade calls", () => {
@@ -359,5 +359,84 @@ describe("typed DELETE facade calls", () => {
         managed_by_extensions: ["skill_pack.document.reader"],
       }),
     ]));
+  });
+
+  it("serves Work Run semantic aliases from e2e dev-task mocks", async () => {
+    document.cookie = "session_token=mock-session-token; path=/";
+    const baselineMocks = getE2eMocks();
+    if (!baselineMocks) {
+      throw new Error("Expected baseline E2E mocks for the mock session cookie");
+    }
+    window.__OPENHIVE_E2E_MOCKS__ = structuredClone(baselineMocks);
+    document.cookie = "session_token=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+
+    const runs = await projectsApi.listWorkRuns("proj-001", { status: "awaiting_approval" });
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toEqual(expect.objectContaining({
+      work_run_id: "task-002",
+      run_kind: "modify_project_asset",
+      review_status: "awaiting_review",
+    }));
+    expect(runs[0]?.artifact_manifest?.patch).toEqual(expect.objectContaining({
+      artifact_count: 3,
+    }));
+
+    const run = await projectsApi.getWorkRun("proj-001", "task-002");
+    expect(run.work_run_id).toBe("task-002");
+
+    const artifacts = await projectsApi.listWorkRunArtifacts("proj-001", "task-002");
+    expect(artifacts[0]).toEqual(expect.objectContaining({
+      artifact_id: "summary",
+      artifact_kind: "summary",
+    }));
+
+    const content = await projectsApi.getWorkRunArtifactContent("proj-001", "task-002", "summary");
+    expect(content.artifact_kind).toBe("summary");
+
+    const events = await projectsApi.listWorkRunRuntimeEvents("proj-001", "task-002");
+    expect(events.items?.[0]?.event_kind).toBe("lifecycle");
+
+    const reviewed = await projectsApi.reviewWorkRun("proj-001", "task-002", {
+      action: "accept",
+      reviewed_by: "admin",
+      comment: "Looks good.",
+    });
+    expect(reviewed.status).toBe("applied");
+    expect(reviewed.review_status).toBe("accepted");
+  });
+
+  it("creates Work Run semantic mocks without exposing dev-task fields", async () => {
+    document.cookie = "session_token=mock-session-token; path=/";
+    const baselineMocks = getE2eMocks();
+    if (!baselineMocks) {
+      throw new Error("Expected baseline E2E mocks for the mock session cookie");
+    }
+    window.__OPENHIVE_E2E_MOCKS__ = structuredClone(baselineMocks);
+    document.cookie = "session_token=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/";
+    const request: WorkRunCreateRequest = {
+      project_id: "proj-001",
+      requested_by: "admin",
+      requested_via_agent_id: "keeper:proj-001",
+      backend: "codex",
+      run_kind: "market_report",
+      network_mode: "disabled",
+      target_paths: ["reports/market.md"],
+      prompt: "Create a market report.",
+      acceptance_criteria: ["Report cites source refs."],
+    };
+
+    const created = await projectsApi.createWorkRun("proj-001", request);
+
+    expect(created).toEqual(expect.objectContaining({
+      project_id: "proj-001",
+      run_kind: "market_report",
+      status: "queued",
+      review_status: "not_ready",
+    }));
+    expect("task_type" in created).toBe(false);
+    expect(window.__OPENHIVE_E2E_MOCKS__?.mockDevTasks[0]).toEqual(expect.objectContaining({
+      id: created.work_run_id,
+      task_type: "market_report",
+    }));
   });
 });

@@ -259,6 +259,120 @@ function buildRoomSummary(room: LocalChatRoomDetail): LocalChatRoomSummary {
   };
 }
 
+function artifactManifestFromDevTask(task: ProjectDevTaskInfo): JsonMap {
+  const manifest: JsonMap = {};
+  if (task.patch_manifest) {
+    manifest.patch = task.patch_manifest;
+  }
+  if (task.test_summary) {
+    manifest.test_summary = task.test_summary;
+  }
+  if (task.result_summary) {
+    manifest.summary = task.result_summary;
+  }
+  if (task.target_paths?.length) {
+    manifest.target_paths = task.target_paths;
+  }
+  return manifest;
+}
+
+function reviewStatusFromDevTask(task: ProjectDevTaskInfo): string {
+  if (task.status === "awaiting_approval") {
+    return "awaiting_review";
+  }
+  if (task.status === "applied" || task.status === "approved") {
+    return "accepted";
+  }
+  if (task.status === "rejected") {
+    return "rejected";
+  }
+  if (["completed", "failed", "cancelled", "stale"].includes(task.status)) {
+    return task.status;
+  }
+  return "not_ready";
+}
+
+function workRunFromDevTask(task: ProjectDevTaskInfo): WorkRunInfo {
+  return {
+    work_run_id: task.id,
+    project_id: task.project_id,
+    requested_by: task.requested_by,
+    requested_via_agent_id: task.requested_via_agent_id,
+    backend: task.backend,
+    run_kind: task.task_type,
+    status: task.status,
+    review_status: reviewStatusFromDevTask(task),
+    network_mode: task.network_mode,
+    recipe_id: task.recipe_id ?? null,
+    execution_profile_id: task.execution_profile_id ?? null,
+    workspace_path: task.workspace_path ?? null,
+    target_paths: task.target_paths ?? [],
+    prompt: task.prompt,
+    acceptance_criteria: task.acceptance_criteria ?? [],
+    result_summary: task.result_summary,
+    artifact_manifest: artifactManifestFromDevTask(task),
+    created_at: task.created_at,
+    started_at: task.started_at ?? null,
+    finished_at: task.finished_at ?? null,
+    latest_event: task.latest_event ?? null,
+    runtime: task.runtime ?? null,
+  };
+}
+
+function devTaskFromWorkRunRequest(request: WorkRunCreateRequest, taskId: string, createdAt: string): ProjectDevTaskInfo {
+  return {
+    id: taskId,
+    project_id: request.project_id,
+    requested_by: request.requested_by,
+    requested_via_agent_id: request.requested_via_agent_id,
+    backend: request.backend,
+    task_type: request.run_kind,
+    status: "queued",
+    network_mode: request.network_mode ?? "disabled",
+    recipe_id: request.recipe_id ?? null,
+    execution_profile_id: request.execution_profile_id ?? null,
+    workspace_path: request.workspace_path ?? null,
+    target_paths: request.target_paths ?? [],
+    prompt: request.prompt,
+    acceptance_criteria: request.acceptance_criteria ?? [],
+    result_summary: null,
+    patch_manifest: null,
+    test_summary: null,
+    created_at: createdAt,
+    started_at: null,
+    finished_at: null,
+    latest_event: {
+      id: 1,
+      event_type: "queued",
+      payload: { status: "queued" },
+      created_at: createdAt,
+    },
+    runtime: null,
+  };
+}
+
+function workRunArtifactFromDevTaskArtifact(artifact: DevTaskArtifactInfo): WorkRunArtifactInfo {
+  return {
+    artifact_id: artifact.artifact_id,
+    artifact_kind: artifact.kind,
+    path: artifact.path,
+    size_bytes: artifact.size_bytes,
+    summary: artifact.summary ?? null,
+    metadata: artifact.metadata ?? {},
+  };
+}
+
+function workRunArtifactContentFromDevTaskContent(content: DevTaskArtifactContent): WorkRunArtifactContent {
+  return {
+    artifact_id: content.artifact_id,
+    artifact_kind: content.kind,
+    encoding: content.encoding,
+    content: content.content,
+    size_bytes: content.size_bytes,
+    metadata: content.metadata ?? {},
+  };
+}
+
 function nextMockTimestamp(index: number): string {
   const base = Date.parse("2025-06-01T12:00:00Z");
   return new Date(base + index * 1000).toISOString();
@@ -2121,6 +2235,97 @@ async function resolveE2eMock<T>(
       ? "Patch approved and applied from the dashboard."
       : "Patch rejected from the dashboard review surface.";
     return cloneMock(task) as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/work-runs$/) && method === "GET") {
+    const projectId = path.split("/")[3] ?? "";
+    const status = url.searchParams.get("status");
+    const items = mocks.mockDevTasks
+      .filter((task) => task.project_id === projectId)
+      .filter((task) => (status ? task.status === status : true))
+      .sort((left, right) => Date.parse(right.created_at) - Date.parse(left.created_at))
+      .map(workRunFromDevTask);
+    return cloneMock(items) as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/work-runs$/) && method === "POST") {
+    const body = options?.body && typeof options.body === "string"
+      ? JSON.parse(options.body) as WorkRunCreateRequest
+      : null;
+    if (!body) {
+      return reject(422, "Work Run request is required");
+    }
+    const now = new Date().toISOString();
+    const task = devTaskFromWorkRunRequest(body, `work-run-${mocks.mockDevTasks.length + 1}`, now);
+    mocks.mockDevTasks.unshift(task);
+    return cloneMock(workRunFromDevTask(task)) as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/work-runs\/[^/]+$/) && method === "GET") {
+    const [, , , projectId, , workRunId] = path.split("/");
+    const task = mocks.mockDevTasks.find(
+      (candidate) => candidate.project_id === projectId && candidate.id === workRunId,
+    );
+    if (!task) {
+      return reject(404, "Work Run not found");
+    }
+    return cloneMock(workRunFromDevTask(task)) as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/work-runs\/[^/]+\/artifacts$/) && method === "GET") {
+    const workRunId = path.split("/")[5] ?? "";
+    return cloneMock((mocks.mockDevTaskArtifacts[workRunId] ?? []).map(workRunArtifactFromDevTaskArtifact)) as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/work-runs\/[^/]+\/artifacts\/content$/) && method === "GET") {
+    const workRunId = path.split("/")[5] ?? "";
+    const artifactId = url.searchParams.get("artifact_id");
+    const artifacts = mocks.mockDevTaskArtifacts[workRunId] ?? [];
+    const artifact = artifacts.find((candidate) => candidate.artifact_id === artifactId);
+    if (!artifact || !artifactId) {
+      return reject(404, "Work Run artifact not found");
+    }
+    const content = mocks.mockDevTaskArtifactContents[artifactId];
+    if (!content) {
+      return reject(404, "Work Run artifact content not found");
+    }
+    return cloneMock(workRunArtifactContentFromDevTaskContent(content)) as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/work-runs\/[^/]+\/runtime-events$/) && method === "GET") {
+    const workRunId = path.split("/")[5] ?? "";
+    return cloneMock(mocks.mockDevTaskRuntimeEvents[workRunId] ?? { items: [], next_after: 0 }) as T;
+  }
+
+  if (path.match(/^\/api\/projects\/[^/]+\/work-runs\/[^/]+\/review$/) && method === "POST") {
+    const [, , , projectId, , workRunId] = path.split("/");
+    const body: WorkRunReviewRequest = options?.body && typeof options.body === "string"
+      ? JSON.parse(options.body) as WorkRunReviewRequest
+      : { action: "reject", reviewed_by: mocks.mockUser.username };
+    const task = mocks.mockDevTasks.find(
+      (candidate) => candidate.project_id === projectId && candidate.id === workRunId,
+    );
+    if (!task) {
+      return reject(404, "Work Run not found");
+    }
+    const accepted = body.action === "accept" || body.action === "publish" || body.action === "apply_patch";
+    const now = new Date().toISOString();
+    task.status = accepted ? "applied" : "rejected";
+    task.finished_at = task.finished_at ?? now;
+    task.latest_event = {
+      id: (task.latest_event?.id ?? 0) + 1,
+      event_type: task.status,
+      payload: {
+        status: task.status,
+        approved: accepted,
+        comment: body.comment ?? null,
+      },
+      created_at: now,
+    };
+    task.result_summary = accepted
+      ? "Work Run accepted from the dashboard review surface."
+      : "Work Run rejected from the dashboard review surface.";
+    return cloneMock(workRunFromDevTask(task)) as T;
   }
 
   if (path.match(/^\/api\/projects\/[^/]+\/prompt-tests\/[^/]+\/approve$/) && method === "POST") {
