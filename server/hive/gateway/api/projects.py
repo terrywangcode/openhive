@@ -294,6 +294,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = structlog.get_logger("hive.gateway.api.projects")
+_PUBLIC_PAYLOAD_SANITIZER = MemorySanitizer()
 
 router = APIRouter(prefix="/api/projects", tags=["projects"], redirect_slashes=False)
 
@@ -634,6 +635,32 @@ def _json_map(value: Mapping[str, object] | None) -> JsonMap:
     if value is None:
         return {}
     return {str(key): _json_value(item) for key, item in value.items()}
+
+
+def _sanitize_public_json_value(value: JsonValue) -> JsonValue:
+    if isinstance(value, str):
+        return _PUBLIC_PAYLOAD_SANITIZER.sanitize(value)
+    if isinstance(value, list):
+        return [_sanitize_public_json_value(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _sanitize_public_json_value(item) for key, item in value.items()}
+    return value
+
+
+def _sanitize_public_json_map(value: JsonMap | None) -> JsonMap | None:
+    if value is None:
+        return None
+    return cast(JsonMap, _sanitize_public_json_value(value))
+
+
+def _sanitize_public_text(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    return _PUBLIC_PAYLOAD_SANITIZER.sanitize(value)
+
+
+def _serialize_public_optional_json_map(value: object) -> JsonMap | None:
+    return _sanitize_public_json_map(_serialize_optional_json_map(value))
 
 
 def _flat_map_value(value: object) -> FlatMapValue:
@@ -1379,11 +1406,11 @@ def _serialize_operational_execution_row(row: Mapping[str, object]) -> Operation
         connector_id=str(row.get("connector_id") or ""),
         idempotency_key=str(row.get("idempotency_key") or ""),
         status=str(row.get("status") or "queued"),
-        dry_run_result=_serialize_optional_json_map(row.get("dry_run_result")),
-        result=_serialize_optional_json_map(row.get("result")),
-        external_ref=_serialize_optional_json_map(row.get("external_ref")),
+        dry_run_result=_serialize_public_optional_json_map(row.get("dry_run_result")),
+        result=_serialize_public_optional_json_map(row.get("result")),
+        external_ref=_serialize_public_optional_json_map(row.get("external_ref")),
         affected_paths=affected_paths,
-        error_detail=cast(str | None, row.get("error_detail")),
+        error_detail=_sanitize_public_text(row.get("error_detail")),
         attempt_count=attempt_count,
         created_at=_row_datetime(row, "created_at"),
         updated_at=_row_optional_datetime(row, "updated_at"),
@@ -1400,8 +1427,8 @@ def _serialize_operational_audit_event_row(row: Mapping[str, object]) -> Operati
         change_id=_row_optional_record_id(row, "change_id"),
         event_type=str(row.get("event_type") or ""),
         actor_id=cast(str | None, row.get("actor_id")),
-        message=str(row.get("message") or ""),
-        metadata=_serialize_optional_json_map(row.get("extra") or row.get("metadata")) or {},
+        message=_sanitize_public_text(str(row.get("message") or "")) or "",
+        metadata=_serialize_public_optional_json_map(row.get("extra") or row.get("metadata")) or {},
         created_at=_row_datetime(row, "created_at"),
     )
 
@@ -1415,15 +1442,15 @@ def _serialize_operational_outcome_row(row: Mapping[str, object]) -> Operational
         connector_id=cast(str | None, row.get("connector_id")),
         outcome_key=str(row.get("outcome_key") or ""),
         status=str(row.get("status") or ""),
-        summary=cast(str | None, row.get("summary")),
+        summary=_sanitize_public_text(row.get("summary")),
         observed_by=cast(str | None, row.get("observed_by")),
         observed_at=_row_datetime(row, "observed_at"),
         source=str(row.get("source") or "manual"),
-        external_ref=_serialize_optional_json_map(row.get("external_ref")),
+        external_ref=_serialize_public_optional_json_map(row.get("external_ref")),
         sync_status=str(row.get("sync_status") or "not_synced"),
-        sync_error=cast(str | None, row.get("sync_error")),
+        sync_error=_sanitize_public_text(row.get("sync_error")),
         last_synced_at=_row_optional_datetime(row, "last_synced_at"),
-        metadata=_serialize_optional_json_map(row.get("extra") or row.get("metadata")) or {},
+        metadata=_serialize_public_optional_json_map(row.get("extra") or row.get("metadata")) or {},
         created_at=_row_optional_datetime(row, "created_at"),
         updated_at=_row_optional_datetime(row, "updated_at"),
     )

@@ -1906,6 +1906,130 @@ def test_retry_operational_execution_reapplies_business_action_with_recorded_bin
     )
 
 
+def test_list_operational_executions_redacts_public_payloads() -> None:
+    sentinel = "sk_live_DO_NOT_PERSIST_CONNECTOR_SECRET"
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(AsyncMock())
+    action_store = MagicMock()
+    action_store.list_executions = AsyncMock(
+        return_value=[
+            {
+                "id": 30,
+                "project_id": "proj1",
+                "proposal_id": 20,
+                "change_id": 23,
+                "connector_id": "fixture.external_action",
+                "idempotency_key": "proj1:23:fixture.external_action",
+                "status": "failed",
+                "dry_run_result": {"redacted_payload_preview": {"api_key": sentinel}},
+                "result": {"error": f"secret={sentinel}"},
+                "external_ref": {"system": "fixture", "token": sentinel},
+                "affected_paths": [],
+                "error_detail": f"connector failed secret={sentinel}",
+                "attempt_count": 1,
+                "created_at": datetime(2026, 5, 5, 1, 0, 0),
+                "updated_at": datetime(2026, 5, 5, 1, 1, 0),
+            }
+        ]
+    )
+
+    with (
+        patch.object(projects_api, "_get_project_for_user", AsyncMock(return_value=_make_project())),
+        patch.object(projects_api, "_build_operational_action_store", return_value=action_store),
+    ):
+        client = TestClient(app)
+        resp = client.get("/api/projects/proj1/operational-executions")
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert sentinel not in resp.text
+    item = body["items"][0]
+    assert "[REDACTED]" in item["error_detail"]
+    assert item["dry_run_result"]["redacted_payload_preview"]["api_key"] == "[REDACTED]"
+    assert item["external_ref"]["token"] == "[REDACTED]"
+
+
+def test_get_operational_action_redacts_latest_execution_and_audit_payloads() -> None:
+    sentinel = "sk_live_DO_NOT_PERSIST_CONNECTOR_SECRET"
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(AsyncMock())
+    action_store = MagicMock()
+    action_store.db = MagicMock()
+    action_store.get_proposal = AsyncMock(
+        return_value={
+            "id": 20,
+            "project_id": "proj1",
+            "proposal_key": "proposal:fixture",
+            "finding_id": None,
+            "change_id": 23,
+            "title": "Review failed external action",
+            "summary": "Connector returned a failed result.",
+            "action_type": "fixture.execute",
+            "target": {},
+            "payload": {},
+            "approval_policy": {},
+            "status": "failed",
+            "created_at": datetime(2026, 5, 5, 1, 0, 0),
+            "updated_at": datetime(2026, 5, 5, 1, 1, 0),
+        }
+    )
+    action_store.latest_execution_for_proposal = AsyncMock(
+        return_value={
+            "id": 30,
+            "project_id": "proj1",
+            "proposal_id": 20,
+            "change_id": 23,
+            "connector_id": "fixture.external_action",
+            "idempotency_key": "proj1:23:fixture.external_action",
+            "status": "failed",
+            "dry_run_result": {"redacted_payload_preview": {"api_key": sentinel}},
+            "result": {"error": f"secret={sentinel}"},
+            "external_ref": {"system": "fixture", "token": sentinel},
+            "affected_paths": [],
+            "error_detail": f"connector failed secret={sentinel}",
+            "attempt_count": 1,
+            "created_at": datetime(2026, 5, 5, 1, 0, 0),
+        }
+    )
+    action_store.list_audit_events = AsyncMock(
+        return_value=[
+            {
+                "id": 40,
+                "project_id": "proj1",
+                "proposal_id": 20,
+                "execution_id": 30,
+                "change_id": 23,
+                "event_type": "proposal_failed",
+                "actor_id": "ou_pm1",
+                "message": f"Execution failed secret={sentinel}",
+                "extra": {"error_detail": f"secret={sentinel}"},
+                "created_at": datetime(2026, 5, 5, 1, 2, 0),
+            }
+        ]
+    )
+    outcome_store = MagicMock()
+    outcome_store.latest_for_execution = AsyncMock(return_value=None)
+
+    with (
+        patch.object(projects_api, "_get_project_for_user", AsyncMock(return_value=_make_project())),
+        patch.object(projects_api, "_build_operational_action_store", return_value=action_store),
+        patch.object(projects_api, "OperationalOutcomeStore", return_value=outcome_store),
+    ):
+        client = TestClient(app)
+        resp = client.get("/api/projects/proj1/operational-actions/20")
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert sentinel not in resp.text
+    assert "[REDACTED]" in body["latest_execution"]["error_detail"]
+    assert body["audit_events"][0]["metadata"]["error_detail"] == "[REDACTED]"
+    assert "[REDACTED]" in body["audit_events"][0]["message"]
+
+
 def test_retry_operational_execution_rejects_non_failed_execution() -> None:
     app = FastAPI()
     app.include_router(router)
