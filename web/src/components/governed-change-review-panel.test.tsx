@@ -60,4 +60,17 @@ describe("GovernedChangeReviewPanel", () => {
     await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(onReject).not.toHaveBeenCalled();
   });
+
+  it("allows reject-only review when approval is handled by a specialized control", () => {
+    render(
+      <GovernedChangeReviewPanel
+        change={pendingChange}
+        projectId="proj-001"
+        onReject={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: "Approve change" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reject change" })).toBeInTheDocument();
+  });
 });

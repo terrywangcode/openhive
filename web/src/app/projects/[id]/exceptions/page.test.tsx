@@ -528,6 +528,8 @@ describe("ProjectExceptionsPage", () => {
     renderWithClient(<ProjectExceptionsPage />);
 
     await screen.findAllByText("Generate competitor launch brief");
+    expect(screen.queryByRole("button", { name: "Approve change" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reject change" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Approve via fixture publish binding" }));
 
     await waitFor(() => {

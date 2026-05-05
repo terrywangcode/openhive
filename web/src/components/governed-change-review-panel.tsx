@@ -28,7 +28,7 @@ export function GovernedChangeReviewPanel({
 }: GovernedChangeReviewPanelProps) {
   const [decisionDialog, setDecisionDialog] = useState<"approve" | "reject" | null>(null);
   const { t } = useDashboardLanguage();
-  const reviewable = (change.status === "pending" || change.status === "failed") && onApprove && onReject;
+  const reviewable = (change.status === "pending" || change.status === "failed") && (!!onApprove || !!onReject);
   const targetProjectId = projectId ?? change.project_id ?? null;
   const auditHref = targetProjectId
     ? `/audit?scope=project&projectId=${encodeURIComponent(targetProjectId)}&changeId=${encodeURIComponent(change.change_id)}`
@@ -80,14 +80,18 @@ export function GovernedChangeReviewPanel({
 
       {reviewable ? (
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="primary" size="sm" disabled={acting} onClick={() => setDecisionDialog("approve")}>
-            {change.status === "failed"
-              ? t("projectCommon.change.review.retry")
-              : t("projectCommon.change.review.approve")}
-          </Button>
-          <Button type="button" variant="secondary" size="sm" disabled={acting} onClick={() => setDecisionDialog("reject")}>
-            {t("projectCommon.change.review.reject")}
-          </Button>
+          {onApprove ? (
+            <Button type="button" variant="primary" size="sm" disabled={acting} onClick={() => setDecisionDialog("approve")}>
+              {change.status === "failed"
+                ? t("projectCommon.change.review.retry")
+                : t("projectCommon.change.review.approve")}
+            </Button>
+          ) : null}
+          {onReject ? (
+            <Button type="button" variant="secondary" size="sm" disabled={acting} onClick={() => setDecisionDialog("reject")}>
+              {t("projectCommon.change.review.reject")}
+            </Button>
+          ) : null}
         </div>
       ) : null}
 

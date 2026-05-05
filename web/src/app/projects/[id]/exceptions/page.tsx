@@ -391,7 +391,8 @@ function OperationalActionInspector({
       || (binding.allowed_actions ?? []).includes(FIXTURE_PUBLISH_ALLOWED_ACTION)
     )
   ));
-  const canApprovePublish = reviewable && publishProposal && proposal.status === "pending" && !!fixturePublishBinding;
+  const publishReviewableStatus = proposal.status === "pending" || proposal.status === "failed";
+  const canApprovePublish = reviewable && publishProposal && publishReviewableStatus && !!fixturePublishBinding;
   const outcomeMutation = useMutation({
     mutationFn: (status: string) => {
       if (!proposal.latest_execution) {
@@ -624,7 +625,7 @@ function OperationalActionInspector({
         projectId={projectId}
         acting={acting}
         actionError={actionError}
-        onApprove={reviewable ? () => onApprove() : undefined}
+        onApprove={reviewable && !publishProposal ? () => onApprove() : undefined}
         onReject={reviewable ? onReject : undefined}
       />
     </div>
