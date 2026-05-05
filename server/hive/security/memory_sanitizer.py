@@ -30,6 +30,7 @@ _PATTERNS: list[tuple[re.Pattern, str]] = [
     (re.compile(r"\$\{[A-Z0-9_]+\}"), _REDACTED),
     # API keys: sk-*, AKIA*, ghp_*
     (re.compile(r"\bsk-[a-zA-Z0-9\-_]{16,}"), _REDACTED),
+    (re.compile(r"\bsk_live_[a-zA-Z0-9\-_]{8,}"), _REDACTED),
     (re.compile(r"\bAKIA[0-9A-Z]{16}\b"), _REDACTED),
     (re.compile(r"\bghp_[a-zA-Z0-9]{36}\b"), _REDACTED),
     # JWT tokens (eyJ header)

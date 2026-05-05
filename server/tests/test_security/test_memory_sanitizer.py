@@ -30,7 +30,11 @@ def test_sanitize_strips_api_key_patterns():
     from hive.security.memory_sanitizer import MemorySanitizer
 
     s = MemorySanitizer()
-    for secret in ("sk-proj-abc123def456ghi789", "AKIAIOSFODNN7EXAMPLE"):
+    for secret in (
+        "sk-proj-abc123def456ghi789",
+        "sk_live_DO_NOT_PERSIST_CONNECTOR_SECRET",
+        "AKIAIOSFODNN7EXAMPLE",
+    ):
         result = s.sanitize(f"Key: {secret}")
         assert secret not in result, f"Expected {secret!r} to be redacted"
 

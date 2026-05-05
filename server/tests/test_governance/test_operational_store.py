@@ -150,6 +150,27 @@ async def test_store_create_execution_deduplicates_idempotency_key() -> None:
 
 
 @pytest.mark.asyncio
+async def test_store_create_execution_redacts_initial_error_detail() -> None:
+    db = FakeScopedDB()
+    store = OperationalActionStore(db)  # type: ignore[arg-type]
+    materialized = await store.materialize_from_change(change_id=123, metadata=_metadata(), status="pending")
+    sentinel = "sk_live_DO_NOT_PERSIST_CONNECTOR_SECRET"
+
+    execution = await store.create_execution(
+        proposal_id=materialized.proposal_id,
+        change_id=123,
+        connector_id="fixture.external_action",
+        idempotency_key="project_alpha:123:fixture.external_action",
+        status="failed",
+        error_detail=f"connector failed secret={sentinel}",
+    )
+
+    assert sentinel not in execution["error_detail"]
+    assert "[REDACTED]" in execution["error_detail"]
+    assert sentinel not in f"{db.rows['operational_action_executions']!r}"
+
+
+@pytest.mark.asyncio
 async def test_store_execution_audit_links_connector_binding_and_redacted_external_ref() -> None:
     db = FakeScopedDB()
     store = OperationalActionStore(db)  # type: ignore[arg-type]

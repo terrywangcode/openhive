@@ -34,6 +34,9 @@ from hive.governance.operational_actions import (
     validate_operational_action_metadata,
 )
 from hive.governance.operational_store import OperationalActionStore
+from hive.security.memory_sanitizer import MemorySanitizer
+
+_SANITIZER = MemorySanitizer()
 
 __all__ = [
     "BusinessActionConnector",
@@ -222,16 +225,15 @@ class OperationalActionExecutionService:
             )
             result = connector.execute(request)
         except Exception as exc:
+            error_detail = _sanitize_error_detail(str(exc))
             await self._mark_execution_failed(
                 execution_id=execution_id,
                 proposal_id=materialized.proposal_id,
                 change_id=change_id,
                 approved_by=approved_by,
-                error_detail=str(exc),
+                error_detail=error_detail,
             )
-            if isinstance(exc, OperationalExecutionError):
-                raise
-            raise OperationalExecutionError(str(exc)) from exc
+            raise OperationalExecutionError(error_detail) from exc
         completed_at = datetime.now(UTC).replace(tzinfo=None)
         if result.status == "succeeded":
             await self.store.update_execution(
@@ -263,13 +265,14 @@ class OperationalActionExecutionService:
                 },
             )
 
+        result_error_detail = _sanitize_error_detail(result.error_detail) if result.error_detail else None
         await self.store.update_execution(
             execution_id,
             status=result.status,
             result=result.redacted_result,
             external_ref=result.external_ref,
             affected_paths=result.affected_paths,
-            error_detail=result.error_detail,
+            error_detail=result_error_detail,
             completed_at=completed_at,
         )
         await self.store.update_proposal_status(
@@ -277,9 +280,9 @@ class OperationalActionExecutionService:
             status="failed" if result.status == "failed" else "retryable",
             actor_id=approved_by,
             message=f"Operational action #{materialized.proposal_id} execution did not succeed.",
-            metadata={"execution_id": execution_id, "error_detail": result.error_detail},
+            metadata={"execution_id": execution_id, "error_detail": result_error_detail},
         )
-        raise OperationalExecutionError(result.error_detail or result.summary)
+        raise OperationalExecutionError(result_error_detail or _sanitize_error_detail(result.summary))
 
     def _resolve_connector(self, metadata: OperationalActionMetadata) -> BusinessActionConnector:
         if self.connector is not None:
@@ -349,11 +352,12 @@ class OperationalActionExecutionService:
         error_detail: str,
     ) -> None:
         completed_at = datetime.now(UTC).replace(tzinfo=None)
+        sanitized_error_detail = _sanitize_error_detail(error_detail)
         await self.store.update_execution(
             execution_id,
             status="failed",
             result={"exception": "connector_error"},
-            error_detail=error_detail,
+            error_detail=sanitized_error_detail,
             completed_at=completed_at,
         )
         await self.store.update_proposal_status(
@@ -361,7 +365,7 @@ class OperationalActionExecutionService:
             status="failed",
             actor_id=approved_by,
             message=f"Operational action #{proposal_id} execution failed before connector completion.",
-            metadata={"execution_id": execution_id, "change_id": change_id, "error_detail": error_detail},
+            metadata={"execution_id": execution_id, "change_id": change_id, "error_detail": sanitized_error_detail},
         )
 
 
@@ -439,3 +443,9 @@ def _required_int(value: object, label: str) -> int:
     if isinstance(value, str) and value.isdigit():
         return int(value)
     raise OperationalActionSchemaError(f"{label} must be an integer")
+
+
+def _sanitize_error_detail(value: str | None) -> str:
+    if not value:
+        return "Operational execution failed."
+    return _SANITIZER.sanitize(value)

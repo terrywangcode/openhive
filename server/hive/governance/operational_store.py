@@ -25,6 +25,9 @@ from hive.governance.operational_actions import (
     validate_operational_action_metadata,
 )
 from hive.governance.operational_policy import ApprovalPolicy, evaluate_approval_policy
+from hive.security.memory_sanitizer import MemorySanitizer
+
+_SANITIZER = MemorySanitizer()
 
 
 @dataclass(frozen=True)
@@ -227,7 +230,7 @@ class OperationalActionStore:
             result=result,
             external_ref=external_ref,
             affected_paths=affected_paths,
-            error_detail=error_detail,
+            error_detail=_sanitize_error_detail(error_detail),
             attempt_count=attempt_count,
             completed_at=completed_at,
         )
@@ -263,7 +266,7 @@ class OperationalActionStore:
             "result": result,
             "external_ref": external_ref,
             "affected_paths": affected_paths,
-            "error_detail": error_detail,
+            "error_detail": _sanitize_error_detail(error_detail),
             "attempt_count": attempt_count,
             "completed_at": completed_at,
         }
@@ -534,3 +537,9 @@ def _string_value(value: object) -> str:
 def _looks_secret_like(value: str) -> bool:
     lowered = value.lower()
     return any(marker in lowered for marker in ("secret", "token", "apikey", "api_key", "sk_live", "sk-"))
+
+
+def _sanitize_error_detail(value: str | None) -> str | None:
+    if value is None:
+        return None
+    return _SANITIZER.sanitize(value)

@@ -108,6 +108,45 @@ class RaisingConnector:
         raise OperationalExecutionError("connector failed after running state")
 
 
+class SecretRaisingConnector:
+    connector_id = "secret_raising_connector"
+    supports_external_write = False
+
+    def dry_run(self, request: BusinessActionExecutionRequest) -> BusinessActionDryRunResult:
+        return BusinessActionDryRunResult(
+            connector_id=self.connector_id,
+            would_execute=True,
+            summary=f"would handle {request.action_type}",
+            redacted_payload_preview={"safe": True},
+        )
+
+    def execute(self, request: BusinessActionExecutionRequest) -> BusinessActionExecutionResult:
+        raise OperationalExecutionError(
+            "connector failed with secret=sk_live_DO_NOT_PERSIST_CONNECTOR_SECRET"
+        )
+
+
+class SecretFailedResultConnector:
+    connector_id = "secret_failed_result_connector"
+    supports_external_write = False
+
+    def dry_run(self, request: BusinessActionExecutionRequest) -> BusinessActionDryRunResult:
+        return BusinessActionDryRunResult(
+            connector_id=self.connector_id,
+            would_execute=True,
+            summary=f"would handle {request.action_type}",
+            redacted_payload_preview={"safe": True},
+        )
+
+    def execute(self, request: BusinessActionExecutionRequest) -> BusinessActionExecutionResult:
+        return BusinessActionExecutionResult(
+            status="failed",
+            summary="failed after connector returned a terminal result",
+            redacted_result={"safe": True},
+            error_detail="terminal connector failure secret=sk_live_DO_NOT_PERSIST_CONNECTOR_SECRET",
+        )
+
+
 @pytest.mark.asyncio
 async def test_execution_service_records_local_artifact_execution_and_audit(tmp_path: Path) -> None:
     project_root = tmp_path / "proj1"
@@ -193,6 +232,64 @@ async def test_execution_service_records_terminal_failure_when_connector_raises(
     assert db.rows["operational_action_proposals"][0]["status"] == "failed"
     assert any(row["event_type"] == "execution_failed" for row in db.rows["operational_action_audit_events"])
     assert any(row["event_type"] == "proposal_failed" for row in db.rows["operational_action_audit_events"])
+
+
+@pytest.mark.asyncio
+async def test_execution_service_redacts_secret_from_connector_exception_error_detail(tmp_path: Path) -> None:
+    (tmp_path / "proj1").mkdir()
+    db = FakeScopedDB()
+    store = OperationalActionStore(db)  # type: ignore[arg-type]
+    sentinel = "sk_live_DO_NOT_PERSIST_CONNECTOR_SECRET"
+
+    service = OperationalActionExecutionService(
+        project_id="proj1",
+        workspace=tmp_path,
+        store=store,
+        connector=SecretRaisingConnector(),
+    )
+
+    with pytest.raises(OperationalExecutionError) as exc_info:
+        await service.execute_approved_change(
+            change_id=101,
+            description="Renewal risk",
+            metadata=_metadata(),
+            approved_by="pm@example.com",
+        )
+
+    assert sentinel not in str(exc_info.value)
+    assert "[REDACTED]" in str(exc_info.value)
+    assert sentinel not in f"{db.rows['operational_action_executions']!r}"
+    assert sentinel not in f"{db.rows['operational_action_audit_events']!r}"
+    assert "[REDACTED]" in db.rows["operational_action_executions"][0]["error_detail"]
+
+
+@pytest.mark.asyncio
+async def test_execution_service_redacts_secret_from_failed_result_error_detail(tmp_path: Path) -> None:
+    (tmp_path / "proj1").mkdir()
+    db = FakeScopedDB()
+    store = OperationalActionStore(db)  # type: ignore[arg-type]
+    sentinel = "sk_live_DO_NOT_PERSIST_CONNECTOR_SECRET"
+
+    service = OperationalActionExecutionService(
+        project_id="proj1",
+        workspace=tmp_path,
+        store=store,
+        connector=SecretFailedResultConnector(),
+    )
+
+    with pytest.raises(OperationalExecutionError) as exc_info:
+        await service.execute_approved_change(
+            change_id=101,
+            description="Renewal risk",
+            metadata=_metadata(),
+            approved_by="pm@example.com",
+        )
+
+    assert sentinel not in str(exc_info.value)
+    assert "[REDACTED]" in str(exc_info.value)
+    assert sentinel not in f"{db.rows['operational_action_executions']!r}"
+    assert sentinel not in f"{db.rows['operational_action_audit_events']!r}"
+    assert "[REDACTED]" in db.rows["operational_action_executions"][0]["error_detail"]
 
 
 @pytest.mark.asyncio
