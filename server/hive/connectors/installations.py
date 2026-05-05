@@ -122,6 +122,10 @@ class ConnectorInstallationStore:
     async def create_target_binding(self, request: ConnectorTargetBindingCreate) -> ConnectorTargetBinding:
         """Create a target binding after validating connector and capability ownership."""
         descriptor = self._descriptor(request.connector_id)
+        if descriptor.connector_type not in {"action", "publish"}:
+            raise ConnectorInstallationStoreError(
+                f"Connector {request.connector_id!r} does not support target bindings."
+            )
         if request.capability_id not in descriptor.capabilities:
             raise ConnectorInstallationStoreError(
                 f"Connector {request.connector_id!r} does not declare capability {request.capability_id!r}."

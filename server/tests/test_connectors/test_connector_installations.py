@@ -21,6 +21,7 @@ from hive.connectors.local_record import (
     LOCAL_RECORD_CONNECTOR_ID,
     build_default_connector_registry,
 )
+from hive.connectors.source import FIXTURE_SOURCE_CONNECTOR_ID
 
 
 class FakeScopedDB:
@@ -182,6 +183,25 @@ async def test_target_binding_rejects_unknown_capability() -> None:
                 display_name="Wrong capability",
             )
         )
+
+
+@pytest.mark.asyncio
+async def test_target_binding_rejects_source_connector() -> None:
+    db = FakeScopedDB()
+    store = ConnectorInstallationStore(db, build_default_connector_registry())  # type: ignore[arg-type]
+
+    with pytest.raises(ConnectorInstallationStoreError, match="does not support target bindings"):
+        await store.create_target_binding(
+            ConnectorTargetBindingCreate(
+                connector_id=FIXTURE_SOURCE_CONNECTOR_ID,
+                capability_id="fixture.read",
+                target_type="source",
+                target_ref={},
+                display_name="Invalid source target",
+            )
+        )
+
+    assert db.rows["connector_target_bindings"] == []
 
 
 @pytest.mark.asyncio
