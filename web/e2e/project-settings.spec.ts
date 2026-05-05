@@ -31,7 +31,7 @@ test.describe("Project settings page", () => {
     await expect(projectAiSection.getByRole("heading", { name: "Effective runtime settings" })).toBeVisible({ timeout: 10000 });
     await expect(projectAiSection.getByText("Project role override: premium")).toBeVisible({ timeout: 10000 });
     await expect(projectAiSection.getByText("Project role override: economy")).toBeVisible({ timeout: 10000 });
-    await expect(configurationStatusSection.getByText(/Finish channels here, then return for Keeper pairing/i)).toBeVisible({
+    await expect(configurationStatusSection.getByText(/Finish channels, then pair Keeper/i)).toBeVisible({
       timeout: 10000,
     });
     await expect(configurationStatusSection.getByText("1. Project channel")).toBeVisible({ timeout: 10000 });
