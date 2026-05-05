@@ -234,3 +234,41 @@ def test_local_record_connector_dry_run_redacts_to_safe_preview(tmp_path: Path) 
 
     assert preview.would_execute is True
     assert preview.redacted_payload_preview["path"] == "actions/customer-signal-triage.md"
+
+
+def test_business_action_idempotency_key_includes_target_binding() -> None:
+    pack = load_demo_pack("customer_signal_triage")
+    operational = build_operational_action_metadata(
+        pack=pack,
+        rule=pack.exception_rules[0],
+        signal={
+            "id": 32,
+            "raw_content": "We may cancel before renewal next week.",
+            "extra": {"subject_label": "Acme Retail", "subject_kind": "customer"},
+        },
+    )
+
+    first_binding = compute_business_action_idempotency_key(
+        project_id="proj1",
+        change_id=102,
+        connector_id="fixture.external_action",
+        metadata=operational,
+        target_binding_id="fixture.target.a",
+    )
+    second_binding = compute_business_action_idempotency_key(
+        project_id="proj1",
+        change_id=102,
+        connector_id="fixture.external_action",
+        metadata=operational,
+        target_binding_id="fixture.target.b",
+    )
+    missing_binding = compute_business_action_idempotency_key(
+        project_id="proj1",
+        change_id=102,
+        connector_id="fixture.external_action",
+        metadata=operational,
+        target_binding_id=None,
+    )
+
+    assert first_binding != second_binding
+    assert first_binding != missing_binding

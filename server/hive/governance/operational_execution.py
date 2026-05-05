@@ -111,6 +111,7 @@ class OperationalActionExecutionService:
                 change_id=change_id,
                 connector_id=connector_id,
                 metadata=operational_action,
+                target_binding_id=None,
             )
             failed_execution = await self.store.create_execution(
                 proposal_id=materialized.proposal_id,
@@ -132,6 +133,7 @@ class OperationalActionExecutionService:
             change_id=change_id,
             connector_id=connector_id,
             metadata=operational_action,
+            target_binding_id=self._idempotency_target_binding_id(connector_id),
         )
         existing_execution = await self.store.find_execution_by_idempotency_key(idempotency_key)
         if existing_execution and existing_execution.get("status") == "succeeded":
@@ -332,6 +334,13 @@ class OperationalActionExecutionService:
             return default_local_record_target_binding(self.project_id)
         return None
 
+    def _idempotency_target_binding_id(self, connector_id: str) -> str | None:
+        if self.target_binding is not None:
+            return self.target_binding.binding_id
+        if connector_id == LOCAL_RECORD_CONNECTOR_ID:
+            return default_local_record_target_binding(self.project_id).binding_id
+        return None
+
     async def _mark_execution_failed(
         self,
         *,
@@ -364,11 +373,13 @@ def compute_business_action_idempotency_key(
     change_id: int,
     connector_id: str,
     metadata: OperationalActionMetadata,
+    target_binding_id: str | None = None,
 ) -> str:
     payload = {
         "project_id": project_id,
         "change_id": change_id,
         "connector_id": connector_id,
+        "target_binding_id": target_binding_id,
         "action_type": metadata.proposed_action.type,
         "application": metadata.application.model_dump(mode="json"),
         "payload": metadata.proposed_action.payload,
