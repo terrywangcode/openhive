@@ -128,7 +128,7 @@ test.describe("Admin page", () => {
     const tooltipTrigger = authorizedUsersSection.getByRole("button", { name: "Identity binding guidance" }).first();
     await expect(tooltipTrigger).toBeVisible({ timeout: 10000 });
     await tooltipTrigger.hover();
-    await expect(page.getByText(/Use manual identity binding only as an admin override/i)).toBeVisible({
+    await expect(page.getByText(/Use manual Feishu identity binding only as an admin override/i)).toBeVisible({
       timeout: 10000,
     });
   });

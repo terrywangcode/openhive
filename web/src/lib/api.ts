@@ -2164,6 +2164,10 @@ async function resolveE2eMock<T>(
     return cloneMock(mocks.mockPromptReviewConfig) as T;
   }
 
+  if (path.match(/^\/api\/projects\/[^/]+\/skill-evolution\/candidates$/) && method === "GET") {
+    return [] as T;
+  }
+
   if (path.match(/^\/api\/projects\/[^/]+\/dev-tasks$/) && method === "GET") {
     const projectId = path.split("/")[3] ?? "";
     const status = url.searchParams.get("status");

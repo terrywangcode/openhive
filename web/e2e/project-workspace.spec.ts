@@ -29,10 +29,10 @@ const routes: WorkspaceRoute[] = [
     assertionKind: "text",
   },
   {
-    name: "prompt review",
-    path: "/projects/proj-001/prompts",
-    tab: "Prompt Review",
-    heading: "Prompt review",
+    name: "skill evolution",
+    path: "/projects/proj-001/skill-evolution",
+    tab: "Skill Evolution",
+    heading: "Skill Evolution",
     assertion: "Prompt decisions",
     assertionKind: "text",
   },
@@ -54,11 +54,11 @@ const routes: WorkspaceRoute[] = [
     assertionKind: "heading",
   },
   {
-    name: "dev tasks",
-    path: "/projects/proj-001/dev-tasks",
-    tab: "Dev Tasks",
-    heading: "Dev task review",
-    assertion: "Approval gate",
+    name: "work runs",
+    path: "/projects/proj-001/work-runs",
+    tab: "Work Runs",
+    heading: "Work Runs",
+    assertion: "Work Run review",
     assertionKind: "heading",
   },
 ];
@@ -91,20 +91,20 @@ test.describe("Project workspace routes", () => {
 
   test("lets an operator approve an awaiting sandbox patch from the dashboard", async ({ page }) => {
     await loginAs(page);
-    await page.goto("/projects/proj-001/dev-tasks");
+    await page.goto("/projects/proj-001/work-runs");
 
-    await expect(page.getByRole("heading", { name: "Dev task review" })).toBeVisible({ timeout: 10000 });
+    await expect(page.getByRole("heading", { name: "Work Runs" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("button", { name: /modify_project_asset task-002/i })).toBeVisible({
       timeout: 10000,
     });
-    await expect(page.getByText("Review the generated summary and patch output before deciding")).toBeVisible({
+    await expect(page.getByText("Review the generated summary, report, patch, deck, or diagnostic output before deciding")).toBeVisible({
       timeout: 10000,
     });
 
-    await page.getByRole("button", { name: "Approve patch" }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Approve patch" }).click();
+    await page.getByRole("button", { name: "Approve run" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Approve run" }).click();
 
-    await expect(page.getByRole("button", { name: "Approve patch" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Approve run" })).toHaveCount(0);
     await expect(page.getByText("Patch is not applied yet.")).toHaveCount(0);
     await expect(page.getByRole("button", { name: /modify_project_asset task-002 applied/i })).toBeVisible({
       timeout: 10000,
