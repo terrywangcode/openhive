@@ -1,0 +1,107 @@
+"""Tests for Business Operations live-proof readiness reporting."""
+
+from __future__ import annotations
+
+import importlib.util
+import sys
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[3]
+SCRIPT_PATH = REPO_ROOT / "scripts" / "verify" / "business_ops_readiness.py"
+
+_SPEC = importlib.util.spec_from_file_location("business_ops_readiness", SCRIPT_PATH)
+assert _SPEC is not None
+assert _SPEC.loader is not None
+business_ops_readiness = importlib.util.module_from_spec(_SPEC)
+sys.modules[_SPEC.name] = business_ops_readiness
+_SPEC.loader.exec_module(business_ops_readiness)
+
+
+def test_evaluate_readiness_reports_missing_env_without_values() -> None:
+    env = {
+        "FEISHU_APP_ID": "cli_a_fake_app",
+        "FEISHU_APP_SECRET": "sk_live_should_not_render",
+    }
+
+    readiness = business_ops_readiness.evaluate_readiness(
+        env=env,
+        lane_ids=["feishu_source_ingestion"],
+    )
+
+    assert len(readiness) == 1
+    result = readiness[0]
+    assert result.status == "blocked_by_environment"
+    assert result.configured_env == ("FEISHU_APP_ID", "FEISHU_APP_SECRET")
+    assert "FEISHU_VERIFICATION_TOKEN" in result.missing_env
+    rendered = business_ops_readiness.readiness_to_text(readiness)
+    assert "sk_live_should_not_render" not in rendered
+    assert "FEISHU_APP_SECRET" in rendered
+
+
+def test_evaluate_readiness_marks_lane_ready_when_all_required_keys_have_values() -> None:
+    env = {
+        "SERVER_URL": "http://127.0.0.1:8080",
+        "TEST_ADMIN_TOKEN": "admin-token-value",
+        "HIVE_SANDBOX_URL": "http://127.0.0.1:8091",
+        "BUSINESS_OPS_WORK_RUN_TEST_PROJECT_ID": "project_1",
+    }
+
+    readiness = business_ops_readiness.evaluate_readiness(
+        env=env,
+        lane_ids=["work_run_artifact"],
+    )
+
+    assert readiness[0].status == "ready"
+    assert readiness[0].missing_env == ()
+    assert readiness[0].blocker is None
+
+
+def test_env_file_values_are_merged_without_overriding_process_env(tmp_path: Path) -> None:
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "SERVER_URL=http://from-file\n"
+        "TEST_ADMIN_TOKEN=file-token\n"
+        "HIVE_SANDBOX_URL=http://sandbox\n"
+        "BUSINESS_OPS_WORK_RUN_TEST_PROJECT_ID=project-from-file\n",
+        encoding="utf-8",
+    )
+
+    env = business_ops_readiness.merged_environment(
+        base_env={"SERVER_URL": "http://from-process"},
+        env_files=[env_file],
+    )
+
+    assert env["SERVER_URL"] == "http://from-process"
+    assert env["TEST_ADMIN_TOKEN"] == "file-token"
+    readiness = business_ops_readiness.evaluate_readiness(
+        env=env,
+        lane_ids=["work_run_artifact"],
+    )
+    assert readiness[0].status == "ready"
+
+
+def test_json_report_contains_only_key_names_not_secret_values() -> None:
+    readiness = business_ops_readiness.evaluate_readiness(
+        env={
+            "BUSINESS_OPS_OUTCOME_CONNECTOR_ID": "fixture-secret-connector",
+            "BUSINESS_OPS_OUTCOME_EXTERNAL_REF": "external-ref-secret",
+            "BUSINESS_OPS_OUTCOME_TEST_PROJECT_ID": "project-secret",
+        },
+        lane_ids=["outcome_sync"],
+    )
+
+    rendered = business_ops_readiness.readiness_to_json(readiness)
+
+    assert "fixture-secret-connector" not in rendered
+    assert "external-ref-secret" not in rendered
+    assert "project-secret" not in rendered
+    assert "BUSINESS_OPS_OUTCOME_CONNECTOR_ID" in rendered
+
+
+def test_unknown_lane_fails_loudly() -> None:
+    try:
+        business_ops_readiness.evaluate_readiness(env={}, lane_ids=["missing_lane"])
+    except ValueError as exc:
+        assert "missing_lane" in str(exc)
+    else:  # pragma: no cover - assertion guard
+        raise AssertionError("expected ValueError")
