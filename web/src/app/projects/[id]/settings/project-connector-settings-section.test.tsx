@@ -46,12 +46,35 @@ const connectorSettings = {
       supports_status_sync: false,
       external_write: false,
     },
+    {
+      connector_id: "fixture.publish",
+      connector_type: "publish" as const,
+      display_name: "Fixture publish",
+      capabilities: ["fixture.publish.create"],
+      credential_classes: ["fixture"],
+      supports_dry_run: true,
+      supports_idempotency: true,
+      supports_status_sync: true,
+      external_write: true,
+    },
   ],
   installations: [
     {
       installation_id: "conn_inst_1",
       project_id: "proj-123",
       connector_id: "local_record",
+      version: "builtin",
+      status: "enabled",
+      installed_by: "admin@example.com",
+      installed_at: "2026-05-04T09:00:00Z",
+      config: {},
+      created_at: "2026-05-04T09:00:00Z",
+      updated_at: "2026-05-04T09:00:00Z",
+    },
+    {
+      installation_id: "conn_inst_2",
+      project_id: "proj-123",
+      connector_id: "fixture.publish",
       version: "builtin",
       status: "enabled",
       installed_by: "admin@example.com",
@@ -122,7 +145,8 @@ describe("ProjectConnectorSettingsSection", () => {
 
     expect(await screen.findByText("Fixture external action")).toBeInTheDocument();
     expect(screen.getByText("Local approval record")).toBeInTheDocument();
-    expect(screen.getByText("External write")).toBeInTheDocument();
+    expect(screen.getByText("Fixture publish")).toBeInTheDocument();
+    expect(screen.getAllByText("External write")).toHaveLength(2);
     expect(screen.getByText("Local only")).toBeInTheDocument();
     expect(screen.getByText("Project workspace approval record")).toBeInTheDocument();
     expect(screen.getByText("Source bindings")).toBeInTheDocument();
@@ -165,6 +189,32 @@ describe("ProjectConnectorSettingsSection", () => {
         target_ref: { scope: "project_workspace" },
         display_name: "Project workspace approval record",
         allowed_actions: ["record_approved_action"],
+        approval_policy: { policy_ref: "default.business_action" },
+        enabled: true,
+      });
+    });
+  });
+
+  it("creates the fixture publish target binding through the project API layer", async () => {
+    const user = userEvent.setup();
+    projectsApi.getConnectors.mockResolvedValue({
+      ...connectorSettings,
+      target_bindings: [connectorSettings.target_bindings[0]],
+    });
+    renderWithProviders(<ProjectConnectorSettingsSection projectId="proj-123" />);
+
+    await screen.findByRole("button", { name: "Create fixture publish binding" });
+    await user.click(screen.getByRole("button", { name: "Create fixture publish binding" }));
+
+    await waitFor(() => {
+      expect(projectsApi.createConnectorTargetBinding).toHaveBeenCalledWith("proj-123", {
+        binding_id: "fixture.publish.default",
+        connector_id: "fixture.publish",
+        capability_id: "fixture.publish.create",
+        target_type: "fixture_publish_space",
+        target_ref: { channel: "fixture.default" },
+        display_name: "Fixture publish target",
+        allowed_actions: ["publish_artifact"],
         approval_policy: { policy_ref: "default.business_action" },
         enabled: true,
       });

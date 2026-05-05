@@ -14,6 +14,10 @@ const LOCAL_RECORD_CONNECTOR_ID = "local_record";
 const LOCAL_RECORD_CAPABILITY_ID = "local_record.action";
 const LOCAL_RECORD_ALLOWED_ACTION = "record_approved_action";
 const DEFAULT_LOCAL_RECORD_BINDING_ID = "local_record.default";
+const FIXTURE_PUBLISH_CONNECTOR_ID = "fixture.publish";
+const FIXTURE_PUBLISH_CAPABILITY_ID = "fixture.publish.create";
+const FIXTURE_PUBLISH_ALLOWED_ACTION = "publish_artifact";
+const FIXTURE_PUBLISH_BINDING_ID = "fixture.publish.default";
 const FIXTURE_SOURCE_CONNECTOR_ID = "fixture.source";
 const FIXTURE_SOURCE_BINDING_ID = "fixture.source.default";
 const FIXTURE_SOURCE_TYPE = "market_signal";
@@ -39,6 +43,9 @@ export function ProjectConnectorSettingsSection({
   const localRecordBinding = (settings?.target_bindings ?? []).find(
     (binding) => binding.binding_id === DEFAULT_LOCAL_RECORD_BINDING_ID,
   );
+  const fixturePublishBinding = (settings?.target_bindings ?? []).find(
+    (binding) => binding.binding_id === FIXTURE_PUBLISH_BINDING_ID,
+  );
   const fixtureSourceBinding = (settings?.source_bindings ?? []).find(
     (binding) => binding.binding_id === FIXTURE_SOURCE_BINDING_ID,
   );
@@ -60,6 +67,20 @@ export function ProjectConnectorSettingsSection({
       target_ref: { scope: "project_workspace" },
       display_name: t("projectSettings.connectors.localRecordDefaultName"),
       allowed_actions: [LOCAL_RECORD_ALLOWED_ACTION],
+      approval_policy: { policy_ref: "default.business_action" },
+      enabled: true,
+    }),
+    onSuccess: refresh,
+  });
+  const createFixturePublishBindingMutation = useMutation({
+    mutationFn: () => projectsApi.createConnectorTargetBinding(projectId, {
+      binding_id: FIXTURE_PUBLISH_BINDING_ID,
+      connector_id: FIXTURE_PUBLISH_CONNECTOR_ID,
+      capability_id: FIXTURE_PUBLISH_CAPABILITY_ID,
+      target_type: "fixture_publish_space",
+      target_ref: { channel: "fixture.default" },
+      display_name: t("projectSettings.connectors.fixturePublishDefaultName"),
+      allowed_actions: [FIXTURE_PUBLISH_ALLOWED_ACTION],
       approval_policy: { policy_ref: "default.business_action" },
       enabled: true,
     }),
@@ -97,11 +118,13 @@ export function ProjectConnectorSettingsSection({
 
   const busy = installMutation.isPending
     || createLocalBindingMutation.isPending
+    || createFixturePublishBindingMutation.isPending
     || toggleBindingMutation.isPending
     || createFixtureSourceBindingMutation.isPending
     || toggleSourceBindingMutation.isPending;
   const error = installMutation.error
     ?? createLocalBindingMutation.error
+    ?? createFixturePublishBindingMutation.error
     ?? toggleBindingMutation.error
     ?? createFixtureSourceBindingMutation.error
     ?? toggleSourceBindingMutation.error;
@@ -148,11 +171,18 @@ export function ProjectConnectorSettingsSection({
                   {t("projectSettings.connectors.bindingsDescription")}
                 </p>
               </div>
-              {isAdmin && !localRecordBinding ? (
-                <Button type="button" disabled={busy} onClick={() => createLocalBindingMutation.mutate()}>
-                  {t("projectSettings.connectors.createLocalRecordBinding")}
-                </Button>
-              ) : null}
+              <div className="flex flex-wrap gap-2">
+                {isAdmin && !localRecordBinding ? (
+                  <Button type="button" disabled={busy} onClick={() => createLocalBindingMutation.mutate()}>
+                    {t("projectSettings.connectors.createLocalRecordBinding")}
+                  </Button>
+                ) : null}
+                {isAdmin && installedConnectorIds.has(FIXTURE_PUBLISH_CONNECTOR_ID) && !fixturePublishBinding ? (
+                  <Button type="button" variant="secondary" disabled={busy} onClick={() => createFixturePublishBindingMutation.mutate()}>
+                    {t("projectSettings.connectors.createFixturePublishBinding")}
+                  </Button>
+                ) : null}
+              </div>
             </div>
             {(settings.target_bindings ?? []).length > 0 ? (
               <div className="mt-3 space-y-2">
