@@ -22,6 +22,7 @@ DEFAULT_PACK_IDS = (
     "openhive-agent-scenarios",
     "openhive-dogfooding-core",
     "openhive-customer-signal-triage",
+    "openhive-customer-delivery-risk",
     *DEFAULT_SAMPLE_PACK_IDS,
 )
 

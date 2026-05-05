@@ -1,0 +1,8 @@
+{
+  "pack_id": "openhive-customer-delivery-risk",
+  "display_name": "OpenHive Customer & Delivery Risk",
+  "description": "Reusable offline release-quality pack for the Customer & Delivery Risk wedge: deterministic risk benchmark plus external-system outcome simulator checks.",
+  "dataset_path": "evals/datasets/openhive_customer_delivery_risk_v1.jsonl",
+  "default_timeout_sec": 300,
+  "record_root": ".artifacts/evals"
+}

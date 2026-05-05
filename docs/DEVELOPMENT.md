@@ -204,6 +204,7 @@ and longitudinal records under `.artifacts/evals/`:
 ```bash
 make eval-core
 python3 scripts/evals/run.py --pack evals/packs/openhive-core-smoke.json
+make eval-customer-delivery-risk
 make eval-live
 make eval-report pack=openhive-core-offline
 python3 scripts/evals/generate_benchmark_pack.py --benchmark gaia --source /path/to/export.jsonl --profile evals/profiles/gaia.local-chat.template.json
@@ -214,6 +215,9 @@ python3 scripts/evals/report.py --pack-id openhive-core-offline
 
 - `eval-core` runs the checked-in offline pack backed by acceptance tests and
   shadow/sandbox regression slices
+- `eval-customer-delivery-risk` runs the AI-native wedge regression pack:
+  deterministic Customer & Delivery Risk scoring plus external-system outcome
+  simulator checks; scorecards are written under `.artifacts/evals/`
 - `eval-live` runs the live operator pack and will auto-start missing local
   backend, dashboard, and sandbox services before the run
 - `eval-report` renders the persisted history index into a markdown trend report
@@ -222,6 +226,25 @@ python3 scripts/evals/report.py --pack-id openhive-core-offline
 
 See `docs/evaluation-harness.md` and `evals/README.md` for the schema, record
 layout, and extension workflow.
+
+### External-System Test Lanes
+
+Use three layers for integrations such as Feishu, DingTalk, CRM, and outcome
+tracking:
+
+- versioned fixtures under `server/tests/fixtures/external_systems/` for stable
+  request/response and webhook payload shapes
+- stateful simulators under `server/tests/simulators/` for idempotency, webhook
+  duplication, orphan reconciliation, polling/webhook races, and named upstream
+  failures without live credentials
+- real sandbox smoke tests only for release/nightly proof, because they need
+  external accounts, credentials, and provider-specific quotas
+
+Run the current reusable simulator lane directly with:
+
+```bash
+cd server && .venv/bin/python -m pytest tests/test_external_systems -q
+```
 
 ## Local Artifacts
 

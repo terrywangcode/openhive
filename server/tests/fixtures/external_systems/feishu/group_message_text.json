@@ -1,0 +1,9 @@
+{
+  "event_id": "evt_msg_001",
+  "message_id": "om_msg_001",
+  "chat_id": "oc_customer_room_001",
+  "sender_id": "ou_customer_001",
+  "sender_name": "Morgan Lee",
+  "text": "We are considering churn if the integration issue is not fixed soon.",
+  "timestamp": "2026-05-05T09:00:00Z"
+}

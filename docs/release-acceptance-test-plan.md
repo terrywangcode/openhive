@@ -37,6 +37,7 @@ Executable harness entry points:
 
 - local baseline: `python3 scripts/validate.py quick`
 - CI-profile run: `python3 scripts/validate.py quick --profile ci`
+- AI-native wedge offline release lane: `make eval-customer-delivery-risk`
 - release-oriented frontend harness run: `python3 scripts/validate.py full --profile release --scope frontend`
 - mandatory live-backend release lane: `python3 scripts/validate.py full --profile release --include-live-backend`
 - full-stack live user-flow lane: `python3 scripts/validate.py full --profile release --include-live-backend --include-live-user-flow`
@@ -62,6 +63,14 @@ Current proof taxonomy:
 - trust-boundary / relay proof
   - `scripts/verify/trust_boundary.py`
   - targeted executable checks for documented secret-boundary behavior
+- Customer & Delivery Risk wedge proof
+  - `scripts/evals/run_customer_delivery_risk_benchmark.py`
+  - `server/tests/test_external_systems/**`
+  - versioned corpus and thresholds under `evals/datasets/` and
+    `evals/thresholds/`; local scorecards under `.artifacts/evals/`
+  - deterministic Feishu-shaped simulator coverage for outcome tracking,
+    signed webhooks, duplicate delivery, polling replay, orphan reconciliation,
+    idempotency, and named upstream failures
 
 ```
 Phase 1 — Baseline
@@ -80,6 +89,7 @@ Phase 2 — Functional E2E
   □ Playwright fixture-backed dashboard regression green (`web/e2e/`)
   □ Live backend smoke lane green (`python3 scripts/validate.py full --profile release --include-live-backend`)
   □ Live full-stack user-flow lane green (`python3 scripts/validate.py full --profile release --include-live-backend --include-live-user-flow`)
+  □ Customer & Delivery Risk offline release lane green (`make eval-customer-delivery-risk`)
 
 Phase 3 — Non-functional
   □ Load test: 100 consecutive messages, no crash

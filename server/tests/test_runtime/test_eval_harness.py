@@ -1347,6 +1347,7 @@ def test_sample_benchmark_report_defaults_include_artifact_workflow_slice() -> N
 
 def test_benchmark_trend_report_defaults_include_dogfooding_core() -> None:
     assert "openhive-dogfooding-core" in eval_trend_report.DEFAULT_PACK_IDS
+    assert "openhive-customer-delivery-risk" in eval_trend_report.DEFAULT_PACK_IDS
 
 
 def test_benchmark_trend_report_summarizes_recent_history(tmp_path: Path) -> None:
@@ -4504,6 +4505,7 @@ def test_run_benchmark_suite_offline_only_writes_reports(
         "openhive-agent-scenarios",
         "openhive-dogfooding-core",
         "openhive-customer-signal-triage",
+        "openhive-customer-delivery-risk",
     ]
     assert result["live_runs"] == []
     assert Path(tmp_path / result["suite_summary_path"]).exists()
@@ -4511,6 +4513,7 @@ def test_run_benchmark_suite_offline_only_writes_reports(
         "openhive-agent-scenarios.json",
         "openhive-dogfooding-core.json",
         "openhive-customer-signal-triage.json",
+        "openhive-customer-delivery-risk.json",
     ]
 
 
@@ -4598,6 +4601,7 @@ def test_run_benchmark_suite_live_path_ensures_services_and_sets_timeout_env(
         "openhive-agent-scenarios",
         "openhive-dogfooding-core",
         "openhive-customer-signal-triage",
+        "openhive-customer-delivery-risk",
     ]
     assert len(result["live_runs"]) == 8
 
@@ -4669,6 +4673,7 @@ def test_run_benchmark_suite_agent_only_skips_workspace_materialization(
         "openhive-agent-scenarios",
         "openhive-dogfooding-core",
         "openhive-customer-signal-triage",
+        "openhive-customer-delivery-risk",
     ]
     assert observed["pack_ids"] == [
         "gaia-smoke-samples",

@@ -1,0 +1,7 @@
+{
+  "event_id": "evt_task_completed_001",
+  "task_id": "task_001",
+  "status": "completed",
+  "actor_id": "ou_csm_001",
+  "observed_at": "2026-05-05T10:30:00Z"
+}

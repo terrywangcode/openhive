@@ -85,6 +85,9 @@ The repo-native stable offline benchmark lane now has complementary packs:
 - `openhive-customer-signal-triage` — the deterministic operational-action
   loop for customer signal detection, PM-gated action proposals, local-record
   execution, and idempotent replay
+- `openhive-customer-delivery-risk` — the reusable offline release-quality lane
+  for the Customer & Delivery Risk wedge, combining deterministic corpus
+  scoring with external-system simulator checks
 
 The broader Monday-to-Sunday contract in `docs/dogfooding-test-scenario.md`
 still remains larger than these stable slices. `openhive-dogfooding-core` is
@@ -118,6 +121,12 @@ Run the customer signal triage operational-action pack:
 make eval-customer-signal-triage
 ```
 
+Run the Customer & Delivery Risk release-quality pack:
+
+```bash
+make eval-customer-delivery-risk
+```
+
 `make eval-live` now wraps the pack with `scripts/evals/run_live_pack.py`,
 which preflights the local backend, dashboard, and sandbox endpoints and
 auto-starts any missing service before the run. Services started by the wrapper
@@ -148,8 +157,8 @@ python3 scripts/evals/run_benchmark_suite.py --skip-live
 ```
 
 That offline-only suite now runs `openhive-agent-scenarios`,
-`openhive-dogfooding-core`, and `openhive-customer-signal-triage` before
-refreshing the trend report.
+`openhive-dogfooding-core`, `openhive-customer-signal-triage`, and
+`openhive-customer-delivery-risk` before refreshing the trend report.
 
 Generate a benchmark-backed pack from a local export plus one execution profile:
 

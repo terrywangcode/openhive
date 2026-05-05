@@ -1,4 +1,4 @@
-.PHONY: run run-sandbox run-sandbox-container test lint format migrate migrate-new dev-web build-web sync-types dev install db db-stop stop restart k8s-validate k8s-preview-plan k8s-preview-install validate validate-full validate-ci validate-release validate-release-live-backend validate-release-scan verify-api eval-core eval-smoke eval-live eval-agent-scenarios eval-dogfooding-core eval-customer-signal-triage eval-report eval-generate-benchmark eval-live-benchmark eval-sample-workspaces eval-benchmark-samples eval-benchmark-sample-report eval-benchmark-trends eval-benchmark-suite kb-check kb-check-strict kb-check-all kb-snapshot kb-new-answer kb-new-audit
+.PHONY: run run-sandbox run-sandbox-container test lint format migrate migrate-new dev-web build-web sync-types dev install db db-stop stop restart k8s-validate k8s-preview-plan k8s-preview-install validate validate-full validate-ci validate-release validate-release-live-backend validate-release-scan verify-api eval-core eval-smoke eval-live eval-agent-scenarios eval-dogfooding-core eval-customer-signal-triage eval-customer-delivery-risk eval-report eval-generate-benchmark eval-live-benchmark eval-sample-workspaces eval-benchmark-samples eval-benchmark-sample-report eval-benchmark-trends eval-benchmark-suite kb-check kb-check-strict kb-check-all kb-snapshot kb-new-answer kb-new-audit
 
 # === Backend ===
 run:
@@ -101,6 +101,9 @@ eval-dogfooding-core:
 
 eval-customer-signal-triage:
 	python3 scripts/evals/run.py --pack evals/packs/openhive-customer-signal-triage.json --label customer-signal-triage
+
+eval-customer-delivery-risk:
+	python3 scripts/evals/run.py --pack evals/packs/openhive-customer-delivery-risk.json --label customer-delivery-risk
 
 eval-report:
 	@test -n "$(pack)" || (echo "Usage: make eval-report pack=<pack-id>" && exit 1)

@@ -43,6 +43,7 @@ python3 scripts/evals/run.py --pack evals/packs/openhive-core-smoke.json
 python3 scripts/evals/run.py --pack evals/packs/openhive-agent-scenarios.json
 python3 scripts/evals/run.py --pack evals/packs/openhive-dogfooding-core.json
 python3 scripts/evals/run.py --pack evals/packs/openhive-customer-signal-triage.json
+python3 scripts/evals/run.py --pack evals/packs/openhive-customer-delivery-risk.json
 python3 scripts/evals/run.py --pack evals/packs/openhive-live-operator.json --label local-live
 ```
 
@@ -85,12 +86,25 @@ customer-signal operational-action loop:
 - approved local-record execution into the project action artifact
 - idempotent execution replay without duplicate action records
 
+The dedicated `openhive-customer-delivery-risk` pack covers the AI-native wedge
+release lane:
+
+- deterministic scoring over `evals/datasets/customer_delivery_risk_v1.jsonl`
+- thresholds in `evals/thresholds/customer_delivery_risk_v1.yml`
+- external-system simulator coverage for idempotent task creation, signed
+  webhooks, duplicate delivery, orphan reconciliation, polling replay, and
+  named Feishu-shaped upstream failures
+- local scorecard output under `.artifacts/evals/customer-delivery-risk/`
+
 These repo-native packs have different scopes:
 
 - `openhive-agent-scenarios` stays the narrow scenario regression pack
 - `openhive-dogfooding-core` is the smallest truthful internal benchmark slice
 - `openhive-customer-signal-triage` is the smallest truthful customer-signal
   operational-action benchmark slice
+- `openhive-customer-delivery-risk` is the reusable offline release-quality
+  lane for the Customer & Delivery Risk wedge, not a claim that live Feishu,
+  DingTalk, or CRM sandboxes have passed
 - the full documented dogfooding week remains broader than these stable slices
 
 The current issue draft for the smallest truthful OpenHive-on-OpenHive
@@ -193,11 +207,12 @@ That suite command will:
 1. run `evals/packs/openhive-agent-scenarios.json`
 2. run `evals/packs/openhive-dogfooding-core.json`
 3. run `evals/packs/openhive-customer-signal-triage.json`
-4. materialize local sample workspaces under `.artifacts/evals/sample-workspaces/`
-5. run the GAIA, Keeper-web, Terminal-Bench, and SWE-Bench smoke samples against the live OpenHive APIs
-6. optionally run probe packs such as `gaia-memory-probes`
-7. refresh both `.artifacts/evals/sample-benchmark-report.md` and `.artifacts/evals/benchmark-trend-report.md`
-8. write a suite summary record under `.artifacts/evals/suites/`
+4. run `evals/packs/openhive-customer-delivery-risk.json`
+5. materialize local sample workspaces under `.artifacts/evals/sample-workspaces/`
+6. run the GAIA, Keeper-web, Terminal-Bench, and SWE-Bench smoke samples against the live OpenHive APIs
+7. optionally run probe packs such as `gaia-memory-probes`
+8. refresh both `.artifacts/evals/sample-benchmark-report.md` and `.artifacts/evals/benchmark-trend-report.md`
+9. write a suite summary record under `.artifacts/evals/suites/`
 
 Profile templates now point at repo-native live runners:
 
