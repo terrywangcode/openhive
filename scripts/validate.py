@@ -156,6 +156,7 @@ def _build_steps(
     scope: str,
     include_live_backend: bool,
     include_live_user_flow: bool,
+    include_business_ops_readiness: bool,
     trust_boundary_scan_paths: Sequence[str],
 ) -> list[ValidationStep]:
     backend_steps, frontend_steps = _base_steps(repo_root)
@@ -227,6 +228,15 @@ def _build_steps(
                 load_repo_env=True,
             )
         )
+    if include_business_ops_readiness and scope in {"all", "backend"}:
+        steps.append(
+            ValidationStep(
+                name="Business Operations live-proof readiness",
+                command=[_backend_python(repo_root), "scripts/verify/business_ops_readiness.py"],
+                cwd=repo_root,
+                load_repo_env=True,
+            )
+        )
     return steps
 
 
@@ -292,6 +302,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         ),
     )
     parser.add_argument(
+        "--include-business-ops-readiness",
+        action="store_true",
+        help=(
+            "Report Business Operations live-proof readiness and exact environment blockers "
+            "without printing credential values."
+        ),
+    )
+    parser.add_argument(
         "--trust-boundary-scan-path",
         action="append",
         default=[],
@@ -320,6 +338,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         scope=args.scope,
         include_live_backend=include_live_backend,
         include_live_user_flow=args.include_live_user_flow,
+        include_business_ops_readiness=args.include_business_ops_readiness,
         trust_boundary_scan_paths=args.trust_boundary_scan_path,
     )
 
@@ -338,7 +357,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     print(
         f"Running OpenHive validation: mode={args.mode}, profile={args.profile}, scope={args.scope}, "
-        f"include_live_backend={include_live_backend}, include_live_user_flow={args.include_live_user_flow}",
+        f"include_live_backend={include_live_backend}, include_live_user_flow={args.include_live_user_flow}, "
+        f"include_business_ops_readiness={args.include_business_ops_readiness}",
         flush=True,
     )
     started_at = time.monotonic()

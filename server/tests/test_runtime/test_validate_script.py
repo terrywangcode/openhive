@@ -31,6 +31,7 @@ def test_local_quick_profile_matches_repo_baseline() -> None:
         scope="all",
         include_live_backend=False,
         include_live_user_flow=False,
+        include_business_ops_readiness=False,
         trust_boundary_scan_paths=[],
     )
 
@@ -52,6 +53,7 @@ def test_ci_profile_adds_ci_only_checks_on_top_of_quick() -> None:
         scope="all",
         include_live_backend=False,
         include_live_user_flow=False,
+        include_business_ops_readiness=False,
         trust_boundary_scan_paths=[],
     )
 
@@ -75,6 +77,7 @@ def test_release_profile_adds_release_oriented_checks() -> None:
         scope="all",
         include_live_backend=False,
         include_live_user_flow=False,
+        include_business_ops_readiness=False,
         trust_boundary_scan_paths=[],
     )
 
@@ -102,6 +105,7 @@ def test_release_profile_respects_scope() -> None:
         scope="backend",
         include_live_backend=False,
         include_live_user_flow=False,
+        include_business_ops_readiness=False,
         trust_boundary_scan_paths=[],
     )
     frontend_steps = validate._build_steps(
@@ -111,6 +115,7 @@ def test_release_profile_respects_scope() -> None:
         scope="frontend",
         include_live_backend=False,
         include_live_user_flow=False,
+        include_business_ops_readiness=False,
         trust_boundary_scan_paths=[],
     )
 
@@ -138,11 +143,34 @@ def test_include_live_backend_appends_live_api_checks() -> None:
         scope="backend",
         include_live_backend=True,
         include_live_user_flow=False,
+        include_business_ops_readiness=False,
         trust_boundary_scan_paths=[],
     )
 
     assert _step_names(steps)[-2:] == ["Live API smoke", "Live backend integration smoke"]
     assert all(step.load_repo_env for step in steps[-2:])
+
+
+def test_include_business_ops_readiness_appends_redacted_blocker_report() -> None:
+    steps = validate._build_steps(
+        REPO_ROOT,
+        mode="quick",
+        profile="local",
+        scope="backend",
+        include_live_backend=False,
+        include_live_user_flow=False,
+        include_business_ops_readiness=True,
+        trust_boundary_scan_paths=[],
+    )
+
+    readiness_step = steps[-1]
+    assert readiness_step.name == "Business Operations live-proof readiness"
+    assert readiness_step.command == [
+        validate._backend_python(REPO_ROOT),
+        "scripts/verify/business_ops_readiness.py",
+    ]
+    assert readiness_step.cwd == REPO_ROOT
+    assert readiness_step.load_repo_env is True
 
 
 def test_include_live_user_flow_appends_full_stack_acceptance_lane() -> None:
@@ -153,6 +181,7 @@ def test_include_live_user_flow_appends_full_stack_acceptance_lane() -> None:
         scope="all",
         include_live_backend=True,
         include_live_user_flow=True,
+        include_business_ops_readiness=False,
         trust_boundary_scan_paths=[],
     )
 
@@ -246,6 +275,7 @@ def test_release_profile_passes_scan_paths_to_trust_boundary_helper() -> None:
         scope="all",
         include_live_backend=False,
         include_live_user_flow=False,
+        include_business_ops_readiness=False,
         trust_boundary_scan_paths=["/tmp/logs", "/tmp/artifacts"],
     )
 
@@ -290,10 +320,12 @@ def test_live_user_flow_implies_live_backend_for_release_scope(monkeypatch: pyte
         scope: str,
         include_live_backend: bool,
         include_live_user_flow: bool,
+        include_business_ops_readiness: bool,
         trust_boundary_scan_paths: list[str],
     ) -> list[validate.ValidationStep]:
         observed["include_live_backend"] = include_live_backend
         observed["include_live_user_flow"] = include_live_user_flow
+        observed["include_business_ops_readiness"] = include_business_ops_readiness
         return []
 
     monkeypatch.setattr(validate, "_build_steps", _fake_build_steps)
@@ -304,4 +336,5 @@ def test_live_user_flow_implies_live_backend_for_release_scope(monkeypatch: pyte
     assert observed == {
         "include_live_backend": True,
         "include_live_user_flow": True,
+        "include_business_ops_readiness": False,
     }
