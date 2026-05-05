@@ -254,6 +254,9 @@ async def test_route_group_sanitizes_s2_message():
     async def _fake_append_conversation_message(*args, **kwargs):
         return None
 
+    async def _fake_record_deterministic_group_signal(*args, **kwargs):
+        return None
+
     with (
         patch("hive.gateway.router.queries.get_group_by_chat_and_app", new=_fake_get_group_by_chat_and_app),
         patch("hive.gateway.router.queries.insert_inbox_message", new=_fake_insert_inbox_message),
@@ -261,6 +264,7 @@ async def test_route_group_sanitizes_s2_message():
         patch("hive.gateway.router.queries.mark_inbox_failed", new=_fake_mark_inbox_failed),
         patch("hive.gateway.router.queries.choose_conversation_session", new=_fake_choose_conversation_session),
         patch("hive.gateway.router.queries.append_conversation_message", new=_fake_append_conversation_message),
+        patch("hive.gateway.router._record_deterministic_group_signal", new=_fake_record_deterministic_group_signal),
         patch(
             "hive.gateway.router.load_group_config",
             return_value={
