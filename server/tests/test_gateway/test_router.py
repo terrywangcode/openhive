@@ -1,13 +1,15 @@
 """Tests for Gateway router — authorisation checks and message routing."""
 
 import asyncio
+from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from hive.channels import ConversationKind, InboundMessage
 from hive.gateway.feishu import FeishuMessage
-from hive.gateway.router import route_message
+from hive.gateway.router import _record_deterministic_group_signal, route_message
 
 
 def _private_msg(sender_id: str = "ou_alice", text: str = "hello") -> FeishuMessage:
@@ -107,6 +109,39 @@ def _conversation_row() -> MagicMock:
     row.last_message_at = None
     row.last_trace_id = ""
     return row
+
+
+class _DeterministicIngestDB:
+    def __init__(self, project_id: str = "proj_test") -> None:
+        self.scope = SimpleNamespace(project_id=project_id)
+        self.rows: dict[str, list[dict[str, Any]]] = {
+            "source_bindings": [],
+            "normalized_source_events": [],
+            "signal_queue": [],
+        }
+        self.next_ids = {"normalized_source_events": 100, "signal_queue": 200}
+
+    async def query(self, table: str, **filters: object) -> list[dict[str, Any]]:
+        return [
+            row
+            for row in self.rows[table]
+            if row.get("project_id") == self.scope.project_id
+            and all(row.get(key) == value for key, value in filters.items())
+        ]
+
+    async def insert(self, table: str, **data: object) -> dict[str, Any]:
+        row = {"project_id": self.scope.project_id, **data}
+        if table in self.next_ids:
+            row["id"] = self.next_ids[table]
+            self.next_ids[table] += 1
+        self.rows[table].append(row)
+        return row
+
+    async def get_by_id(self, table: str, row_id: object) -> dict[str, Any] | None:
+        for row in self.rows[table]:
+            if row.get("project_id") == self.scope.project_id and row.get("id") == row_id:
+                return row
+        return None
 
 
 def _stub_transcript_queries(mock_queries) -> None:
@@ -347,6 +382,47 @@ async def test_group_message_drops_when_binding_app_id_does_not_match(deps):
         await route_message(msg, app_id="app_actual", **deps)
 
     deps["pool"].get_or_create.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_deterministic_group_signal_uses_enabled_source_binding(deps):
+    db = _DeterministicIngestDB()
+    db.rows["source_bindings"].append(
+        {
+            "id": "source_binding_1",
+            "project_id": "proj_test",
+            "connector_id": "feishu.group_message.source",
+            "source_type": "group_message",
+            "external_ref": {"chat_id": "oc_group_001"},
+            "display_name": "Customer group",
+            "pack_ids": ["customer_signal_triage"],
+            "entity_hint_config": {},
+            "enabled": True,
+        }
+    )
+
+    with patch("hive.db.scoped.ScopedDB", return_value=db):
+        await _record_deterministic_group_signal(
+            msg=InboundMessage(
+                provider="feishu",
+                conversation_kind=ConversationKind.GROUP,
+                conversation_id="oc_group_001",
+                message_id="om_binding_1",
+                sender_id="ou_alice",
+                sender_display_name="Alice",
+                text="Need help before renewal.",
+            ),
+            group_row=_group_row(),
+            session_factory=deps["session_factory"],
+        )
+
+    assert len(db.rows["signal_queue"]) == 1
+    assert len(db.rows["normalized_source_events"]) == 1
+    signal = db.rows["signal_queue"][0]
+    event = db.rows["normalized_source_events"][0]
+    assert signal["extra"]["source_binding_id"] == "source_binding_1"
+    assert signal["extra"]["pack_ids"] == ["customer_signal_triage"]
+    assert event["source_binding_id"] == "source_binding_1"
 
 
 @pytest.mark.asyncio

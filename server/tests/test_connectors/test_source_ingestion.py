@@ -236,6 +236,45 @@ async def test_source_binding_store_creates_lists_and_updates_binding() -> None:
 
 
 @pytest.mark.asyncio
+async def test_source_binding_store_finds_enabled_binding_by_external_ref() -> None:
+    db = FakeScopedDB()
+    store = SourceBindingStore(db)  # type: ignore[arg-type]
+    await store.create_binding(
+        SourceBindingCreate(
+            binding_id="binding_enabled",
+            connector_id=FEISHU_GROUP_MESSAGE_SOURCE_CONNECTOR_ID,
+            source_type="group_message",
+            external_ref={"chat_id": "oc_group_1", "tenant": "fixture"},
+            display_name="Enabled customer group",
+            pack_ids=["customer_signal_triage"],
+        )
+    )
+    await store.create_binding(
+        SourceBindingCreate(
+            binding_id="binding_disabled",
+            connector_id=FEISHU_GROUP_MESSAGE_SOURCE_CONNECTOR_ID,
+            source_type="group_message",
+            external_ref={"chat_id": "oc_group_2"},
+            display_name="Disabled customer group",
+            enabled=False,
+        )
+    )
+
+    found = await store.find_enabled_binding_for_external_ref(
+        connector_id=FEISHU_GROUP_MESSAGE_SOURCE_CONNECTOR_ID,
+        external_ref={"chat_id": "oc_group_1"},
+    )
+    disabled = await store.find_enabled_binding_for_external_ref(
+        connector_id=FEISHU_GROUP_MESSAGE_SOURCE_CONNECTOR_ID,
+        external_ref={"chat_id": "oc_group_2"},
+    )
+
+    assert found is not None
+    assert found["id"] == "binding_enabled"
+    assert disabled is None
+
+
+@pytest.mark.asyncio
 async def test_source_binding_store_rejects_secret_like_external_ref() -> None:
     db = FakeScopedDB()
 

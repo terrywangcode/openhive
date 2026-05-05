@@ -196,6 +196,22 @@ class SourceBindingStore:
     async def get_binding(self, binding_id: str) -> dict[str, object] | None:
         return await self.db.get_by_id("source_bindings", binding_id)
 
+    async def find_enabled_binding_for_external_ref(
+        self,
+        *,
+        connector_id: str,
+        external_ref: Mapping[str, object],
+    ) -> dict[str, object] | None:
+        """Return the first enabled binding whose external ref contains the requested values."""
+        bindings = await self.list_bindings(connector_id=connector_id, enabled=True)
+        for binding in bindings:
+            stored_ref = binding.get("external_ref")
+            if not isinstance(stored_ref, Mapping):
+                continue
+            if all(stored_ref.get(key) == value for key, value in external_ref.items()):
+                return binding
+        return None
+
     async def update_binding(self, binding_id: str, request: SourceBindingUpdate) -> dict[str, object] | None:
         existing = await self.db.get_by_id("source_bindings", binding_id)
         if existing is None:
