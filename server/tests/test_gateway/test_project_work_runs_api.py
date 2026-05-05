@@ -132,7 +132,7 @@ def test_create_project_work_run_proxies_to_sandbox_dev_task_create() -> None:
 
 def test_review_project_work_run_maps_accept_to_dev_task_approval() -> None:
     client = TestClient(_make_app(), raise_server_exceptions=True)
-    sandbox_request = AsyncMock(return_value=_JsonResponse(_dev_task_payload(status="approved")))
+    sandbox_request = AsyncMock(return_value=_JsonResponse(_dev_task_payload(status="applied")))
 
     with (
         patch("hive.gateway.api.projects._get_project_for_user", AsyncMock(return_value=_project())),

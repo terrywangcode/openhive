@@ -5552,7 +5552,7 @@ def _artifact_manifest_from_dev_task(task: DevTaskInfo) -> JsonMap:
 def _review_status_from_dev_task(task: DevTaskInfo) -> str:
     if task.status == "awaiting_approval":
         return "awaiting_review"
-    if task.status == "approved":
+    if task.status in {"applied", "approved"}:
         return "accepted"
     if task.status == "rejected":
         return "rejected"
