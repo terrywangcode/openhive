@@ -98,6 +98,7 @@ import type {
   OperationalActionProposalPage,
   OperationalActionProposalRecord,
   OperationalActionWorkRunIntent,
+  OperationalExecutionRetryRequest,
   OperationalFindingPage,
   OperationalOutcomeRecord,
   OperationalOutcomeUpdateRequest,
@@ -2999,6 +3000,16 @@ export const projectsApi = {
   ): Promise<OperationalOutcomeRecord> =>
     apiClient.POST("/api/projects/{project_id}/operational-executions/{execution_id}/outcome/sync", {
       params: { path: { project_id: id, execution_id: executionId } },
+    }),
+
+  retryOperationalExecution: (
+    id: string,
+    executionId: string,
+    request: OperationalExecutionRetryRequest = {},
+  ): Promise<ChangeDecisionResult> =>
+    apiClient.POST("/api/projects/{project_id}/operational-executions/{execution_id}/retry", {
+      params: { path: { project_id: id, execution_id: executionId } },
+      body: request,
     }),
 
   getOperationalActionSettings: (

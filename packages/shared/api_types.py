@@ -312,6 +312,17 @@ class OperationalActionExecutionRecord(BaseModel):
     completed_at: datetime | None = None
 
 
+class OperationalExecutionRetryRequest(BaseModel):
+    """Retry one failed or retryable governed operational execution."""
+
+    comment: str | None = Field(default=None, max_length=2000)
+    target_binding_id: str | None = Field(
+        default=None,
+        max_length=128,
+        description="Optional enabled target binding override for retrying a connector execution.",
+    )
+
+
 class OperationalOutcomeRecord(BaseModel):
     """Generic outcome state for an executed operational action."""
 

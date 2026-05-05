@@ -671,6 +671,7 @@ async def test_get_project_detail_allows_archived_read_only_inspection(tmp_path:
         ),
         ("POST", "/api/projects/proj1/operational-executions/30/outcome", {"status": "resolved"}),
         ("POST", "/api/projects/proj1/operational-executions/30/outcome/sync", None),
+        ("POST", "/api/projects/proj1/operational-executions/30/retry", {}),
         (
             "POST",
             "/api/projects/proj1/connectors/source-bindings",
@@ -1816,6 +1817,122 @@ def test_review_business_action_can_pass_connector_target_binding() -> None:
         comment=None,
         target_binding=target_binding,
     )
+
+
+def test_retry_operational_execution_reapplies_business_action_with_recorded_binding() -> None:
+    project = _make_project()
+    change = _make_change(
+        id=23,
+        change_type="business_action",
+        description="Publish reviewed artifact.",
+        status="failed",
+    )
+    reviewed_change = _make_change(
+        id=23,
+        change_type="business_action",
+        description="Publish reviewed artifact.",
+        status="applied",
+    )
+    target_binding = ConnectorTargetBinding(
+        binding_id="fixture.publish.default",
+        project_id="proj1",
+        connector_id="fixture.publish",
+        capability_id="fixture.publish.create",
+        target_type="fixture_publish_space",
+        target_ref={"channel": "fixture.default"},
+        display_name="Fixture publish target",
+        allowed_actions=["publish_artifact"],
+        enabled=True,
+    )
+    execution = {
+        "id": 30,
+        "project_id": "proj1",
+        "proposal_id": 20,
+        "change_id": 23,
+        "connector_id": "fixture.publish",
+        "status": "retryable",
+        "result": {"target_binding_id": "fixture.publish.default"},
+    }
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result([change]),
+        _scalar_result([reviewed_change]),
+    ]
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: _FAKE_WORKSPACE
+    action_store = MagicMock()
+    action_store.db.get_by_id = AsyncMock(return_value=execution)
+    installation_store = MagicMock()
+    installation_store.get_target_binding = AsyncMock(return_value=target_binding)
+    review_service = MagicMock()
+    review_service.review_change = AsyncMock(
+        return_value=SimpleNamespace(
+            status="applied",
+            message="Change #23 approved and applied.",
+            affected_paths=(),
+            commit_hash=None,
+        )
+    )
+
+    with (
+        patch.object(projects_api, "_get_project_for_user", AsyncMock(return_value=project)),
+        patch.object(projects_api, "_load_project_config_or_defaults", return_value={}),
+        patch.object(projects_api, "_build_operational_action_store", return_value=action_store),
+        patch.object(projects_api, "_build_connector_installation_store", return_value=installation_store),
+        patch.object(projects_api, "GovernedChangeService", return_value=review_service),
+    ):
+        client = TestClient(app)
+        resp = client.post(
+            "/api/projects/proj1/operational-executions/30/retry",
+            json={"comment": "Retry after target binding repair."},
+        )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["change_id"] == "23"
+    assert body["result_status"] == "applied"
+    action_store.db.get_by_id.assert_awaited_once_with("operational_action_executions", 30)
+    installation_store.get_target_binding.assert_awaited_once_with("fixture.publish.default")
+    review_service.review_change.assert_awaited_once_with(
+        change_id=23,
+        approved=True,
+        approved_by="ou_pm1",
+        comment="Retry after target binding repair.",
+        target_binding=target_binding,
+    )
+
+
+def test_retry_operational_execution_rejects_non_failed_execution() -> None:
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(AsyncMock())
+    app.dependency_overrides[get_workspace] = lambda: _FAKE_WORKSPACE
+    action_store = MagicMock()
+    action_store.db.get_by_id = AsyncMock(
+        return_value={
+            "id": 30,
+            "project_id": "proj1",
+            "proposal_id": 20,
+            "change_id": 23,
+            "connector_id": "fixture.publish",
+            "status": "succeeded",
+        }
+    )
+
+    with (
+        patch.object(projects_api, "_get_project_for_user", AsyncMock(return_value=_make_project())),
+        patch.object(projects_api, "_build_operational_action_store", return_value=action_store),
+    ):
+        client = TestClient(app)
+        resp = client.post("/api/projects/proj1/operational-executions/30/retry", json={})
+
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == "Only failed or retryable executions can be retried."
 
 
 # ---------------------------------------------------------------------------

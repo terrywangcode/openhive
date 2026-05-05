@@ -915,6 +915,11 @@ export interface OperationalActionWorkRunIntent {
   work_run_request: WorkRunCreateRequest;
 }
 
+export interface OperationalExecutionRetryRequest {
+  comment?: string | null;
+  target_binding_id?: string | null;
+}
+
 export interface OperationalFindingPage {
   items?: OperationalFindingRecord[];
   total_count: number;
@@ -2310,6 +2315,7 @@ export interface components {
     OperationalActionProposalPage: OperationalActionProposalPage;
     OperationalActionProposalRecord: OperationalActionProposalRecord;
     OperationalActionWorkRunIntent: OperationalActionWorkRunIntent;
+    OperationalExecutionRetryRequest: OperationalExecutionRetryRequest;
     OperationalFindingPage: OperationalFindingPage;
     OperationalFindingRecord: OperationalFindingRecord;
     OperationalOutcomeRecord: OperationalOutcomeRecord;
@@ -2733,6 +2739,9 @@ export interface paths {
   };
   "/api/projects/{project_id}/operational-executions/{execution_id}/outcome/sync": {
     post: { parameters: { path: { project_id: string; execution_id: string } }; responses: { 200: { content: { "application/json": OperationalOutcomeRecord } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/operational-executions/{execution_id}/retry": {
+    post: { parameters: { path: { project_id: string; execution_id: string } }; requestBody: { content: { "application/json": OperationalExecutionRetryRequest } }; responses: { 200: { content: { "application/json": ChangeDecisionResult } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/operational-findings": {
     get: { parameters: { path: { project_id: string }; query?: { status?: string | null; limit?: number; offset?: number } }; responses: { 200: { content: { "application/json": OperationalFindingPage } }; 422: { content: { "application/json": HTTPValidationError } } } };

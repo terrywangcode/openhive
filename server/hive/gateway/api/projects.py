@@ -73,6 +73,7 @@ from packages.shared.api_types import (
     OperationalActionProposalPage,
     OperationalActionProposalRecord,
     OperationalActionWorkRunIntent,
+    OperationalExecutionRetryRequest,
     OperationalFindingPage,
     OperationalFindingRecord,
     OperationalOutcomeRecord,
@@ -1488,6 +1489,39 @@ def _execution_target_binding_id(row: Mapping[str, object]) -> str | None:
             if isinstance(target_binding_id, str) and target_binding_id.strip():
                 return target_binding_id.strip()
     return None
+
+
+async def _resolve_execution_retry_target_binding(
+    *,
+    project_id: str,
+    session: AsyncSession,
+    execution: Mapping[str, object],
+    requested_target_binding_id: str | None,
+) -> ConnectorTargetBinding | None:
+    connector_id = str(execution.get("connector_id") or "")
+    registry = build_default_connector_registry()
+    try:
+        descriptor = registry.get_descriptor(connector_id)
+    except ConnectorRegistryError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    target_binding_id = (
+        requested_target_binding_id.strip()
+        if isinstance(requested_target_binding_id, str) and requested_target_binding_id.strip()
+        else _execution_target_binding_id(execution)
+    )
+    if not target_binding_id:
+        if descriptor.external_write:
+            raise HTTPException(status_code=400, detail="Retry requires a recorded connector target binding.")
+        return None
+
+    installation_store = _build_connector_installation_store(project_id=project_id, session=session)
+    target_binding = await installation_store.get_target_binding(target_binding_id)
+    if target_binding is None or not target_binding.enabled:
+        raise HTTPException(status_code=400, detail="Enabled connector target binding required for execution retry.")
+    if target_binding.connector_id != connector_id:
+        raise HTTPException(status_code=400, detail="Connector target binding does not match execution connector.")
+    return target_binding
 
 
 def _serialize_source_binding_row(row: Mapping[str, object]) -> SourceBindingRecord:
@@ -3030,6 +3064,99 @@ async def list_project_operational_executions(
     return OperationalActionExecutionPage(
         items=items[offset : offset + limit],
         total_count=len(items),
+    )
+
+
+@router.post(
+    "/{project_id}/operational-executions/{execution_id}/retry",
+    response_model=ChangeDecisionResult,
+)
+async def retry_project_operational_execution(
+    project_id: str,
+    execution_id: str,
+    request: OperationalExecutionRetryRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+    workspace: Path = Depends(get_workspace),
+):
+    """Retry a failed connector execution through the governed approval path."""
+    project = await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Operational execution retry",
+    )
+    execution_id_int = _required_project_api_int(execution_id, "execution id")
+    store = _build_operational_action_store(project_id=project_id, session=session)
+    execution = await store.db.get_by_id("operational_action_executions", execution_id_int)
+    if execution is None:
+        raise HTTPException(status_code=404, detail="Execution not found")
+    execution_status = str(execution.get("status") or "")
+    if execution_status not in {"failed", "retryable"}:
+        raise HTTPException(status_code=409, detail="Only failed or retryable executions can be retried.")
+
+    change_id = _required_project_api_int(execution.get("change_id"), "change id")
+    change_result = await session.execute(
+        select(AgentChange).where(
+            AgentChange.id == change_id,
+            AgentChange.project_id == project_id,
+        )
+    )
+    change = change_result.scalars().first()
+    if not change:
+        raise HTTPException(status_code=404, detail="Change not found")
+    if change.change_type != "business_action":
+        raise HTTPException(status_code=400, detail="Only business action executions can be retried.")
+
+    try:
+        project_config = _load_project_config_or_defaults(
+            project_id,
+            workspace=workspace,
+            project=project,
+        )
+    except ConfigError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _enforce_operational_action_review_policy(project_config=project_config, current_user=current_user)
+
+    target_binding = await _resolve_execution_retry_target_binding(
+        project_id=project_id,
+        session=session,
+        execution=execution,
+        requested_target_binding_id=request.target_binding_id,
+    )
+
+    @asynccontextmanager
+    async def _session_factory():
+        yield session
+
+    service = GovernedChangeService(
+        project_id=project_id,
+        session_factory=_session_factory,
+        workspace=workspace,
+    )
+    result = await service.review_change(
+        change_id=change_id,
+        approved=True,
+        approved_by=str(current_user["user_id"]),
+        comment=request.comment,
+        target_binding=target_binding,
+    )
+
+    reviewed_result = await session.execute(
+        select(AgentChange).where(
+            AgentChange.id == change_id,
+            AgentChange.project_id == project_id,
+        )
+    )
+    reviewed_change = reviewed_result.scalars().first() or change
+    return _serialize_change_decision_result(
+        change=_serialize_change(reviewed_change),
+        requested_decision="approve",
+        result_status=result.status,
+        message=result.message,
+        affected_paths=list(result.affected_paths),
+        commit_hash=result.commit_hash,
     )
 
 

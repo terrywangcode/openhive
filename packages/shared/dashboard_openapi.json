@@ -5359,6 +5359,38 @@
         "title": "OperationalActionWorkRunIntent",
         "type": "object"
       },
+      "OperationalExecutionRetryRequest": {
+        "description": "Retry one failed or retryable governed operational execution.",
+        "properties": {
+          "comment": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "target_binding_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional enabled target binding override for retrying a connector execution.",
+            "title": "Target Binding Id"
+          }
+        },
+        "title": "OperationalExecutionRetryRequest",
+        "type": "object"
+      },
       "OperationalFindingPage": {
         "description": "Paginated operational finding records.",
         "properties": {
@@ -18214,6 +18246,68 @@
           }
         },
         "summary": "Sync Project Operational Execution Outcome",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/api/projects/{project_id}/operational-executions/{execution_id}/retry": {
+      "post": {
+        "description": "Retry a failed connector execution through the governed approval path.",
+        "operationId": "retry_project_operational_execution_api_projects__project_id__operational_executions__execution_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "execution_id",
+            "required": true,
+            "schema": {
+              "title": "Execution Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OperationalExecutionRetryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeDecisionResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retry Project Operational Execution",
         "tags": [
           "projects"
         ]
