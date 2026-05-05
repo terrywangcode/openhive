@@ -28,6 +28,7 @@ from hive.config import load_project_config
 from hive.db import queries
 from hive.db.models import ProjectChannel
 from hive.errors import CredentialUnavailableError
+from hive.gateway.deterministic_signals import record_deterministic_group_signal
 from hive.gateway.feishu import FeishuIMAdapter
 from hive.tracing import generate_trace_id, get_trace_id, set_trace_id
 
@@ -682,6 +683,13 @@ async def _handle_group(
             preview=msg.text[:40],
         )
         return  # Drop silently
+
+    if msg.provider == "feishu" and msg.message_id:
+        await record_deterministic_group_signal(
+            msg=msg.model_copy(update={"text": _text_for_scout}),
+            group_row=group_row,
+            session_factory=session_factory,
+        )
 
     group_config = load_group_config(group_row.project_id, group_row.chat_id, workspace=workspace)
     try:

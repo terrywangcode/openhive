@@ -10,9 +10,11 @@ Covers:
 
 from __future__ import annotations
 
+import asyncio
 import warnings
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -727,6 +729,116 @@ async def test_project_ws_private_pair_command_binds_feishu_user():
     feishu.send_text.assert_awaited_once()
     sent_text = feishu.send_text.await_args.args[1]
     assert "Pairing successful" in sent_text
+
+
+@pytest.mark.asyncio
+async def test_project_ws_group_message_records_deterministic_signal_before_scout():
+    """Project-channel Feishu group messages are persisted before Scout LLM routing."""
+    from contextlib import asynccontextmanager
+
+    from hive.channels import ConversationKind, InboundMessage
+    from hive.gateway.project_ws import _handle_group
+
+    group = SimpleNamespace(
+        id="grp_1",
+        project_id="proj_1",
+        chat_id="oc_live",
+        name="Live Proof",
+    )
+    session = MagicMock()
+    session.commit = AsyncMock()
+
+    @asynccontextmanager
+    async def session_factory():
+        yield session
+
+    msg = InboundMessage(
+        provider="feishu",
+        conversation_kind=ConversationKind.GROUP,
+        conversation_id="oc_live",
+        message_id="om_live",
+        sender_id="ou_sender",
+        sender_display_name="Sender",
+        text="project ws deterministic proof marker",
+    )
+
+    signal_calls: list[dict[str, object]] = []
+
+    async def _fake_record_deterministic_group_signal(**kwargs):
+        signal_calls.append(kwargs)
+
+    async def _fake_get_group_by_chat_and_app(*args, **kwargs):
+        return group
+
+    async def _fake_insert_inbox_message(*args, **kwargs):
+        return SimpleNamespace(id=1)
+
+    async def _fake_choose_conversation_session(*args, **kwargs):
+        return SimpleNamespace(id="sess_1")
+
+    async def _fake_append_conversation_message(*args, **kwargs):
+        return None
+
+    async def _fake_mark_inbox_done(*args, **kwargs):
+        return None
+
+    async def _fake_mark_inbox_failed(*args, **kwargs):
+        return None
+
+    async def _fake_bind_trace_llm_usage_to_session(*args, **kwargs):
+        return None
+
+    async def _fake_get_conversation_session(*args, **kwargs):
+        return None
+
+    scout = MagicMock()
+    scout.tools = None
+    scout.run = AsyncMock(return_value="ack")
+    pool = MagicMock()
+    pool.get_or_create = AsyncMock(return_value=scout)
+    feishu = MagicMock()
+    feishu.add_reaction = AsyncMock(return_value=None)
+    feishu.remove_reaction = AsyncMock()
+    feishu.send_text = AsyncMock()
+
+    with (
+        patch("hive.gateway.project_ws.record_deterministic_group_signal", new=_fake_record_deterministic_group_signal),
+        patch("hive.gateway.project_ws.queries.get_group_by_chat_and_app", new=_fake_get_group_by_chat_and_app),
+        patch("hive.gateway.project_ws.queries.insert_inbox_message", new=_fake_insert_inbox_message),
+        patch("hive.gateway.project_ws.queries.choose_conversation_session", new=_fake_choose_conversation_session),
+        patch("hive.gateway.project_ws.queries.append_conversation_message", new=_fake_append_conversation_message),
+        patch("hive.gateway.project_ws.queries.mark_inbox_done", new=_fake_mark_inbox_done),
+        patch("hive.gateway.project_ws.queries.mark_inbox_failed", new=_fake_mark_inbox_failed),
+        patch(
+            "hive.gateway.project_ws.queries.bind_trace_llm_usage_to_session",
+            new=_fake_bind_trace_llm_usage_to_session,
+        ),
+        patch("hive.gateway.project_ws.queries.get_conversation_session", new=_fake_get_conversation_session),
+        patch("hive.config.load_group_config", return_value={"scout": {"role": "assistant"}}),
+        patch("hive.config.load_project_config", return_value={}),
+        patch(
+            "hive.gateway.project_ws.resolve_scout_ai_settings",
+            AsyncMock(return_value=SimpleNamespace(effective_profile="default", effective_source="project")),
+        ),
+        patch("hive.gateway.project_ws.llm_config_from_effective_settings", return_value=MagicMock()),
+        patch("hive.agent.config.build_scout_config", return_value=SimpleNamespace(agent_id="scout:proj_1:grp_1")),
+    ):
+        await _handle_group(
+            msg=msg,
+            app_id="cli_app",
+            pool=pool,
+            feishu=feishu,
+            session_factory=session_factory,
+            workspace=Path("/tmp"),
+        )
+        await asyncio.sleep(0)
+
+    assert len(signal_calls) == 1
+    assert signal_calls[0]["group_row"] is group
+    recorded_msg = signal_calls[0]["msg"]
+    assert isinstance(recorded_msg, InboundMessage)
+    assert recorded_msg.message_id == "om_live"
+    pool.get_or_create.assert_awaited_once()
 
 
 # ---------------------------------------------------------------------------
