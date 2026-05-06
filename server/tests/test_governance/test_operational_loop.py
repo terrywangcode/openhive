@@ -255,3 +255,37 @@ async def test_loop_ledger_makes_reprocessing_idempotent(tmp_path: Path) -> None
     assert second.pack_runs[0].status == "matched"
     assert len(db.rows["agent_changes"]) == 1
     assert len(db.rows["operational_signal_pack_runs"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_loop_writes_sanitized_failure_ledger(tmp_path: Path) -> None:
+    (tmp_path / "pack_alpha.yaml").write_text(
+        """
+operational_pack:
+  schema_version: sk-live-FAKE-SECRET-SENTINEL
+  id: pack_alpha
+  version: 1.0.0
+  display_name: pack_alpha
+  description: Fixture pack.
+  rules: []
+""",
+        encoding="utf-8",
+    )
+    db = FakeScopedDB()
+    _seed_source_signal(db, binding_pack_ids=["pack_alpha"])
+
+    result = await OperationalActionLoopService(
+        project_id="demo",
+        db=db,  # type: ignore[arg-type]
+        packs_root=tmp_path,
+        enabled_pack_ids=["pack_alpha"],
+    ).process_signal(1)
+
+    assert result.pack_runs[0].status == "failed"
+    assert result.pack_runs[0].error_detail
+    assert "[REDACTED]" in result.pack_runs[0].error_detail
+    assert "FAKE-SECRET-SENTINEL" not in result.pack_runs[0].error_detail
+    ledger = db.rows["operational_signal_pack_runs"][0]
+    assert ledger["status"] == "failed"
+    assert "[REDACTED]" in ledger["error_detail"]
+    assert "FAKE-SECRET-SENTINEL" not in f"{ledger!r}"
