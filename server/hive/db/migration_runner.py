@@ -100,6 +100,33 @@ _LEGACY_REVISION_REPAIRS: dict[str, _LegacyRevisionRepair] = {
             ),
         ),
     ),
+    "0051_operational_signal_pack_runs": _LegacyRevisionRepair(
+        canonical_revision="0051_signal_pack_runs",
+        fallback_revision="0050_connector_installations",
+        required_schemas=(
+            _RequiredSchema(
+                table_name="operational_signal_pack_runs",
+                required_columns=frozenset(
+                    {
+                        "signal_id",
+                        "source_event_id",
+                        "source_binding_id",
+                        "pack_id",
+                        "ledger_key",
+                        "dedupe_key",
+                        "proposal_id",
+                        "change_id",
+                    }
+                ),
+                required_indexes=frozenset(
+                    {
+                        "idx_operational_signal_pack_runs_project_pack_status",
+                        "idx_operational_signal_pack_runs_project_signal",
+                    }
+                ),
+            ),
+        ),
+    ),
 }
 
 

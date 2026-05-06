@@ -594,11 +594,20 @@ async def _route_group(
         return  # Drop silently; PM notification is a Phase 2 enhancement
 
     if msg.message_id:
-        await _record_deterministic_group_signal(
-            msg=msg.model_copy(update={"text": _text_for_scout}),
-            group_row=group_row,
-            session_factory=session_factory,
-        )
+        try:
+            await _record_deterministic_group_signal(
+                msg=msg.model_copy(update={"text": _text_for_scout}),
+                group_row=group_row,
+                session_factory=session_factory,
+            )
+        except Exception as exc:
+            logger.warning(
+                "router.deterministic_signal_ingestion_failed",
+                project_id=group_row.project_id,
+                group_id=group_row.id,
+                provider=msg.provider,
+                error=str(exc),
+            )
 
     group_config = load_group_config(group_row.project_id, group_row.chat_id, workspace=workspace)
     try:

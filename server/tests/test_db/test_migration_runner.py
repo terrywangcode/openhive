@@ -244,6 +244,31 @@ def test_resolve_project_entity_registry_legacy_revision_falls_back_when_aliases
     assert target == "0047_source_ingestion"
 
 
+def test_resolve_operational_signal_pack_runs_legacy_revision_uses_canonical_when_schema_matches() -> None:
+    sync_connection = object()
+    inspector = MagicMock()
+    inspector.has_table.return_value = True
+    inspector.get_columns.return_value = [
+        {"name": "signal_id"},
+        {"name": "source_event_id"},
+        {"name": "source_binding_id"},
+        {"name": "pack_id"},
+        {"name": "ledger_key"},
+        {"name": "dedupe_key"},
+        {"name": "proposal_id"},
+        {"name": "change_id"},
+    ]
+    inspector.get_indexes.return_value = [
+        {"name": "idx_operational_signal_pack_runs_project_pack_status"},
+        {"name": "idx_operational_signal_pack_runs_project_signal"},
+    ]
+
+    with patch("hive.db.migration_runner.sa.inspect", return_value=inspector):
+        target = _resolve_legacy_revision_target(sync_connection, "0051_operational_signal_pack_runs")
+
+    assert target == "0051_signal_pack_runs"
+
+
 def test_repair_legacy_revision_aliases_updates_alembic_version() -> None:
     execute_result = [("0038_post_run_review_candidate_lifecycle",)]
     executed_statements: list[tuple[str, dict[str, str] | None]] = []

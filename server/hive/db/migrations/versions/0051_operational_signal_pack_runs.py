@@ -1,6 +1,6 @@
 """Add pack-scoped operational signal processing ledger.
 
-Revision ID: 0051_operational_signal_pack_runs
+Revision ID: 0051_signal_pack_runs
 Revises: 0050_connector_installations
 Create Date: 2026-05-05
 """
@@ -12,7 +12,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine.reflection import Inspector
 
-revision = "0051_operational_signal_pack_runs"
+revision = "0051_signal_pack_runs"
 down_revision = "0050_connector_installations"
 branch_labels = None
 depends_on = None
