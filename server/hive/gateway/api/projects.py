@@ -1533,9 +1533,31 @@ def _requires_target_binding(change: AgentChange) -> bool:
 
 def _validate_approval_target_binding(
     *,
+    project_id: str,
     change: AgentChange,
     target_binding: ConnectorTargetBinding,
+    registry: ConnectorRegistry,
 ) -> None:
+    if target_binding.project_id != project_id:
+        raise HTTPException(status_code=400, detail="Connector target binding does not match project.")
+    if not target_binding.enabled:
+        raise HTTPException(status_code=400, detail="Connector target binding is not available for approval.")
+    try:
+        descriptor = registry.get_descriptor(target_binding.connector_id)
+    except ConnectorRegistryError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if target_binding.capability_id not in descriptor.capabilities:
+        raise HTTPException(status_code=400, detail="Connector target binding capability is not compatible.")
+    if descriptor.credential_classes:
+        try:
+            credential = validate_credential_handle(target_binding.credential_ref)
+        except ConnectorInstallationStoreError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if credential is None or not credential.attached:
+            raise HTTPException(
+                status_code=400,
+                detail="Connector target binding requires an opaque credential handle.",
+            )
     metadata = _resolve_business_action_metadata(change)
     if metadata is None:
         return
@@ -2944,9 +2966,14 @@ async def review_project_change(
         if request.target_binding_id:
             installation_store = _build_connector_installation_store(project_id=project_id, session=session)
             target_binding = await installation_store.get_target_binding(request.target_binding_id)
-            if target_binding is None or not target_binding.enabled:
+            if target_binding is None:
                 raise HTTPException(status_code=400, detail="Connector target binding is not available for approval.")
-            _validate_approval_target_binding(change=change, target_binding=target_binding)
+            _validate_approval_target_binding(
+                project_id=project_id,
+                change=change,
+                target_binding=target_binding,
+                registry=installation_store.registry,
+            )
 
     @asynccontextmanager
     async def _session_factory():
