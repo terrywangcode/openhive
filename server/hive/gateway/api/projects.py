@@ -1633,6 +1633,15 @@ async def _resolve_execution_retry_target_binding(
         raise HTTPException(status_code=400, detail="Enabled connector target binding required for execution retry.")
     if target_binding.connector_id != connector_id:
         raise HTTPException(status_code=400, detail="Connector target binding does not match execution connector.")
+    if target_binding.capability_id not in descriptor.capabilities:
+        raise HTTPException(status_code=400, detail="Connector target binding capability is not compatible.")
+    try:
+        resolve_credential_handle_for_connector(
+            target_binding.credential_ref,
+            requires_credentials=bool(descriptor.credential_classes),
+        )
+    except ConnectorInstallationStoreError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return target_binding
 
 

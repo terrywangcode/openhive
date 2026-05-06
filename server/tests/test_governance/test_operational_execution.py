@@ -8,6 +8,11 @@ from typing import Any
 
 import pytest
 
+from hive.connectors.fixture_publish import (
+    FIXTURE_PUBLISH_ALLOWED_ACTION,
+    FIXTURE_PUBLISH_CAPABILITY_ID,
+    FIXTURE_PUBLISH_CONNECTOR_ID,
+)
 from hive.connectors.models import ConnectorTargetBinding
 from hive.governance.operational_actions import build_operational_action_metadata, load_demo_pack
 from hive.governance.operational_execution import (
@@ -327,6 +332,44 @@ async def test_injected_connector_target_binding_still_enforces_project_scope(tm
 
     assert db.rows["operational_action_executions"][0]["status"] == "failed"
     assert db.rows["operational_action_executions"][0]["connector_id"] == RaisingConnector.connector_id
+
+
+@pytest.mark.asyncio
+async def test_execution_service_rejects_unsafe_target_binding_credential_ref(tmp_path: Path) -> None:
+    (tmp_path / "proj1").mkdir()
+    db = FakeScopedDB()
+    store = OperationalActionStore(db)  # type: ignore[arg-type]
+    binding = ConnectorTargetBinding(
+        binding_id="fixture-publish-unsafe",
+        project_id="proj1",
+        connector_id=FIXTURE_PUBLISH_CONNECTOR_ID,
+        capability_id=FIXTURE_PUBLISH_CAPABILITY_ID,
+        target_type="fixture_publish_space",
+        target_ref={"channel": "fixture.default"},
+        display_name="Unsafe fixture publish target",
+        allowed_actions=[FIXTURE_PUBLISH_ALLOWED_ACTION],
+        credential_ref="sk-live-FAKE-SECRET-SENTINEL",
+        enabled=True,
+    )
+
+    service = OperationalActionExecutionService(
+        project_id="proj1",
+        workspace=tmp_path,
+        store=store,
+        target_binding=binding,
+    )
+
+    with pytest.raises(OperationalExecutionError, match="raw secret material"):
+        await service.execute_approved_change(
+            change_id=101,
+            description="Publish reviewed artifact.",
+            metadata=_metadata(),
+            approved_by="pm@example.com",
+        )
+
+    assert db.rows["operational_action_executions"][0]["status"] == "failed"
+    assert "FAKE-SECRET-SENTINEL" not in f"{db.rows['operational_action_executions']!r}"
+    assert "FAKE-SECRET-SENTINEL" not in f"{db.rows['operational_action_audit_events']!r}"
 
 
 def test_local_record_connector_dry_run_redacts_to_safe_preview(tmp_path: Path) -> None:

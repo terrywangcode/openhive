@@ -13,6 +13,10 @@ from typing import Literal, cast
 from packages.shared.api_types import JsonMap
 
 from hive.connectors.composition import build_default_connector_registry
+from hive.connectors.installations import (
+    ConnectorInstallationStoreError,
+    resolve_credential_handle_for_connector,
+)
 from hive.connectors.local_record import (
     LOCAL_RECORD_CONNECTOR_ID,
     LocalRecordConnector,
@@ -330,6 +334,21 @@ class OperationalActionExecutionService:
                 raise OperationalExecutionError("Connector target binding does not match requested connector.")
             if not self.target_binding.enabled:
                 raise OperationalExecutionError("Connector target binding is disabled.")
+            try:
+                descriptor = self.connector_registry.get_descriptor(connector_id)
+            except ConnectorRegistryError as exc:
+                if self.connector is None:
+                    raise OperationalExecutionError(str(exc)) from exc
+            else:
+                if self.target_binding.capability_id not in descriptor.capabilities:
+                    raise OperationalExecutionError("Connector target binding capability is not compatible.")
+                try:
+                    resolve_credential_handle_for_connector(
+                        self.target_binding.credential_ref,
+                        requires_credentials=bool(descriptor.credential_classes),
+                    )
+                except ConnectorInstallationStoreError as exc:
+                    raise OperationalExecutionError(str(exc)) from exc
             return self.target_binding
         if connector_id == LOCAL_RECORD_CONNECTOR_ID:
             return default_local_record_target_binding(self.project_id)
