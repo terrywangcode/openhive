@@ -157,6 +157,48 @@ def test_project_connectors_lists_registry_and_scoped_bindings() -> None:
     assert "without invoking models" in payload["boundary_notes"][1]
 
 
+def test_project_connectors_redacts_legacy_unsafe_credential_ref() -> None:
+    client = TestClient(_make_app(), raise_server_exceptions=True)
+    sentinel = "sk-live-FAKE-SECRET-SENTINEL"
+    fake_store = MagicMock()
+    fake_store.registry = build_default_connector_registry()
+    fake_store.list_installations = AsyncMock(return_value=[])
+    fake_store.list_target_bindings = AsyncMock(
+        return_value=[
+            ConnectorTargetBinding(
+                binding_id="legacy.unsafe",
+                project_id="proj1",
+                connector_id=LOCAL_RECORD_CONNECTOR_ID,
+                capability_id=LOCAL_RECORD_CAPABILITY_ID,
+                target_type="project_workspace",
+                target_ref={"path": "actions/customer-signal-triage.md"},
+                display_name="Legacy unsafe handle",
+                allowed_actions=[LOCAL_RECORD_ALLOWED_ACTION],
+                approval_policy_ref="default.business_action",
+                credential_ref=sentinel,
+                enabled=True,
+            )
+        ]
+    )
+    fake_source_store = MagicMock()
+    fake_source_store.list_bindings = AsyncMock(return_value=[])
+
+    with (
+        patch("hive.gateway.api.projects._get_project_for_user", AsyncMock(return_value=_project())),
+        patch("hive.gateway.api.projects._build_connector_installation_store", return_value=fake_store),
+        patch("hive.gateway.api.projects._build_source_binding_store", return_value=fake_source_store),
+    ):
+        response = client.get("/api/projects/proj1/connectors")
+
+    assert response.status_code == 200
+    assert sentinel not in response.text
+    binding = response.json()["target_bindings"][0]
+    assert binding["credential_ref"] is None
+    assert binding["credential_attached"] is False
+    assert binding["credential_handle_fingerprint"] is None
+    assert binding["credential_label"] is None
+
+
 def test_install_project_connector_returns_record_and_audits() -> None:
     app = _make_app()
     client = TestClient(app, raise_server_exceptions=True)
