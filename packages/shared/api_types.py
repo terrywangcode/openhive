@@ -625,7 +625,7 @@ class OperationalActionPolicySetting(BaseModel):
 
     approval_required: bool = True
     required_role: Literal["pm", "admin"] = "pm"
-    connector_mode: Literal["local_record_only"] = "local_record_only"
+    connector_mode: Literal["local_record_only", "target_binding"] = "local_record_only"
     external_writeback_enabled: bool = False
 
 
@@ -643,6 +643,8 @@ class ProjectOperationalActionSettingsUpdateRequest(BaseModel):
     enabled_pack_ids: list[str] = Field(default_factory=list)
     approval_required: bool = True
     required_role: Literal["pm", "admin"] = "pm"
+    connector_mode: Literal["local_record_only", "target_binding"] | None = None
+    external_writeback_enabled: bool | None = None
 
 
 class PostRunReviewEvidenceRef(BaseModel):

@@ -1435,6 +1435,13 @@ async function resolveE2eMock<T>(
           required_role: mocks.mockProjectOperationalActionSettings.policy?.required_role ?? "pm",
         };
     const enabled = new Set(body.enabled_pack_ids ?? []);
+    const connectorMode = body.connector_mode
+      ?? mocks.mockProjectOperationalActionSettings.policy?.connector_mode
+      ?? "local_record_only";
+    const externalWritebackEnabled = connectorMode === "target_binding"
+      && (body.external_writeback_enabled
+        ?? mocks.mockProjectOperationalActionSettings.policy?.external_writeback_enabled
+        ?? false);
     mocks.mockProjectOperationalActionSettings = {
       ...mocks.mockProjectOperationalActionSettings,
       packs: (mocks.mockProjectOperationalActionSettings.packs ?? []).map((pack) => ({
@@ -1444,8 +1451,8 @@ async function resolveE2eMock<T>(
       policy: {
         approval_required: body.approval_required ?? true,
         required_role: body.required_role ?? "pm",
-        connector_mode: "local_record_only",
-        external_writeback_enabled: false,
+        connector_mode: connectorMode,
+        external_writeback_enabled: externalWritebackEnabled,
       },
     };
     return cloneMock(mocks.mockProjectOperationalActionSettings) as T;

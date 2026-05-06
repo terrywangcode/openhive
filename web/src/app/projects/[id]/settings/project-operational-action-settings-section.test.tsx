@@ -66,6 +66,8 @@ describe("ProjectOperationalActionSettingsSection", () => {
     expect(await screen.findByText("Customer Signal Triage")).toBeInTheDocument();
     expect(screen.getByText("Policy Monitor")).toBeInTheDocument();
     expect(screen.getByText(/no external CRM/)).toBeInTheDocument();
+    expect(screen.getByText("Local record only")).toBeInTheDocument();
+    expect(screen.getByText("External writeback disabled")).toBeInTheDocument();
 
     await user.click(screen.getByLabelText(/Policy Monitor/));
     await user.selectOptions(screen.getByRole("combobox"), "admin");
@@ -78,6 +80,37 @@ describe("ProjectOperationalActionSettingsSection", () => {
         required_role: "admin",
       });
     });
+  });
+
+  it("shows target-binding connector mode and proof boundary copy", async () => {
+    projectsApi.getOperationalActionSettings.mockResolvedValueOnce({
+      packs: [
+        {
+          pack_id: "intelligence_briefing",
+          display_name: "Intelligence Briefing",
+          enabled: true,
+          rule_count: 3,
+          sample_signal_count: 1,
+        },
+      ],
+      policy: {
+        approval_required: true,
+        required_role: "pm" as const,
+        connector_mode: "target_binding" as const,
+        external_writeback_enabled: true,
+      },
+      boundary_notes: [
+        "Approved actions can execute only through enabled project-scoped connector target bindings.",
+        "External writeback still requires a named fixture/sandbox/tenant proof level before broad claims.",
+      ],
+    });
+
+    renderWithProviders(<ProjectOperationalActionSettingsSection projectId="proj-123" />);
+
+    expect(await screen.findByText("Intelligence Briefing")).toBeInTheDocument();
+    expect(screen.getByText("Target binding")).toBeInTheDocument();
+    expect(screen.getByText("External writeback enabled")).toBeInTheDocument();
+    expect(screen.getByText(/fixture\/sandbox\/tenant proof level/)).toBeInTheDocument();
   });
 });
 

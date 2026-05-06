@@ -959,7 +959,7 @@ class OperationalActionPolicySetting(BaseModel):
 
     approval_required: bool = True
     required_role: Literal["pm", "admin"] = "pm"
-    connector_mode: Literal["local_record_only"] = "local_record_only"
+    connector_mode: Literal["local_record_only", "target_binding"] = "local_record_only"
     external_writeback_enabled: bool = False
 
 
@@ -977,6 +977,8 @@ class ProjectOperationalActionSettingsUpdateRequest(BaseModel):
     enabled_pack_ids: list[str] = Field(default_factory=list)
     approval_required: bool = True
     required_role: Literal["pm", "admin"] = "pm"
+    connector_mode: Literal["local_record_only", "target_binding"] | None = None
+    external_writeback_enabled: bool | None = None
 
 
 class ProjectSkillInstallRequest(BaseModel):
@@ -4591,11 +4593,16 @@ def _enabled_operational_pack_ids(project_config: Mapping[str, object]) -> set[s
 
 def _operational_policy_setting(project_config: Mapping[str, object]) -> OperationalActionPolicySetting:
     policy = approval_policy_from_project_config(project_config)
+    config = _operational_action_config(project_config)
+    connector_mode = "target_binding" if config.get("connector_mode") == "target_binding" else "local_record_only"
+    external_writeback_enabled = (
+        connector_mode == "target_binding" and config.get("external_writeback_enabled") is True
+    )
     return OperationalActionPolicySetting(
         approval_required=policy.approval_required,
         required_role=policy.required_role if policy.required_role in {"pm", "admin"} else "pm",
-        connector_mode="local_record_only",
-        external_writeback_enabled=False,
+        connector_mode=connector_mode,
+        external_writeback_enabled=external_writeback_enabled,
     )
 
 
@@ -4631,6 +4638,7 @@ def _build_operational_action_settings_response(
     project_config: Mapping[str, object],
 ) -> ProjectOperationalActionSettingsInfo:
     enabled_pack_ids = _enabled_operational_pack_ids(project_config)
+    policy = _operational_policy_setting(project_config)
     packs: list[OperationalActionPackSetting] = []
     for pack_id in list_operational_pack_ids():
         pack = load_operational_pack(pack_id)
@@ -4645,19 +4653,38 @@ def _build_operational_action_settings_response(
         )
     return ProjectOperationalActionSettingsInfo(
         packs=packs,
-        policy=_operational_policy_setting(project_config),
-        boundary_notes=[
-            "Operational packs are project-configured and deterministic.",
-            (
-                "The current connector mode is local_record_only; no external CRM, ticketing, chat, "
-                "or policy system writeback is enabled."
-            ),
-            (
-                "External writeback requires a connector-specific dry run, idempotency, approval, audit, "
-                "credential isolation, and tenant proof before it can be claimed."
-            ),
-        ],
+        policy=policy,
+        boundary_notes=_operational_action_boundary_notes(policy),
     )
+
+
+def _operational_action_boundary_notes(policy: OperationalActionPolicySetting) -> list[str]:
+    notes = ["Operational packs are project-configured and deterministic."]
+    if policy.connector_mode == "target_binding" and policy.external_writeback_enabled:
+        notes.append(
+            "The current connector mode is target_binding; approved actions can execute only through enabled "
+            "project-scoped connector target bindings."
+        )
+        notes.append(
+            "External writeback still requires dry run, idempotency, approval, audit, credential isolation, "
+            "outcome sync, and a named fixture/sandbox/tenant proof level before broad claims."
+        )
+        return notes
+    if policy.connector_mode == "target_binding":
+        notes.append(
+            "The current connector mode is target_binding, but external_writeback_enabled is false; approvals "
+            "must not call external writeback connectors."
+        )
+    else:
+        notes.append(
+            "The current connector mode is local_record_only; no external CRM, ticketing, chat, "
+            "or policy system writeback is enabled."
+        )
+    notes.append(
+        "External writeback requires a connector-specific dry run, idempotency, approval, audit, "
+        "credential isolation, and tenant proof before it can be claimed."
+    )
+    return notes
 
 
 def _operational_pack_sample_signal_count(pack_id: str) -> int:
@@ -4669,20 +4696,37 @@ def _operational_pack_sample_signal_count(pack_id: str) -> int:
 
 def _serialize_operational_action_settings_update(
     request: ProjectOperationalActionSettingsUpdateRequest,
+    *,
+    existing_config: Mapping[str, object] | None = None,
 ) -> dict[str, object]:
     available = set(list_operational_pack_ids())
     unknown = sorted({pack_id for pack_id in request.enabled_pack_ids if pack_id not in available})
     if unknown:
         raise HTTPException(status_code=400, detail=f"Unknown operational action pack(s): {', '.join(unknown)}")
     enabled = sorted(set(request.enabled_pack_ids))
+    existing_operational_actions = _operational_action_config(existing_config or {})
+    connector_mode = request.connector_mode
+    if connector_mode is None:
+        connector_mode = (
+            "target_binding"
+            if existing_operational_actions.get("connector_mode") == "target_binding"
+            else "local_record_only"
+        )
+    external_writeback_enabled = (
+        bool(request.external_writeback_enabled)
+        if request.external_writeback_enabled is not None
+        else existing_operational_actions.get("external_writeback_enabled") is True
+    )
+    if connector_mode == "local_record_only":
+        external_writeback_enabled = False
     return {
         "packs": {pack_id: {"enabled": pack_id in enabled} for pack_id in sorted(available)},
         "approval_policy": {
             "approval_required": request.approval_required,
             "required_role": request.required_role,
         },
-        "connector_mode": "local_record_only",
-        "external_writeback_enabled": False,
+        "connector_mode": connector_mode,
+        "external_writeback_enabled": external_writeback_enabled,
     }
 
 
@@ -4774,7 +4818,8 @@ def _write_operational_action_settings_audit_event(
                     "operational_actions": payload,
                     "actor_role": actor_role,
                     "actor_user_id": actor_user_id,
-                    "external_writeback_enabled": False,
+                    "connector_mode": payload.get("connector_mode"),
+                    "external_writeback_enabled": payload.get("external_writeback_enabled") is True,
                 },
                 ensure_ascii=False,
                 sort_keys=True,
@@ -8289,7 +8334,7 @@ async def update_project_operational_action_settings(
         )
     except ConfigError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    payload = _serialize_operational_action_settings_update(request)
+    payload = _serialize_operational_action_settings_update(request, existing_config=project_config)
     project_config["operational_actions"] = payload
 
     project_dir = workspace / project_id

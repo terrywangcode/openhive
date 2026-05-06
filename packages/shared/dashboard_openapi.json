@@ -5170,8 +5170,11 @@
             "type": "boolean"
           },
           "connector_mode": {
-            "const": "local_record_only",
             "default": "local_record_only",
+            "enum": [
+              "local_record_only",
+              "target_binding"
+            ],
             "title": "Connector Mode",
             "type": "string"
           },
@@ -7450,12 +7453,38 @@
             "title": "Approval Required",
             "type": "boolean"
           },
+          "connector_mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "local_record_only",
+                  "target_binding"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector Mode"
+          },
           "enabled_pack_ids": {
             "items": {
               "type": "string"
             },
             "title": "Enabled Pack Ids",
             "type": "array"
+          },
+          "external_writeback_enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Writeback Enabled"
           },
           "required_role": {
             "default": "pm",

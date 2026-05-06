@@ -878,7 +878,7 @@ export interface OperationalActionPackSetting {
 
 export interface OperationalActionPolicySetting {
   approval_required?: boolean;
-  connector_mode?: "local_record_only";
+  connector_mode?: "local_record_only" | "target_binding";
   external_writeback_enabled?: boolean;
   required_role?: "admin" | "pm";
 }
@@ -1276,7 +1276,9 @@ export interface ProjectOperationalActionSettingsInfo {
 
 export interface ProjectOperationalActionSettingsUpdateRequest {
   approval_required?: boolean;
+  connector_mode?: "local_record_only" | "target_binding" | null;
   enabled_pack_ids?: string[];
+  external_writeback_enabled?: boolean | null;
   required_role?: "admin" | "pm";
 }
 

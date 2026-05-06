@@ -35,6 +35,14 @@ export function ProjectOperationalActionSettingsSection({
   const settings = settingsQuery.data;
   const enabledPackIds = enabledDraft ?? (settings?.packs ?? []).filter((pack) => pack.enabled).map((pack) => pack.pack_id);
   const requiredRole = requiredRoleDraft ?? settings?.policy?.required_role ?? "pm";
+  const connectorMode = settings?.policy?.connector_mode ?? "local_record_only";
+  const externalWritebackEnabled = connectorMode === "target_binding" && settings?.policy?.external_writeback_enabled === true;
+  const connectorModeLabel = connectorMode === "target_binding"
+    ? t("projectSettings.operationalActions.connectorMode.targetBinding")
+    : t("projectSettings.operationalActions.connectorMode.localRecordOnly");
+  const writebackLabel = externalWritebackEnabled
+    ? t("projectSettings.operationalActions.externalWriteback.enabled")
+    : t("projectSettings.operationalActions.externalWriteback.disabled");
   const isDirty = Boolean(settings)
     && (JSON.stringify([...enabledPackIds].sort()) !== JSON.stringify((settings?.packs ?? []).filter((pack) => pack.enabled).map((pack) => pack.pack_id).sort())
       || requiredRole !== settings?.policy?.required_role);
@@ -83,7 +91,8 @@ export function ProjectOperationalActionSettingsSection({
         </div>
         <div className="flex flex-wrap gap-2">
           <Chip tone="info">{t("projectSettings.operationalActions.enabledCount", { count: enabledCount })}</Chip>
-          <Chip tone="neutral">{settings?.policy?.connector_mode ?? "local_record_only"}</Chip>
+          <Chip tone={connectorMode === "target_binding" ? "accent" : "neutral"}>{connectorModeLabel}</Chip>
+          <Chip tone={externalWritebackEnabled ? "warning" : "neutral"}>{writebackLabel}</Chip>
         </div>
       </div>
 
