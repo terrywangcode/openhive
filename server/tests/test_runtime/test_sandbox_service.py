@@ -258,6 +258,8 @@ def test_command_for_spec_builds_relay_helper_command_when_enabled(tmp_path: Pat
         str(tmp_path / "task_helper" / "prompt.txt"),
         "--max-tokens",
         "4096",
+        "--target-path",
+        "server/hive/sandbox",
     ]
     assert command.prompt_text == (
         "You are running non-interactively inside the task workspace.\n"
@@ -449,6 +451,8 @@ def test_command_for_spec_uses_configured_codex_model_for_relay_helper(tmp_path:
         str(tmp_path / "task_helper_model_override" / "prompt.txt"),
         "--max-tokens",
         "4096",
+        "--target-path",
+        "server/hive/sandbox",
     ]
     assert command.prompt_text == (
         "You are running non-interactively inside the task workspace.\n"

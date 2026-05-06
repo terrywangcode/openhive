@@ -255,7 +255,8 @@ def _run_work_run_artifact_proof(
                 ),
                 admin_token,
                 {
-                    "approved": True,
+                    "action": "apply_patch",
+                    "reviewed_by": "business-ops-proof",
                     "comment": "Business Ops Work Run artifact proof approval.",
                 },
             ),

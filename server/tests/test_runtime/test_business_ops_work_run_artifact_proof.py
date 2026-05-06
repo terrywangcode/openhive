@@ -34,6 +34,11 @@ def test_work_run_artifact_proof_saves_sanitized_success_artifact(tmp_path: Path
             assert payload["workspace_archive_b64"]
             return work_run_proof.HttpResponse(201, {"work_run_id": "wr_1", "status": "awaiting_approval"})
         if method == "POST" and url.endswith("/work-runs/wr_1/review"):
+            assert payload == {
+                "action": "apply_patch",
+                "reviewed_by": "business-ops-proof",
+                "comment": "Business Ops Work Run artifact proof approval.",
+            }
             return work_run_proof.HttpResponse(200, {"work_run_id": "wr_1", "status": "applied"})
         if method == "GET" and url.endswith("/work-runs/wr_1/artifacts"):
             return work_run_proof.HttpResponse(

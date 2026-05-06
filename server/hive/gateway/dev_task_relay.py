@@ -19,12 +19,21 @@ from hive.agent.providers.base import LLMResponse, TokenUsage
 from hive.db.queries import record_llm_usage
 from hive.errors import AuthorizationError
 from hive.gateway.provider_secrets import resolve_provider_runtime_config
+from hive.tracing import get_trace_id
 
 logger = structlog.get_logger("hive.gateway.dev_task_relay")
 
 
 def _naive_utc_now() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
+
+
+def _llm_usage_trace_id_for_dev_task(task_id: str) -> str:
+    """Return a DB-safe trace id for relay usage rows when no request trace exists."""
+    normalized = task_id.strip()
+    if 0 < len(normalized) <= 32:
+        return normalized
+    return hashlib.sha256(f"devtask:{normalized}".encode()).hexdigest()[:32]
 
 
 @dataclass(frozen=True)
@@ -221,7 +230,7 @@ class DevTaskRelayService:
             await record_llm_usage(
                 session,
                 id=uuid.uuid4().hex,
-                trace_id=f"devtask:{claims.task_id}",
+                trace_id=get_trace_id() or _llm_usage_trace_id_for_dev_task(claims.task_id),
                 project_id=claims.project_id,
                 agent_id=f"devtask:{claims.task_id}",
                 model=model,

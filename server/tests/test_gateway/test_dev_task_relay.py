@@ -11,6 +11,7 @@ from hive.agent.providers.base import LLMResponse, TokenUsage
 from hive.errors import AuthorizationError
 from hive.gateway.crypto import encrypt_secret
 from hive.gateway.dev_task_relay import DevTaskRelayService, DevTaskTokenService
+from hive.tracing import clear_trace_id
 
 
 def _session_factory(session: AsyncMock | None = None):
@@ -99,6 +100,7 @@ def test_dev_task_token_enforces_budgets():
 
 @pytest.mark.asyncio
 async def test_relay_service_validates_and_audits_usage():
+    clear_trace_id()
     token_service = DevTaskTokenService("relay-secret")
     token, _ = token_service.issue_token(
         task_id="task_1",
@@ -144,11 +146,60 @@ async def test_relay_service_validates_and_audits_usage():
     session.add.assert_called_once()
     session.commit.assert_awaited_once()
     usage_row = session.add.call_args.args[0]
-    assert usage_row.trace_id == "devtask:task_1"
+    assert usage_row.trace_id == "task_1"
     assert usage_row.agent_id == "devtask:task_1"
     assert usage_row.project_id == "proj_1"
     assert usage_row.cache_read_tokens == 0
     assert usage_row.cache_write_tokens == 0
+
+
+@pytest.mark.asyncio
+async def test_relay_service_audit_trace_id_fits_db_limit_for_work_run_ids():
+    clear_trace_id()
+    task_id = "9c1a78eb2f334a2dbf6151919c51b120"
+    token_service = DevTaskTokenService("relay-secret")
+    token, _ = token_service.issue_token(
+        task_id=task_id,
+        project_id="proj_1",
+        backend="codex",
+        allowed_models=["qwen3-max"],
+        max_requests=5,
+        max_input_tokens=1000,
+        max_output_tokens=500,
+    )
+    fake_provider = MagicMock()
+    fake_provider.count_tokens.return_value = 25
+    fake_provider.chat = AsyncMock(
+        return_value=LLMResponse(
+            text="relay reply",
+            tool_calls=[],
+            usage=TokenUsage(input_tokens=25, output_tokens=40),
+            stop_reason="stop",
+            raw={"id": "resp_1"},
+        )
+    )
+    credential_proxy = MagicMock()
+    credential_proxy.resolve_sync.return_value = "secret-key"
+    factory, session = _session_factory()
+    relay = DevTaskRelayService(
+        token_service,
+        credential_proxy,
+        session_factory=factory,
+        encryption_key=None,
+    )
+
+    with patch("hive.gateway.dev_task_relay.create_provider", return_value=fake_provider):
+        await relay.relay_chat(
+            token=token,
+            model="qwen3-max",
+            messages=[{"role": "user", "content": "hi"}],
+            max_tokens=128,
+        )
+
+    usage_row = session.add.call_args.args[0]
+    assert usage_row.trace_id == task_id
+    assert len(usage_row.trace_id) <= 32
+    assert usage_row.agent_id == f"devtask:{task_id}"
 
 
 @pytest.mark.asyncio

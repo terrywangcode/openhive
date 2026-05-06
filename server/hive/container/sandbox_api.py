@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Literal, Protocol, cast
 
 import httpx
+import structlog
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, status
 from packages.shared.api_types import (
     DevTaskArtifactReadyEventInfo,
@@ -62,6 +63,8 @@ from hive.sandbox.workspace_files import (
     WorkspaceSearchHit,
     WorkspaceWriteResult,
 )
+
+logger = structlog.get_logger("hive.container.sandbox_api")
 
 
 class DevTaskCreateRequest(BaseModel):
@@ -898,6 +901,21 @@ def _apply_patch_to_workspace(*, workspace_path: str, patch_path: str) -> None:
     )
 
 
+def _workspace_already_matches_patch(*, workspace_path: str, patch_path: str) -> bool:
+    repo_path = Path(workspace_path).resolve()
+    patch_file = Path(patch_path).resolve()
+    if not patch_file.exists() or not repo_path.exists():
+        return False
+    completed = subprocess.run(
+        ["git", "apply", "--reverse", "--check", str(patch_file)],
+        cwd=repo_path,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return completed.returncode == 0
+
+
 def _task_layout_for_task(task: _DevTaskRow) -> DevTaskWorkspaceLayout:
     if task.workspace_path:
         repo_path = Path(task.workspace_path).resolve()
@@ -1472,7 +1490,17 @@ async def apply_dev_task_patch(
         except httpx.HTTPError as exc:
             raise HTTPException(status_code=409, detail=f"Workspace apply relay failed: {exc}") from exc
         except subprocess.CalledProcessError as exc:
-            raise HTTPException(status_code=409, detail=(exc.stderr or exc.stdout or str(exc))[:300]) from exc
+            if target_workspace.mode == "local" and _workspace_already_matches_patch(
+                workspace_path=target_workspace.workspace_path,
+                patch_path=patch_path,
+            ):
+                logger.info(
+                    "dev_task.patch_already_applied",
+                    task_id=task_id,
+                    project_id=project_scope,
+                )
+            else:
+                raise HTTPException(status_code=409, detail=(exc.stderr or exc.stdout or str(exc))[:300]) from exc
         task.status = "applied"
         event_type = "applied"
     else:

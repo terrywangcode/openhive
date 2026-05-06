@@ -7,6 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from hive.sandbox.relay_helper import _materialize_allowed_file_edits
+
 
 def test_sandbox_relay_helper_reads_bootstrap_and_calls_gateway(tmp_path: Path) -> None:
     patch_root = tmp_path / "patch"
@@ -135,3 +137,46 @@ httpx.AsyncClient = _FakeAsyncClient
         "temperature": 0.3,
         "tools": None,
     }
+
+
+def test_sandbox_relay_helper_materializes_allowed_heredoc_target(tmp_path: Path) -> None:
+    response_text = """```bash
+cat > business_ops_work_run_proof.md << 'EOF'
+# Business Operations Work Run Proof
+
+This is a local sandbox Work Run artifact proof.
+Generated for internal validation only.
+No external services were contacted during creation.
+EOF
+```"""
+
+    changed = _materialize_allowed_file_edits(
+        response_text,
+        cwd=tmp_path,
+        target_paths=["business_ops_work_run_proof.md"],
+    )
+
+    assert changed == [tmp_path / "business_ops_work_run_proof.md"]
+    assert (tmp_path / "business_ops_work_run_proof.md").read_text(encoding="utf-8") == (
+        "# Business Operations Work Run Proof\n\n"
+        "This is a local sandbox Work Run artifact proof.\n"
+        "Generated for internal validation only.\n"
+        "No external services were contacted during creation.\n"
+    )
+
+
+def test_sandbox_relay_helper_ignores_unallowed_heredoc_target(tmp_path: Path) -> None:
+    response_text = """```bash
+cat > ../outside.md << 'EOF'
+do not write
+EOF
+```"""
+
+    changed = _materialize_allowed_file_edits(
+        response_text,
+        cwd=tmp_path,
+        target_paths=["business_ops_work_run_proof.md"],
+    )
+
+    assert changed == []
+    assert not (tmp_path.parent / "outside.md").exists()

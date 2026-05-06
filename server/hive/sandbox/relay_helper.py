@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -16,6 +17,11 @@ from hive.sandbox.types import SandboxRelayBootstrap
 _DEFAULT_MAX_TOKENS = 4096
 _DEFAULT_TEMPERATURE = 0.3
 _BOOTSTRAP_ENV_KEY = "OPENHIVE_SANDBOX_RELAY_BOOTSTRAP"
+_HEREDOC_RE = re.compile(
+    r"cat\s*>\s*(?P<path>['\"]?[^'\"\s]+['\"]?)\s*<<\s*['\"]?(?P<tag>[A-Za-z0-9_-]+)['\"]?\n"
+    r"(?P<body>.*?)\n(?P=tag)(?:\n|$)",
+    re.DOTALL,
+)
 
 
 def _parse_args() -> argparse.Namespace:
@@ -24,6 +30,7 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--task-file", required=True)
     parser.add_argument("--max-tokens", type=int, default=_DEFAULT_MAX_TOKENS)
     parser.add_argument("--temperature", type=float, default=_DEFAULT_TEMPERATURE)
+    parser.add_argument("--target-path", action="append", default=[])
     return parser.parse_args()
 
 
@@ -69,10 +76,45 @@ async def _run() -> int:
         )
         response.raise_for_status()
         body = response.json()
-    sys.stdout.write(str(body.get("text", "")))
-    if not str(body.get("text", "")).endswith("\n"):
+    text = str(body.get("text", ""))
+    _materialize_allowed_file_edits(text, cwd=Path.cwd(), target_paths=args.target_path)
+    sys.stdout.write(text)
+    if not text.endswith("\n"):
         sys.stdout.write("\n")
     return 0
+
+
+def _materialize_allowed_file_edits(text: str, *, cwd: Path, target_paths: list[str]) -> list[Path]:
+    """Apply fenced heredoc file writes only when they target explicit task paths."""
+    allowed_targets = {_normalize_relative_target(item) for item in target_paths}
+    allowed_targets.discard(None)
+    if not allowed_targets:
+        return []
+
+    changed: list[Path] = []
+    for match in _HEREDOC_RE.finditer(text):
+        raw_path = match.group("path").strip().strip("'\"")
+        normalized = _normalize_relative_target(raw_path)
+        if normalized is None or normalized not in allowed_targets:
+            continue
+        target = (cwd / normalized).resolve()
+        try:
+            target.relative_to(cwd.resolve())
+        except ValueError:
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        body = match.group("body")
+        target.write_text(body if body.endswith("\n") else f"{body}\n", encoding="utf-8")
+        changed.append(target)
+    return changed
+
+
+def _normalize_relative_target(value: str) -> str | None:
+    path = Path(value)
+    if path.is_absolute() or any(part == ".." for part in path.parts):
+        return None
+    normalized = path.as_posix().strip()
+    return normalized or None
 
 
 def main() -> int:

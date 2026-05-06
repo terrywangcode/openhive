@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import subprocess
 import sys
 import tarfile
 from datetime import datetime
@@ -1523,6 +1524,46 @@ def test_apply_dev_task_patch_applies_waiting_patch():
     assert body["status"] == "applied"
     assert body["latest_event"]["event_type"] == "applied"
     apply_patch.assert_called_once_with(
+        workspace_path="/sandbox/tasks/task_1/repo",
+        patch_path="/sandbox/tasks/task_1/artifacts/changes.patch",
+    )
+    session.commit.assert_awaited_once()
+
+
+def test_apply_dev_task_patch_accepts_patch_already_present_in_task_workspace():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    task = _task_row(
+        status="awaiting_approval",
+        workspace_path="/sandbox/tasks/task_1/repo",
+        patch_manifest={
+            "patch_path": "/sandbox/tasks/task_1/artifacts/changes.patch",
+            "changed_files": ["business_ops_work_run_proof.md"],
+        },
+    )
+    applied_event = _event_row(id=4, event_type="applied", payload={"status": "applied"})
+    patch_error = subprocess.CalledProcessError(
+        returncode=1,
+        cmd=["git", "apply"],
+        stderr="error: business_ops_work_run_proof.md: patch does not apply\n",
+    )
+
+    with (
+        patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)),
+        patch("hive.container.sandbox_api.create_dev_task_event", AsyncMock(return_value=applied_event)),
+        patch("hive.container.sandbox_api._apply_patch_to_workspace", side_effect=patch_error),
+        patch("hive.container.sandbox_api._workspace_already_matches_patch", return_value=True) as already_matches,
+    ):
+        client = _client(session)
+        resp = client.post(
+            "/dev-tasks/task_1/approval",
+            headers={"X-Project-Id": "proj_1"},
+            json={"approved": True, "approved_by": "keeper:proj_1", "comment": "Ship it"},
+        )
+
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "applied"
+    already_matches.assert_called_once_with(
         workspace_path="/sandbox/tasks/task_1/repo",
         patch_path="/sandbox/tasks/task_1/artifacts/changes.patch",
     )

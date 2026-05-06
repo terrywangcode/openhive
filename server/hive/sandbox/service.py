@@ -350,6 +350,19 @@ class SandboxCommandService:
         prompt_path = workspace_path.parent / "prompt.txt"
         direct_cli_prompt = self._build_direct_cli_prompt(task_spec)
         if self._codex_execution_mode == "relay_helper":
+            relay_command = [
+                sys.executable,
+                "-m",
+                "hive.sandbox.relay_helper",
+                "--model",
+                self._codex_model,
+                "--task-file",
+                str(prompt_path),
+                "--max-tokens",
+                "4096",
+            ]
+            for target_path in task_spec.target_paths:
+                relay_command.extend(["--target-path", target_path])
             relay_python_path = os.pathsep.join(
                 [
                     str(Path(__file__).resolve().parents[2]),
@@ -358,17 +371,7 @@ class SandboxCommandService:
             ).strip(os.pathsep)
             return CommandSpec(
                 task_id=task_spec.task_id,
-                command=[
-                    sys.executable,
-                    "-m",
-                    "hive.sandbox.relay_helper",
-                    "--model",
-                    self._codex_model,
-                    "--task-file",
-                    str(prompt_path),
-                    "--max-tokens",
-                    "4096",
-                ],
+                command=relay_command,
                 cwd=task_spec.workspace_path,
                 target_paths=list(task_spec.target_paths),
                 env={"PYTHONPATH": relay_python_path} if relay_python_path else {},
