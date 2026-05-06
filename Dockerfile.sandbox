@@ -25,8 +25,15 @@ ARG HTTPS_PROXY
 ARG ALL_PROXY
 ARG NO_PROXY
 ARG CODEX_CLI_VERSION=0.121.0
+ARG TARGETARCH
 
-RUN npm install -g "@openai/codex@${CODEX_CLI_VERSION}"
+RUN npm install -g --include=optional "@openai/codex@${CODEX_CLI_VERSION}" \
+    && case "${TARGETARCH:-$(dpkg --print-architecture)}" in \
+        amd64|x64) npm install --prefix /usr/local/lib/node_modules/@openai/codex --include=optional "@openai/codex-linux-x64@${CODEX_CLI_VERSION}" ;; \
+        arm64|aarch64) npm install --prefix /usr/local/lib/node_modules/@openai/codex --include=optional "@openai/codex-linux-arm64@${CODEX_CLI_VERSION}" ;; \
+        *) echo "Unsupported Codex CLI target architecture: ${TARGETARCH:-unknown}" && exit 1 ;; \
+    esac \
+    && codex --version
 
 # ── Stage 3: runtime ────────────────────────────────────────────────────────
 FROM python:3.12-slim AS runtime
@@ -51,6 +58,8 @@ COPY --from=codex-builder /usr/local/lib/node_modules/@openai /usr/local/lib/nod
 COPY server/hive ./hive
 COPY server/skills ./skills
 COPY packages ./packages
+
+RUN codex --version
 
 ENV PATH="/app/.venv/bin:$PATH"
 ENV PYTHONPATH="/app"

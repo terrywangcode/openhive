@@ -331,6 +331,11 @@ def test_sandbox_dockerfile_installs_real_codex_cli():
 
     assert "apt-get install -y --no-install-recommends git" in text
     assert "FROM node:22-bookworm-slim AS codex-builder" in text
-    assert 'npm install -g "@openai/codex@${CODEX_CLI_VERSION}"' in text
+    assert 'npm install -g --include=optional "@openai/codex@${CODEX_CLI_VERSION}"' in text
+    assert '@openai/codex-linux-x64@${CODEX_CLI_VERSION}' in text
+    assert '@openai/codex-linux-arm64@${CODEX_CLI_VERSION}' in text
+    assert "npm install --prefix /usr/local/lib/node_modules/@openai/codex" in text
+    assert text.count("RUN codex --version") == 1
+    assert "&& codex --version" in text
     assert "COPY --from=codex-builder /usr/local/bin/node /usr/local/bin/node" in text
     assert "COPY --from=codex-builder /usr/local/bin/codex /usr/local/bin/codex" in text
