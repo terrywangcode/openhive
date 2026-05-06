@@ -5,6 +5,8 @@ from __future__ import annotations
 import pytest
 from fastapi import HTTPException
 
+from hive.connectors.composition import build_default_connector_registry
+from hive.connectors.models import ConnectorTargetBinding
 from hive.gateway.api.projects import (
     ProjectOperationalActionSettingsUpdateRequest,
     _build_operational_action_settings_response,
@@ -54,6 +56,59 @@ def test_operational_action_settings_resolve_target_binding_mode() -> None:
     assert response.policy.external_writeback_enabled is True
     assert any("project-scoped connector target bindings" in note for note in response.boundary_notes)
     assert any("fixture/sandbox/tenant proof level" in note for note in response.boundary_notes)
+
+
+def test_operational_action_settings_reflect_enabled_fixture_target_bindings() -> None:
+    response = _build_operational_action_settings_response(
+        {
+            "operational_actions": {
+                "packs": {"intelligence_briefing": {"enabled": True}},
+                "approval_policy": {"approval_required": True, "required_role": "pm"},
+            }
+        },
+        target_bindings=[
+            _target_binding(
+                connector_id="fixture.external_action",
+                capability_id="fixture.action.create",
+                allowed_actions=["fixture.action.create"],
+            )
+        ],
+        registry=build_default_connector_registry(),
+    )
+
+    assert response.policy.connector_mode == "target_binding"
+    assert response.policy.external_writeback_enabled is True
+    assert any("fixture_external" in note for note in response.boundary_notes)
+    assert any("does not prove customer-visible external writeback" in note for note in response.boundary_notes)
+
+
+def test_operational_action_settings_ignores_disabled_or_local_target_bindings() -> None:
+    response = _build_operational_action_settings_response(
+        {
+            "operational_actions": {
+                "packs": {"intelligence_briefing": {"enabled": True}},
+                "approval_policy": {"approval_required": True, "required_role": "pm"},
+            }
+        },
+        target_bindings=[
+            _target_binding(
+                connector_id="fixture.external_action",
+                capability_id="fixture.action.create",
+                allowed_actions=["fixture.action.create"],
+                enabled=False,
+            ),
+            _target_binding(
+                connector_id="local_record",
+                capability_id="local_record.action",
+                allowed_actions=["record_approved_action"],
+            ),
+        ],
+        registry=build_default_connector_registry(),
+    )
+
+    assert response.policy.connector_mode == "local_record_only"
+    assert response.policy.external_writeback_enabled is False
+    assert any("no external CRM" in note for note in response.boundary_notes)
 
 
 def test_operational_action_settings_update_rejects_unknown_pack() -> None:
@@ -136,4 +191,26 @@ def test_operational_action_review_policy_allows_admin_for_pm_required() -> None
             }
         },
         current_user={"role": "admin"},
+    )
+
+
+def _target_binding(
+    *,
+    connector_id: str,
+    capability_id: str,
+    allowed_actions: list[str],
+    enabled: bool = True,
+) -> ConnectorTargetBinding:
+    return ConnectorTargetBinding(
+        binding_id=f"{connector_id}.binding",
+        project_id="proj-1",
+        connector_id=connector_id,
+        capability_id=capability_id,
+        target_type="fixture",
+        target_ref={"ref": "safe-fixture"},
+        display_name="Fixture binding",
+        allowed_actions=allowed_actions,
+        approval_policy_ref=None,
+        credential_ref="credential-handle://project/proj-1/connector/fixture/test-handle",
+        enabled=enabled,
     )

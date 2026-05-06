@@ -174,7 +174,7 @@ from hive.connectors.models import (
     ConnectorTargetBinding,
     OutcomeSyncConnector,
 )
-from hive.connectors.registry import ConnectorRegistryError
+from hive.connectors.registry import ConnectorRegistry, ConnectorRegistryError
 from hive.connectors.source import (
     SourceBindingCreate,
     SourceBindingStore,
@@ -4591,13 +4591,27 @@ def _enabled_operational_pack_ids(project_config: Mapping[str, object]) -> set[s
     return set()
 
 
-def _operational_policy_setting(project_config: Mapping[str, object]) -> OperationalActionPolicySetting:
+def _operational_policy_setting(
+    project_config: Mapping[str, object],
+    *,
+    target_bindings: Sequence[ConnectorTargetBinding] | None = None,
+    registry: ConnectorRegistry | None = None,
+) -> OperationalActionPolicySetting:
     policy = approval_policy_from_project_config(project_config)
     config = _operational_action_config(project_config)
-    connector_mode = "target_binding" if config.get("connector_mode") == "target_binding" else "local_record_only"
-    external_writeback_enabled = (
-        connector_mode == "target_binding" and config.get("external_writeback_enabled") is True
-    )
+    if target_bindings is None:
+        connector_mode = "target_binding" if config.get("connector_mode") == "target_binding" else "local_record_only"
+        external_writeback_enabled = (
+            connector_mode == "target_binding" and config.get("external_writeback_enabled") is True
+        )
+    else:
+        external_writeback_enabled = bool(
+            _enabled_external_target_bindings(
+                target_bindings=target_bindings,
+                registry=registry or build_default_connector_registry(),
+            )
+        )
+        connector_mode = "target_binding" if external_writeback_enabled else "local_record_only"
     return OperationalActionPolicySetting(
         approval_required=policy.approval_required,
         required_role=policy.required_role if policy.required_role in {"pm", "admin"} else "pm",
@@ -4636,9 +4650,16 @@ def _enforce_operational_action_review_policy(
 
 def _build_operational_action_settings_response(
     project_config: Mapping[str, object],
+    *,
+    target_bindings: Sequence[ConnectorTargetBinding] | None = None,
+    registry: ConnectorRegistry | None = None,
 ) -> ProjectOperationalActionSettingsInfo:
     enabled_pack_ids = _enabled_operational_pack_ids(project_config)
-    policy = _operational_policy_setting(project_config)
+    policy = _operational_policy_setting(
+        project_config,
+        target_bindings=target_bindings,
+        registry=registry,
+    )
     packs: list[OperationalActionPackSetting] = []
     for pack_id in list_operational_pack_ids():
         pack = load_operational_pack(pack_id)
@@ -4654,13 +4675,46 @@ def _build_operational_action_settings_response(
     return ProjectOperationalActionSettingsInfo(
         packs=packs,
         policy=policy,
-        boundary_notes=_operational_action_boundary_notes(policy),
+        boundary_notes=_operational_action_boundary_notes(
+            policy,
+            target_bindings=target_bindings,
+            registry=registry,
+        ),
     )
 
 
-def _operational_action_boundary_notes(policy: OperationalActionPolicySetting) -> list[str]:
+def _operational_action_boundary_notes(
+    policy: OperationalActionPolicySetting,
+    *,
+    target_bindings: Sequence[ConnectorTargetBinding] | None = None,
+    registry: ConnectorRegistry | None = None,
+) -> list[str]:
     notes = ["Operational packs are project-configured and deterministic."]
     if policy.connector_mode == "target_binding" and policy.external_writeback_enabled:
+        proof_mode = _target_binding_proof_mode(
+            target_bindings=target_bindings,
+            registry=registry or build_default_connector_registry(),
+        )
+        if proof_mode == "fixture_external":
+            notes.append(
+                "The current connector proof mode is fixture_external; approved actions can execute only through "
+                "enabled project-scoped fixture connector target bindings."
+            )
+            notes.append(
+                "Fixture external proof validates approval, idempotency, audit, and outcome-sync controls, but it "
+                "does not prove customer-visible external writeback."
+            )
+            return notes
+        if proof_mode == "sandbox_blocked":
+            notes.append(
+                "Real external connector target bindings are configured but not tenant live-proven; treat this as "
+                "sandbox/blocked proof mode until a sanitized proof artifact exists."
+            )
+            notes.append(
+                "Approved actions can execute only through enabled project-scoped connector target bindings with "
+                "dry run, idempotency, approval, audit, credential isolation, and outcome sync."
+            )
+            return notes
         notes.append(
             "The current connector mode is target_binding; approved actions can execute only through enabled "
             "project-scoped connector target bindings."
@@ -4685,6 +4739,42 @@ def _operational_action_boundary_notes(policy: OperationalActionPolicySetting) -
         "credential isolation, and tenant proof before it can be claimed."
     )
     return notes
+
+
+def _enabled_external_target_bindings(
+    *,
+    target_bindings: Sequence[ConnectorTargetBinding],
+    registry: ConnectorRegistry,
+) -> list[ConnectorTargetBinding]:
+    external_bindings: list[ConnectorTargetBinding] = []
+    for binding in target_bindings:
+        if not binding.enabled:
+            continue
+        try:
+            descriptor = registry.get_descriptor(binding.connector_id)
+        except ConnectorRegistryError:
+            continue
+        if descriptor.external_write:
+            external_bindings.append(binding)
+    return external_bindings
+
+
+def _target_binding_proof_mode(
+    *,
+    target_bindings: Sequence[ConnectorTargetBinding] | None,
+    registry: ConnectorRegistry,
+) -> Literal["none", "fixture_external", "sandbox_blocked"]:
+    if target_bindings is None:
+        return "none"
+    external_bindings = _enabled_external_target_bindings(
+        target_bindings=target_bindings,
+        registry=registry,
+    )
+    if not external_bindings:
+        return "none"
+    if all(binding.connector_id.startswith("fixture.") for binding in external_bindings):
+        return "fixture_external"
+    return "sandbox_blocked"
 
 
 def _operational_pack_sample_signal_count(pack_id: str) -> int:
@@ -8304,7 +8394,13 @@ async def get_project_operational_action_settings(
         )
     except ConfigError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return _build_operational_action_settings_response(project_config)
+    store = _build_connector_installation_store(project_id=project_id, session=session)
+    target_bindings = await store.list_target_bindings()
+    return _build_operational_action_settings_response(
+        project_config,
+        target_bindings=target_bindings,
+        registry=store.registry,
+    )
 
 
 @router.put("/{project_id}/operational-action-settings", response_model=ProjectOperationalActionSettingsInfo)
@@ -8352,7 +8448,13 @@ async def update_project_operational_action_settings(
     )
     await session.commit()
 
-    return _build_operational_action_settings_response(project_config)
+    store = _build_connector_installation_store(project_id=project_id, session=session)
+    target_bindings = await store.list_target_bindings()
+    return _build_operational_action_settings_response(
+        project_config,
+        target_bindings=target_bindings,
+        registry=store.registry,
+    )
 
 
 @router.post("/{project_id}/skills/install", response_model=ProjectSkillInstallResponse)

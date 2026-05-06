@@ -608,6 +608,49 @@ async def test_get_project_detail_allows_archived_read_only_inspection(tmp_path:
     assert resp.json()["status"] == "archived"
 
 
+def test_get_operational_action_settings_reflects_enabled_target_bindings(tmp_path: Path):
+    """Operational settings report target-binding mode from scoped connector bindings."""
+    project = _make_project()
+    session = AsyncMock()
+    session.execute.return_value = _scalar_result([project])
+    fake_store = SimpleNamespace(
+        registry=projects_api.build_default_connector_registry(),
+        list_target_bindings=AsyncMock(
+            return_value=[
+                ConnectorTargetBinding(
+                    binding_id="fixture-binding",
+                    project_id="proj1",
+                    connector_id="fixture.external_action",
+                    capability_id="fixture.action.create",
+                    target_type="fixture",
+                    target_ref={"ref": "safe-fixture"},
+                    display_name="Fixture external action",
+                    allowed_actions=["fixture.action.create"],
+                    approval_policy_ref=None,
+                    credential_ref="credential-handle://project/proj1/connector/fixture/test-handle",
+                    enabled=True,
+                )
+            ]
+        ),
+    )
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: tmp_path
+
+    with patch.object(projects_api, "_build_connector_installation_store", return_value=fake_store):
+        client = TestClient(app)
+        resp = client.get("/api/projects/proj1/operational-action-settings")
+
+    assert resp.status_code == 200
+    payload = resp.json()
+    assert payload["policy"]["connector_mode"] == "target_binding"
+    assert payload["policy"]["external_writeback_enabled"] is True
+    assert any("fixture_external" in note for note in payload["boundary_notes"])
+
+
 @pytest.mark.parametrize(
     ("method", "path", "payload"),
     [
