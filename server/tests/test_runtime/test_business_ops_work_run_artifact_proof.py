@@ -66,22 +66,65 @@ def test_work_run_artifact_proof_saves_sanitized_success_artifact(tmp_path: Path
     assert any(call[0] == "POST" and call[1].endswith("/work-runs/wr_1/review") for call in calls)
 
 
+def test_work_run_artifact_proof_can_login_when_token_is_absent(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(work_run_proof, "login_for_session_token", lambda **_kwargs: "derived-token")
+    seen_tokens: list[str] = []
+
+    def _request(
+        method: str,
+        url: str,
+        admin_token: str,
+        payload: dict[str, object] | None = None,
+    ) -> work_run_proof.HttpResponse:
+        seen_tokens.append(admin_token)
+        if method == "POST" and url.endswith("/work-runs"):
+            return work_run_proof.HttpResponse(201, {"work_run_id": "wr_1", "status": "completed"})
+        if method == "GET" and url.endswith("/work-runs/wr_1/artifacts"):
+            return work_run_proof.HttpResponse(200, [{"artifact_id": "artifact_1"}])
+        if method == "GET" and "/artifacts/content" in url:
+            return work_run_proof.HttpResponse(200, {"content": "safe"})
+        if method == "GET" and url.endswith("/work-runs/wr_1/runtime-events"):
+            return work_run_proof.HttpResponse(200, {"items": []})
+        raise AssertionError(f"Unexpected request: {method} {url}")
+
+    result = work_run_proof.run_work_run_artifact_proof(
+        server_url="http://server.test",
+        admin_token="",
+        username="admin",
+        password="password-SHOULD-NOT-LEAK",
+        project_id="project_1",
+        output=tmp_path / "work-run-artifact.json",
+        request_fn=_request,
+    )
+
+    assert result.status == "succeeded"
+    assert seen_tokens and set(seen_tokens) == {"derived-token"}
+
+
+def test_session_token_from_cookie() -> None:
+    token = work_run_proof._session_token_from_cookie("session_token=abc.def; HttpOnly; Path=/")
+
+    assert token == "abc.def"
+
+
 def test_work_run_artifact_proof_redacts_blocker_secrets(tmp_path: Path) -> None:
     output = tmp_path / "work-run-artifact.json"
 
     result = work_run_proof.run_work_run_artifact_proof(
         server_url="http://server.test",
         admin_token="session-token-SHOULD-NOT-LEAK",
+        password="password-SHOULD-NOT-LEAK",
         project_id="project_1",
         output=output,
         request_fn=lambda *_args, **_kwargs: (_ for _ in ()).throw(
-            RuntimeError("failed with session-token-SHOULD-NOT-LEAK and sk-live-secret")
+            RuntimeError("failed with session-token-SHOULD-NOT-LEAK password-SHOULD-NOT-LEAK and sk-live-secret")
         ),
     )
 
     text = output.read_text(encoding="utf-8")
     assert result.status == "blocked_by_environment"
     assert "session-token-SHOULD-NOT-LEAK" not in text
+    assert "password-SHOULD-NOT-LEAK" not in text
     assert "sk-live-secret" not in text
     assert "[redacted]" in text
 

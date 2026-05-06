@@ -142,7 +142,6 @@ PROOF_LANES: tuple[ProofLane, ...] = (
         live_goal="live sandbox Work Run produces dashboard-visible artifacts and review state",
         required_env=(
             "SERVER_URL",
-            "TEST_ADMIN_TOKEN",
             "HIVE_SANDBOX_URL",
             "BUSINESS_OPS_WORK_RUN_TEST_PROJECT_ID",
         ),
@@ -166,6 +165,13 @@ _PROOF_ARTIFACT_FILES: Mapping[str, tuple[str, ...]] = {
     "feishu_source_ingestion": ("feishu-source-ingestion-live-proven.json",),
     "fixture_external_closed_loop": ("fixture-closed-loop.json",),
     "work_run_artifact": ("work-run-artifact.json",),
+}
+_AUTH_ENV_GROUPS: Mapping[str, tuple[tuple[str, ...], ...]] = {
+    "work_run_artifact": (
+        ("TEST_ADMIN_TOKEN",),
+        ("HIVE_ADMIN_USERNAME", "HIVE_ADMIN_PASSWORD"),
+        ("HIVE_LIVE_ACCEPTANCE_ADMIN_USERNAME", "HIVE_LIVE_ACCEPTANCE_ADMIN_PASSWORD"),
+    ),
 }
 
 
@@ -220,8 +226,15 @@ def evaluate_lane(
     *,
     artifacts_root: Path = DEFAULT_PROOF_ARTIFACTS_ROOT,
 ) -> ProofLaneReadiness:
-    configured = tuple(key for key in lane.required_env if str(env.get(key, "")).strip())
-    missing = tuple(key for key in lane.required_env if key not in configured)
+    configured_list = [key for key in lane.required_env if str(env.get(key, "")).strip()]
+    missing_list = [key for key in lane.required_env if key not in configured_list]
+    auth_group = _configured_auth_group(lane.lane_id, env)
+    if auth_group:
+        configured_list.extend(key for key in auth_group if key not in configured_list)
+    elif lane.lane_id in _AUTH_ENV_GROUPS:
+        missing_list.extend(_AUTH_ENV_GROUPS[lane.lane_id][0])
+    configured = tuple(configured_list)
+    missing = tuple(missing_list)
     status: ProofStatus = "ready" if not missing else "blocked_by_environment"
     blocker = None if status == "ready" else f"{lane.blocker_label}; missing: {', '.join(missing)}"
     artifact_path = _live_proof_artifact_path(lane.lane_id, artifacts_root=artifacts_root)
@@ -235,6 +248,13 @@ def evaluate_lane(
         blocker=blocker,
         artifact_path=_safe_path_label(artifact_path) if artifact_path is not None else None,
     )
+
+
+def _configured_auth_group(lane_id: str, env: Mapping[str, str]) -> tuple[str, ...]:
+    for group in _AUTH_ENV_GROUPS.get(lane_id, ()):
+        if all(str(env.get(key, "")).strip() for key in group):
+            return group
+    return ()
 
 
 def evaluate_readiness(

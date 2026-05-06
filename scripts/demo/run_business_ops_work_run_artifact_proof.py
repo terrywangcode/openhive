@@ -82,6 +82,8 @@ def run_work_run_artifact_proof(
     *,
     server_url: str,
     admin_token: str,
+    username: str = "",
+    password: str = "",
     project_id: str,
     output: Path = DEFAULT_OUTPUT,
     timeout_sec: float = 600.0,
@@ -90,10 +92,19 @@ def run_work_run_artifact_proof(
 ) -> WorkRunArtifactProof:
     """Run the proof and write a sanitized artifact regardless of outcome."""
     request = request_fn or request_json
+    effective_token = admin_token
+    secret_values = (admin_token, password)
     try:
+        if not effective_token:
+            effective_token = login_for_session_token(
+                server_url=server_url.rstrip("/"),
+                username=username,
+                password=password,
+            )
+            secret_values = (effective_token, password)
         proof = _run_work_run_artifact_proof(
             server_url=server_url.rstrip("/"),
-            admin_token=admin_token,
+            admin_token=effective_token,
             project_id=project_id,
             timeout_sec=timeout_sec,
             poll_interval_sec=poll_interval_sec,
@@ -112,12 +123,45 @@ def run_work_run_artifact_proof(
             artifact_ids=(),
             artifact_content_sha256=(),
             runtime_event_count=0,
-            blocker=_sanitize_text(str(exc), secrets=(admin_token,)),
+            blocker=_sanitize_text(str(exc), secrets=secret_values),
             claim_boundary=_claim_boundary(),
         )
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(asdict(proof), indent=2, sort_keys=True), encoding="utf-8")
     return proof
+
+
+def login_for_session_token(*, server_url: str, username: str, password: str) -> str:
+    """Authenticate to the local Gateway and return a session token without printing it."""
+    if not username:
+        raise RuntimeError("HIVE_ADMIN_USERNAME or TEST_ADMIN_TOKEN is required.")
+    if not password:
+        raise RuntimeError("HIVE_ADMIN_PASSWORD or TEST_ADMIN_TOKEN is required.")
+    payload = json.dumps({"username": username, "password": password}).encode("utf-8")
+    request = urllib.request.Request(
+        f"{server_url}/api/auth/login",
+        data=payload,
+        headers={"Accept": "application/json", "Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            cookie = response.headers.get("set-cookie", "")
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"Gateway login failed with HTTP {exc.code}.") from exc
+    token = _session_token_from_cookie(cookie)
+    if not token:
+        raise RuntimeError("Gateway login did not return a session token.")
+    return token
+
+
+def _session_token_from_cookie(cookie: str) -> str | None:
+    for part in cookie.split(";"):
+        stripped = part.strip()
+        if stripped.startswith("session_token="):
+            token = stripped.removeprefix("session_token=").strip()
+            return token or None
+    return None
 
 
 def request_json(
@@ -384,6 +428,24 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--server-url", default=os.environ.get("SERVER_URL") or os.environ.get("HIVE_API_BASE_URL", ""))
     parser.add_argument("--admin-token", default=os.environ.get("TEST_ADMIN_TOKEN", ""))
+    parser.add_argument(
+        "--username",
+        default=(
+            os.environ.get("HIVE_LIVE_ACCEPTANCE_ADMIN_USERNAME")
+            or os.environ.get("HIVE_ADMIN_USERNAME")
+            or "admin"
+        ),
+        help="Admin username used only when --admin-token / TEST_ADMIN_TOKEN is absent.",
+    )
+    parser.add_argument(
+        "--password",
+        default=(
+            os.environ.get("HIVE_LIVE_ACCEPTANCE_ADMIN_PASSWORD")
+            or os.environ.get("HIVE_ADMIN_PASSWORD")
+            or "admin123"
+        ),
+        help="Admin password used only when --admin-token / TEST_ADMIN_TOKEN is absent.",
+    )
     parser.add_argument("--project-id", default=os.environ.get("BUSINESS_OPS_WORK_RUN_TEST_PROJECT_ID", ""))
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument(
@@ -401,6 +463,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     proof = run_work_run_artifact_proof(
         server_url=args.server_url.strip(),
         admin_token=args.admin_token.strip(),
+        username=args.username.strip(),
+        password=args.password.strip(),
         project_id=args.project_id.strip(),
         output=args.output,
         timeout_sec=args.timeout_sec,

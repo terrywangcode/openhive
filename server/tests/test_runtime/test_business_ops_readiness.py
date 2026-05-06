@@ -58,6 +58,49 @@ def test_evaluate_readiness_marks_lane_ready_when_all_required_keys_have_values(
     assert readiness[0].proof_level == "tested"
 
 
+def test_work_run_artifact_lane_accepts_admin_login_pair_without_token(tmp_path: Path) -> None:
+    readiness = business_ops_readiness.evaluate_readiness(
+        env={
+            "SERVER_URL": "http://127.0.0.1:8080",
+            "HIVE_SANDBOX_URL": "http://127.0.0.1:8091",
+            "BUSINESS_OPS_WORK_RUN_TEST_PROJECT_ID": "project_1",
+            "HIVE_ADMIN_USERNAME": "admin",
+            "HIVE_ADMIN_PASSWORD": "secret-password",
+        },
+        lane_ids=["work_run_artifact"],
+        artifacts_root=tmp_path,
+    )
+
+    rendered = business_ops_readiness.readiness_to_text(readiness)
+
+    assert readiness[0].status == "ready"
+    assert readiness[0].missing_env == ()
+    assert readiness[0].configured_env == (
+        "SERVER_URL",
+        "HIVE_SANDBOX_URL",
+        "BUSINESS_OPS_WORK_RUN_TEST_PROJECT_ID",
+        "HIVE_ADMIN_USERNAME",
+        "HIVE_ADMIN_PASSWORD",
+    )
+    assert "secret-password" not in rendered
+    assert "HIVE_ADMIN_PASSWORD" in rendered
+
+
+def test_work_run_artifact_lane_still_reports_token_missing_without_auth_pair(tmp_path: Path) -> None:
+    readiness = business_ops_readiness.evaluate_readiness(
+        env={
+            "SERVER_URL": "http://127.0.0.1:8080",
+            "HIVE_SANDBOX_URL": "http://127.0.0.1:8091",
+            "BUSINESS_OPS_WORK_RUN_TEST_PROJECT_ID": "project_1",
+        },
+        lane_ids=["work_run_artifact"],
+        artifacts_root=tmp_path,
+    )
+
+    assert readiness[0].status == "blocked_by_environment"
+    assert readiness[0].missing_env == ("TEST_ADMIN_TOKEN",)
+
+
 def test_env_file_values_are_merged_without_overriding_process_env(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
     env_file.write_text(
