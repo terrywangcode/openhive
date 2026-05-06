@@ -575,7 +575,7 @@ describe("ProjectActionInboxPage", () => {
     expect(screen.getByText("Work Run started: work-run-21")).toBeInTheDocument();
   });
 
-  it("approves a publish proposal with an explicit fixture publish target binding", async () => {
+  it("approves a target-bound proposal with a generic compatible binding", async () => {
     const user = userEvent.setup();
     const publishProposal: OperationalActionProposalRecord = {
       ...marketIntelProposal,
@@ -590,6 +590,7 @@ describe("ProjectActionInboxPage", () => {
         publish_policy: "separate_approval_required",
         requires_review_before_publish: true,
         requires_target_binding: true,
+        connector_action: "publish_artifact",
       },
     };
     projectsApi.listOperationalActions.mockResolvedValue({
@@ -603,7 +604,7 @@ describe("ProjectActionInboxPage", () => {
     await screen.findAllByText("Generate competitor launch brief");
     expect(screen.queryByRole("button", { name: "Approve change" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Reject change" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Approve via fixture publish binding" }));
+    await user.click(screen.getByRole("button", { name: "Approve with selected target binding" }));
 
     await waitFor(() => {
       expect(projectsApi.getConnectors).toHaveBeenCalledWith("proj-123");

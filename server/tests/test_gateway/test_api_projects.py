@@ -37,6 +37,7 @@ from hive.runtime.post_run_review import (
     ReviewEvidenceRef,
 )
 from tests.sandbox_harness import real_sandbox_harness
+from tests.test_governance.test_operational_execution import _metadata
 
 _FAKE_WORKSPACE = Path("/tmp/test_workspace")
 
@@ -1847,6 +1848,99 @@ def test_review_business_action_can_pass_connector_target_binding() -> None:
         comment=None,
         target_binding=target_binding,
     )
+
+
+def test_review_target_bound_business_action_requires_binding() -> None:
+    project = _make_project()
+    change = _make_change(
+        id=23,
+        change_type="business_action",
+        description="Publish reviewed artifact.",
+        status="pending",
+    )
+    metadata = _metadata()
+    metadata["proposed_action"]["payload"].update(
+        {
+            "requires_target_binding": True,
+            "connector_action": "publish_artifact",
+        }
+    )
+    change.proposal_metadata = metadata
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result([project]),
+        _scalar_result([change]),
+    ]
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: _FAKE_WORKSPACE
+
+    with patch.object(projects_api, "_load_project_config_or_defaults", return_value={}):
+        client = TestClient(app)
+        resp = client.post("/api/projects/proj1/changes/23/review", json={"approved": True})
+
+    assert resp.status_code == 400
+    assert "target binding" in resp.json()["detail"]
+
+
+def test_review_business_action_rejects_incompatible_target_binding_action() -> None:
+    project = _make_project()
+    change = _make_change(
+        id=23,
+        change_type="business_action",
+        description="Publish reviewed artifact.",
+        status="pending",
+    )
+    metadata = _metadata()
+    metadata["proposed_action"]["payload"].update(
+        {
+            "requires_target_binding": True,
+            "connector_action": "publish_artifact",
+        }
+    )
+    change.proposal_metadata = metadata
+    target_binding = ConnectorTargetBinding(
+        binding_id="fixture.publish.default",
+        project_id="proj1",
+        connector_id="fixture.publish",
+        capability_id="fixture.publish.create",
+        target_type="fixture_publish_space",
+        target_ref={"channel": "fixture.default"},
+        display_name="Fixture publish target",
+        allowed_actions=["other_action"],
+        enabled=True,
+    )
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result([project]),
+        _scalar_result([change]),
+    ]
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: _FAKE_WORKSPACE
+    installation_store = MagicMock()
+    installation_store.get_target_binding = AsyncMock(return_value=target_binding)
+
+    with (
+        patch.object(projects_api, "_load_project_config_or_defaults", return_value={}),
+        patch.object(projects_api, "_build_connector_installation_store", return_value=installation_store),
+    ):
+        client = TestClient(app)
+        resp = client.post(
+            "/api/projects/proj1/changes/23/review",
+            json={"approved": True, "target_binding_id": "fixture.publish.default"},
+        )
+
+    assert resp.status_code == 400
+    assert "does not allow" in resp.json()["detail"]
 
 
 def test_retry_operational_execution_reapplies_business_action_with_recorded_binding() -> None:

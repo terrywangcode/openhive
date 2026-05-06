@@ -15,7 +15,7 @@ import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
 import { formatDashboardDateTime } from "@/lib/dashboard-format";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { projectsApi } from "@/lib/api";
-import type { ChangeRecord, OperationalActionProposalRecord } from "@/types/api";
+import type { ChangeRecord, ConnectorTargetBindingRecord, OperationalActionProposalRecord } from "@/types/api";
 
 type SeverityTone = "info" | "warning" | "danger";
 
@@ -24,8 +24,6 @@ const SEVERITY_TONES: Record<string, SeverityTone> = {
   medium: "warning",
   high: "danger",
 };
-const FIXTURE_PUBLISH_CONNECTOR_ID = "fixture.publish";
-const FIXTURE_PUBLISH_ALLOWED_ACTION = "publish_artifact";
 
 export default function ProjectActionInboxPage() {
   const params = useParams();
@@ -376,23 +374,23 @@ function OperationalActionInspector({
   const auditEvents = proposal.audit_events ?? [];
   const change = proposalToChangeRecord(proposal, projectId);
   const reviewable = !!proposal.change_id && !archived;
-  const publishProposal = isPublishProposal(proposal);
+  const targetBindingRequired = requiresTargetBinding(proposal);
   const canCreateWorkRun = !archived && proposal.status === "applied" && proposal.action_type.startsWith("start_work_run");
   const { data: connectorSettings } = useQuery({
     queryKey: ["project-connectors", projectId],
     queryFn: () => projectsApi.getConnectors(projectId),
-    enabled: publishProposal && reviewable,
+    enabled: targetBindingRequired && reviewable,
   });
-  const fixturePublishBinding = (connectorSettings?.target_bindings ?? []).find((binding) => (
-    binding.connector_id === FIXTURE_PUBLISH_CONNECTOR_ID
-    && binding.enabled
-    && (
-      (binding.allowed_actions ?? []).includes(proposal.action_type)
-      || (binding.allowed_actions ?? []).includes(FIXTURE_PUBLISH_ALLOWED_ACTION)
-    )
+  const compatibleTargetBindings = (connectorSettings?.target_bindings ?? []).filter((binding) => (
+    isCompatibleTargetBinding(proposal, binding)
   ));
-  const publishReviewableStatus = proposal.status === "pending" || proposal.status === "failed";
-  const canApprovePublish = reviewable && publishProposal && publishReviewableStatus && !!fixturePublishBinding;
+  const [selectedTargetBindingId, setSelectedTargetBindingId] = useState<string>("");
+  const effectiveTargetBindingId = selectedTargetBindingId || compatibleTargetBindings[0]?.binding_id || "";
+  const targetBindingReviewableStatus = proposal.status === "pending" || proposal.status === "failed";
+  const canApproveWithTargetBinding = reviewable
+    && targetBindingRequired
+    && targetBindingReviewableStatus
+    && !!effectiveTargetBindingId;
   const canRetryExecution = !archived
     && !!proposal.latest_execution
     && (proposal.latest_execution.status === "failed" || proposal.latest_execution.status === "retryable");
@@ -520,22 +518,41 @@ function OperationalActionInspector({
                 ) : null}
               </div>
             ) : null}
-            {publishProposal ? (
+            {targetBindingRequired ? (
               <div className="mt-3 space-y-2">
+                <label className="block text-xs font-semibold uppercase tracking-[0.14em] text-[var(--text-tertiary)]" htmlFor={`target-binding-${proposal.proposal_id}`}>
+                  {t("exceptions.panel.targetBindingLabel")}
+                </label>
+                <select
+                  id={`target-binding-${proposal.proposal_id}`}
+                  className="w-full rounded-[0.85rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-3 py-2 text-sm text-[var(--text-primary)]"
+                  value={effectiveTargetBindingId}
+                  disabled={compatibleTargetBindings.length === 0 || acting}
+                  onChange={(event) => setSelectedTargetBindingId(event.target.value)}
+                >
+                  {compatibleTargetBindings.length === 0 ? (
+                    <option value="">{t("exceptions.panel.noCompatibleTargetBindings")}</option>
+                  ) : null}
+                  {compatibleTargetBindings.map((binding) => (
+                    <option key={binding.binding_id} value={binding.binding_id}>
+                      {binding.display_name} · {binding.connector_id} · {binding.target_type}
+                    </option>
+                  ))}
+                </select>
                 <button
                   type="button"
                   className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-60"
-                  disabled={!canApprovePublish || acting}
+                  disabled={!canApproveWithTargetBinding || acting}
                   onClick={() => {
-                    if (fixturePublishBinding) {
-                      onApprove(fixturePublishBinding.binding_id);
+                    if (effectiveTargetBindingId) {
+                      onApprove(effectiveTargetBindingId);
                     }
                   }}
                 >
-                  {t("exceptions.panel.approvePublishFixture")}
+                  {t("exceptions.panel.approveWithTargetBinding")}
                 </button>
-                {!canApprovePublish ? (
-                  <p className="text-xs leading-5 text-[var(--text-tertiary)]">{t("exceptions.panel.approvePublishFixtureDisabled")}</p>
+                {!canApproveWithTargetBinding ? (
+                  <p className="text-xs leading-5 text-[var(--text-tertiary)]">{t("exceptions.panel.approveWithTargetBindingDisabled")}</p>
                 ) : null}
               </div>
             ) : null}
@@ -674,15 +691,46 @@ function OperationalActionInspector({
         projectId={projectId}
         acting={acting}
         actionError={actionError}
-        onApprove={reviewable && !publishProposal ? () => onApprove() : undefined}
+        onApprove={reviewable && !targetBindingRequired ? () => onApprove() : undefined}
         onReject={reviewable ? onReject : undefined}
       />
     </div>
   );
 }
 
-function isPublishProposal(proposal: OperationalActionProposalRecord): boolean {
-  return proposal.payload?.requires_target_binding === true && proposal.action_type.startsWith("propose_publish");
+function requiresTargetBinding(proposal: OperationalActionProposalRecord): boolean {
+  return proposal.payload?.requires_target_binding === true;
+}
+
+function isCompatibleTargetBinding(
+  proposal: OperationalActionProposalRecord,
+  binding: ConnectorTargetBindingRecord,
+): boolean {
+  if (!binding.enabled) {
+    return false;
+  }
+  const payload = objectValue(proposal.payload);
+  const connectorId = stringValue(payload.connector_id);
+  if (connectorId && binding.connector_id !== connectorId) {
+    return false;
+  }
+  const actionHints = targetBindingActionHints(proposal);
+  if (actionHints.length === 0) {
+    return true;
+  }
+  const allowedActions = binding.allowed_actions ?? [];
+  return actionHints.some((action) => allowedActions.includes(action));
+}
+
+function targetBindingActionHints(proposal: OperationalActionProposalRecord): string[] {
+  const payload = objectValue(proposal.payload);
+  const hints = [
+    stringValue(payload.connector_action),
+    stringValue(payload.allowed_action),
+    stringValue(payload.required_action),
+    proposal.action_type,
+  ];
+  return Array.from(new Set(hints.filter(Boolean)));
 }
 
 function Panel({ title, children }: { title: string; children: ReactNode }) {

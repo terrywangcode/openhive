@@ -159,6 +159,7 @@ from hive.agent.scope import AgentScope
 from hive.agent.tools.scout_tools import send_message_fired
 from hive.channels.models import ConversationKind, InboundMessage
 from hive.config import load_group_config, load_project_config
+from hive.connectors.composition import build_default_connector_registry
 from hive.connectors.installations import (
     ConnectorInstallationCreate,
     ConnectorInstallationStore,
@@ -166,7 +167,6 @@ from hive.connectors.installations import (
     ConnectorTargetBindingCreate,
     ConnectorTargetBindingUpdate,
 )
-from hive.connectors.composition import build_default_connector_registry
 from hive.connectors.models import (
     ConnectorDescriptor,
     ConnectorFactoryContext,
@@ -228,6 +228,7 @@ from hive.governance.approval_results import ToolApprovalResult, ToolApprovalSta
 from hive.governance.change_control import GovernedChangeService
 from hive.governance.operational_actions import (
     DemoPackError,
+    OperationalActionMetadata,
     list_operational_pack_ids,
     load_demo_pack,
     load_operational_pack,
@@ -1500,6 +1501,51 @@ def _serialize_connector_target_binding(binding: ConnectorTargetBinding) -> Conn
         credential_ref=binding.credential_ref,
         enabled=binding.enabled,
     )
+
+
+def _resolve_business_action_metadata(change: AgentChange) -> OperationalActionMetadata | None:
+    metadata = getattr(change, "proposal_metadata", None)
+    parsed = parse_operational_action_metadata(metadata)
+    return parsed.metadata if parsed.is_valid and parsed.metadata is not None else None
+
+
+def _requires_target_binding(change: AgentChange) -> bool:
+    metadata = _resolve_business_action_metadata(change)
+    if metadata is None:
+        return False
+    return metadata.proposed_action.payload.get("requires_target_binding") is True
+
+
+def _validate_approval_target_binding(
+    *,
+    change: AgentChange,
+    target_binding: ConnectorTargetBinding,
+) -> None:
+    metadata = _resolve_business_action_metadata(change)
+    if metadata is None:
+        return
+    payload = metadata.proposed_action.payload
+    connector_id = payload.get("connector_id")
+    if isinstance(connector_id, str) and connector_id.strip() and target_binding.connector_id != connector_id.strip():
+        raise HTTPException(status_code=400, detail="Connector target binding does not match proposal connector.")
+    action_hints = _proposal_target_binding_action_hints(metadata)
+    if action_hints and not any(action in target_binding.allowed_actions for action in action_hints):
+        raise HTTPException(status_code=400, detail="Connector target binding does not allow this proposal action.")
+
+
+def _proposal_target_binding_action_hints(metadata: OperationalActionMetadata) -> tuple[str, ...]:
+    payload = metadata.proposed_action.payload
+    hints = [
+        payload.get("connector_action"),
+        payload.get("allowed_action"),
+        payload.get("required_action"),
+        metadata.proposed_action.type,
+    ]
+    result: list[str] = []
+    for hint in hints:
+        if isinstance(hint, str) and hint.strip() and hint.strip() not in result:
+            result.append(hint.strip())
+    return tuple(result)
 
 
 def _execution_target_binding_id(row: Mapping[str, object]) -> str | None:
@@ -2877,11 +2923,15 @@ async def review_project_change(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         _enforce_operational_action_review_policy(project_config=project_config, current_user=current_user)
     target_binding = None
-    if request.approved and change.change_type == "business_action" and request.target_binding_id:
-        installation_store = _build_connector_installation_store(project_id=project_id, session=session)
-        target_binding = await installation_store.get_target_binding(request.target_binding_id)
-        if target_binding is None or not target_binding.enabled:
-            raise HTTPException(status_code=400, detail="Connector target binding is not available for approval.")
+    if request.approved and change.change_type == "business_action":
+        if _requires_target_binding(change) and not request.target_binding_id:
+            raise HTTPException(status_code=400, detail="Approval requires a compatible connector target binding.")
+        if request.target_binding_id:
+            installation_store = _build_connector_installation_store(project_id=project_id, session=session)
+            target_binding = await installation_store.get_target_binding(request.target_binding_id)
+            if target_binding is None or not target_binding.enabled:
+                raise HTTPException(status_code=400, detail="Connector target binding is not available for approval.")
+            _validate_approval_target_binding(change=change, target_binding=target_binding)
 
     @asynccontextmanager
     async def _session_factory():

@@ -67,6 +67,7 @@ operational_pack:
           publish_policy: separate_approval_required
           requires_review_before_publish: true
           requires_target_binding: true
+          connector_action: publish_artifact
   approval_defaults:
     required_role: pm
   dashboard:
