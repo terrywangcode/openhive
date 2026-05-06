@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
+from hashlib import sha256
+from re import search
 from typing import cast
 from uuid import uuid4
 
@@ -14,10 +17,53 @@ from hive.connectors.registry import ConnectorRegistry, ConnectorRegistryError
 from hive.db.scoped import ScopedDB
 
 _SENSITIVE_KEY_FRAGMENTS = ("secret", "token", "password", "api_key", "apikey", "credential")
+_RAW_SECRET_MARKERS = (
+    "sk-",
+    "sk_live",
+    "xoxb-",
+    "secret=",
+    "token=",
+    "api_key=",
+    "BEGIN PRIVATE KEY",
+)
+_ALLOWED_CREDENTIAL_HANDLE_PREFIXES = (
+    "credential-handle://",
+    "vault://",
+    "gateway-credential://",
+)
+
+
+@dataclass(frozen=True)
+class CredentialHandleInfo:
+    """Safe public metadata derived from an opaque credential handle."""
+
+    attached: bool
+    fingerprint: str | None
+    label: str | None
 
 
 class ConnectorInstallationStoreError(Exception):
     """Raised when connector installation data cannot be recorded safely."""
+
+
+def validate_credential_handle(value: str | None) -> CredentialHandleInfo | None:
+    """Validate an opaque credential handle and return safe public metadata."""
+    if value is None:
+        return None
+    handle = value.strip()
+    if not handle:
+        return None
+    if handle != value or any(char.isspace() for char in value):
+        raise ConnectorInstallationStoreError("credential_ref must be an opaque handle without whitespace.")
+    if any(marker.casefold() in value.casefold() for marker in _RAW_SECRET_MARKERS):
+        raise ConnectorInstallationStoreError("credential_ref must not contain raw secret material.")
+    if not value.startswith(_ALLOWED_CREDENTIAL_HANDLE_PREFIXES):
+        if len(value) > 40 and search(r"[A-Za-z0-9+/=_-]{32,}", value):
+            raise ConnectorInstallationStoreError("credential_ref looks like raw secret material.")
+        raise ConnectorInstallationStoreError("credential_ref must use an approved opaque handle scheme.")
+    fingerprint = sha256(value.encode("utf-8")).hexdigest()[:12]
+    label = value.rstrip("/").rsplit("/", 1)[-1] or value.split("://", 1)[0]
+    return CredentialHandleInfo(attached=True, fingerprint=fingerprint, label=label[:64])
 
 
 class ConnectorInstallationCreate(BaseModel):
@@ -132,6 +178,7 @@ class ConnectorInstallationStore:
             )
         _assert_no_secret_keys(request.target_ref, path="target_ref")
         _assert_no_secret_keys(request.approval_policy, path="approval_policy")
+        validate_credential_handle(request.credential_ref)
         binding_id = request.binding_id or f"conn_bind_{uuid4().hex[:24]}"
         existing = await self.db.get_by_id("connector_target_bindings", binding_id)
         if existing is not None:
@@ -196,6 +243,7 @@ class ConnectorInstallationStore:
         if request.allowed_actions is not None:
             data["allowed_actions"] = list(request.allowed_actions)
         if request.credential_ref is not None:
+            validate_credential_handle(request.credential_ref)
             data["credential_ref"] = request.credential_ref
         if request.approval_policy is not None:
             _assert_no_secret_keys(request.approval_policy, path="approval_policy")

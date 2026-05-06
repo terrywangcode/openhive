@@ -535,7 +535,7 @@ function OperationalActionInspector({
                   ) : null}
                   {compatibleTargetBindings.map((binding) => (
                     <option key={binding.binding_id} value={binding.binding_id}>
-                      {binding.display_name} · {binding.connector_id} · {binding.target_type}
+                      {binding.display_name} · {binding.connector_id} · {binding.target_type} · {binding.credential_attached ? t("exceptions.panel.credentialAttached") : t("exceptions.panel.noCredential")}
                     </option>
                   ))}
                 </select>

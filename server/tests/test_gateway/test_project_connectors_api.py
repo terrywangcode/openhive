@@ -134,7 +134,10 @@ def test_project_connectors_lists_registry_and_scoped_bindings() -> None:
         }
     ]
     assert payload["target_bindings"][0]["binding_id"] == "local_record.default"
-    assert payload["target_bindings"][0]["credential_ref"] == "credential-handle://local-record"
+    assert payload["target_bindings"][0]["credential_ref"] is None
+    assert payload["target_bindings"][0]["credential_attached"] is True
+    assert payload["target_bindings"][0]["credential_handle_fingerprint"] == "f5e948d69dd3"
+    assert payload["target_bindings"][0]["credential_label"] == "local-record"
     assert payload["source_bindings"] == [
         {
             "binding_id": "source_binding_1",
@@ -232,7 +235,14 @@ def test_create_project_connector_target_binding_returns_record() -> None:
     payload = response.json()
     assert payload["binding_id"] == "local_record.default"
     assert payload["target_ref"] == {"path": "actions/customer-signal-triage.md"}
+    assert payload["credential_ref"] is None
+    assert payload["credential_attached"] is True
+    assert payload["credential_handle_fingerprint"] == "f5e948d69dd3"
     assert app.state.session.add.called
+    audit_row = app.state.session.add.call_args.args[0]
+    assert "credential_ref" not in audit_row.diff_content
+    assert "credential_attached" in audit_row.diff_content
+    assert "f5e948d69dd3" in audit_row.diff_content
     request = fake_store.create_target_binding.call_args.args[0]
     assert request.connector_id == LOCAL_RECORD_CONNECTOR_ID
     assert request.credential_ref == "credential-handle://local-record"

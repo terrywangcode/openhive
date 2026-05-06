@@ -2275,6 +2275,33 @@
             "title": "Connector Id",
             "type": "string"
           },
+          "credential_attached": {
+            "default": false,
+            "title": "Credential Attached",
+            "type": "boolean"
+          },
+          "credential_handle_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credential Handle Fingerprint"
+          },
+          "credential_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credential Label"
+          },
           "credential_ref": {
             "anyOf": [
               {

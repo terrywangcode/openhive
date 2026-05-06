@@ -376,6 +376,9 @@ export interface ConnectorTargetBindingRecord {
   binding_id: string;
   capability_id: string;
   connector_id: string;
+  credential_attached?: boolean;
+  credential_handle_fingerprint?: string | null;
+  credential_label?: string | null;
   credential_ref?: string | null;
   display_name: string;
   enabled?: boolean;

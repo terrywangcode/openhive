@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from hive.connectors.composition import build_default_connector_registry
 from hive.connectors.installations import (
     ConnectorInstallationCreate,
     ConnectorInstallationStore,
@@ -15,7 +16,6 @@ from hive.connectors.installations import (
     ConnectorTargetBindingCreate,
     ConnectorTargetBindingUpdate,
 )
-from hive.connectors.composition import build_default_connector_registry
 from hive.connectors.local_record import (
     LOCAL_RECORD_ALLOWED_ACTION,
     LOCAL_RECORD_CAPABILITY_ID,
@@ -120,6 +120,27 @@ async def test_create_target_binding_returns_execution_contract_and_lists_in_sco
     assert binding.allowed_actions == [LOCAL_RECORD_ALLOWED_ACTION]
     assert binding.approval_policy_ref == "default.business_action"
     assert rows == [binding]
+
+
+@pytest.mark.asyncio
+async def test_create_target_binding_rejects_raw_secret_credential_ref() -> None:
+    db = FakeScopedDB()
+    store = ConnectorInstallationStore(db, build_default_connector_registry())  # type: ignore[arg-type]
+
+    with pytest.raises(ConnectorInstallationStoreError, match="raw secret"):
+        await store.create_target_binding(
+            ConnectorTargetBindingCreate(
+                binding_id="local_record.secret",
+                connector_id=LOCAL_RECORD_CONNECTOR_ID,
+                capability_id=LOCAL_RECORD_CAPABILITY_ID,
+                target_type="project_workspace",
+                target_ref={"path": "actions/customer-signal-triage.md"},
+                display_name="Unsafe credential",
+                allowed_actions=[LOCAL_RECORD_ALLOWED_ACTION],
+                credential_ref="sk-live-do-not-store",
+                approval_policy={"policy_ref": "default.business_action"},
+            )
+        )
 
 
 @pytest.mark.asyncio

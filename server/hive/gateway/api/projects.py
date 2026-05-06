@@ -166,6 +166,7 @@ from hive.connectors.installations import (
     ConnectorInstallationStoreError,
     ConnectorTargetBindingCreate,
     ConnectorTargetBindingUpdate,
+    validate_credential_handle,
 )
 from hive.connectors.models import (
     ConnectorDescriptor,
@@ -1488,6 +1489,7 @@ def _serialize_connector_installation_row(row: Mapping[str, object]) -> Connecto
 
 
 def _serialize_connector_target_binding(binding: ConnectorTargetBinding) -> ConnectorTargetBindingRecord:
+    credential = validate_credential_handle(binding.credential_ref)
     return ConnectorTargetBindingRecord(
         binding_id=binding.binding_id,
         project_id=binding.project_id,
@@ -1498,9 +1500,20 @@ def _serialize_connector_target_binding(binding: ConnectorTargetBinding) -> Conn
         display_name=binding.display_name,
         allowed_actions=list(binding.allowed_actions),
         approval_policy_ref=binding.approval_policy_ref,
-        credential_ref=binding.credential_ref,
+        credential_ref=None,
+        credential_attached=credential.attached if credential else False,
+        credential_handle_fingerprint=credential.fingerprint if credential else None,
+        credential_label=credential.label if credential else None,
         enabled=binding.enabled,
     )
+
+
+def _credential_audit_payload(binding: ConnectorTargetBinding) -> dict[str, object]:
+    credential = validate_credential_handle(binding.credential_ref)
+    return {
+        "credential_attached": credential.attached if credential else False,
+        "credential_handle_fingerprint": credential.fingerprint if credential else None,
+    }
 
 
 def _resolve_business_action_metadata(change: AgentChange) -> OperationalActionMetadata | None:
@@ -3477,7 +3490,7 @@ async def create_project_connector_target_binding(
             "target_type": binding.target_type,
             "display_name": binding.display_name,
             "enabled": binding.enabled,
-            "credential_ref": binding.credential_ref,
+            **_credential_audit_payload(binding),
         },
     )
     await session.commit()
@@ -3534,7 +3547,7 @@ async def update_project_connector_target_binding(
             "target_type": binding.target_type,
             "display_name": binding.display_name,
             "enabled": binding.enabled,
-            "credential_ref": binding.credential_ref,
+            **_credential_audit_payload(binding),
         },
     )
     await session.commit()

@@ -518,6 +518,9 @@ class ConnectorTargetBindingRecord(BaseModel):
     display_name: str
     allowed_actions: list[str] = Field(default_factory=list)
     approval_policy_ref: str | None = None
+    credential_attached: bool = False
+    credential_handle_fingerprint: str | None = None
+    credential_label: str | None = None
     credential_ref: str | None = None
     enabled: bool = True
 
