@@ -141,6 +141,11 @@ def test_work_run_artifact_proof_blocks_failed_work_run(tmp_path: Path) -> None:
                 201,
                 {"work_run_id": "wr_failed", "status": "failed", "result_summary": "provider unavailable"},
             )
+        if method == "GET" and url.endswith("/work-runs/wr_failed/runtime-events"):
+            return work_run_proof.HttpResponse(
+                200,
+                {"items": [{"payload": {"line": "relay failed with sk-live-secret"}}]},
+            )
         raise AssertionError(f"Unexpected request: {method} {url}")
 
     output = tmp_path / "work-run-artifact.json"
@@ -157,4 +162,18 @@ def test_work_run_artifact_proof_blocks_failed_work_run(tmp_path: Path) -> None:
     assert payload["proof_level"] == "blocked_by_environment"
     assert payload["work_run_id"] == "wr_failed"
     assert payload["final_status"] == "failed"
+    assert payload["runtime_event_count"] == 1
     assert "non-proof status failed" in payload["blocker"]
+    assert "sk-live-secret" not in payload["blocker"]
+    assert "[redacted]" in payload["blocker"]
+
+
+def test_last_runtime_error_summary_prefers_terminal_error() -> None:
+    summary = work_run_proof._last_runtime_error_summary(
+        [
+            {"payload": {"line": "first line"}},
+            {"payload": {"error": "final error"}},
+        ]
+    )
+
+    assert summary == "final error"

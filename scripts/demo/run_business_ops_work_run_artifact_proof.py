@@ -50,10 +50,18 @@ class HttpResponse:
 class ProofBlockedError(RuntimeError):
     """Raised when the live proof path is reachable but not proof-complete."""
 
-    def __init__(self, message: str, *, work_run_id: str | None = None, final_status: str | None = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        work_run_id: str | None = None,
+        final_status: str | None = None,
+        runtime_event_count: int = 0,
+    ) -> None:
         super().__init__(message)
         self.work_run_id = work_run_id
         self.final_status = final_status
+        self.runtime_event_count = runtime_event_count
 
 
 @dataclass(frozen=True)
@@ -122,7 +130,7 @@ def run_work_run_artifact_proof(
             artifact_count=0,
             artifact_ids=(),
             artifact_content_sha256=(),
-            runtime_event_count=0,
+            runtime_event_count=int(getattr(exc, "runtime_event_count", 0) or 0),
             blocker=_sanitize_text(str(exc), secrets=secret_values),
             claim_boundary=_claim_boundary(),
         )
@@ -257,10 +265,19 @@ def _run_work_run_artifact_proof(
     final_status = str(current.get("status") or "")
     if final_status in {"failed", "cancelled", "rejected"}:
         summary = current.get("summary") or current.get("result_summary") or current.get("status")
+        event_count, event_summary = _runtime_event_failure_summary(
+            server_url=server_url,
+            admin_token=admin_token,
+            project_id=project_id,
+            work_run_id=work_run_id,
+            request_fn=request_fn,
+        )
+        detail = f": {event_summary}" if event_summary else ""
         raise ProofBlockedError(
-            f"Work Run {work_run_id} ended with non-proof status {final_status}: {summary}",
+            f"Work Run {work_run_id} ended with non-proof status {final_status}: {summary}{detail}",
             work_run_id=work_run_id,
             final_status=final_status,
+            runtime_event_count=event_count,
         )
 
     artifacts = _expect_list(
@@ -380,6 +397,48 @@ def _artifact_content_hash(
     if response.status < 200 or response.status >= 300:
         return ""
     return hashlib.sha256(json.dumps(response.body, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def _runtime_event_failure_summary(
+    *,
+    server_url: str,
+    admin_token: str,
+    project_id: str,
+    work_run_id: str,
+    request_fn: RequestFn,
+) -> tuple[int, str | None]:
+    response = request_fn(
+        "GET",
+        (
+            f"{server_url}/api/projects/{urllib.parse.quote(project_id)}"
+            f"/work-runs/{urllib.parse.quote(work_run_id)}/runtime-events"
+        ),
+        admin_token,
+        None,
+    )
+    if response.status < 200 or response.status >= 300 or not isinstance(response.body, Mapping):
+        return 0, f"runtime event fetch failed with HTTP {response.status}"
+    items = response.body.get("items")
+    if not isinstance(items, list):
+        return 0, None
+    summary = _last_runtime_error_summary(items)
+    return len(items), summary
+
+
+def _last_runtime_error_summary(items: Sequence[object]) -> str | None:
+    for item in reversed(items):
+        if not isinstance(item, Mapping):
+            continue
+        payload = item.get("payload")
+        if not isinstance(payload, Mapping):
+            continue
+        error = payload.get("error")
+        if isinstance(error, str) and error:
+            return error[:600]
+        line = payload.get("line")
+        if isinstance(line, str) and line:
+            return line[:600]
+    return None
 
 
 def _expect_mapping(response: HttpResponse, *, context: str) -> Mapping[str, object]:
