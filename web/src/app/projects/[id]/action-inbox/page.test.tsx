@@ -174,7 +174,19 @@ beforeEach(() => {
   vi.clearAllMocks();
   projectsApi.get.mockResolvedValue(project);
   projectsApi.getConnectors.mockResolvedValue({
-    connectors: [],
+    connectors: [
+      {
+        connector_id: "fixture.publish",
+        connector_type: "publish",
+        display_name: "Fixture Publish",
+        capabilities: ["fixture.publish.create"],
+        supports_dry_run: true,
+        supports_idempotency: true,
+        supports_status_sync: true,
+        external_write: true,
+        credential_classes: ["fixture_handle"],
+      },
+    ],
     installations: [],
     target_bindings: [
       {
@@ -188,6 +200,9 @@ beforeEach(() => {
         allowed_actions: ["publish_artifact"],
         approval_policy_ref: "default.business_action",
         credential_ref: null,
+        credential_attached: true,
+        credential_handle_fingerprint: "fixture123456",
+        credential_label: "fixture-handle",
         enabled: true,
       },
     ],
@@ -613,6 +628,73 @@ describe("ProjectActionInboxPage", () => {
         target_binding_id: "fixture.publish.default",
       });
     });
+  });
+
+  it("does not offer target bindings that are missing required credential handles", async () => {
+    const publishProposal: OperationalActionProposalRecord = {
+      ...marketIntelProposal,
+      proposal_id: "22",
+      change_id: "103",
+      action_type: "propose_publish_report",
+      status: "pending",
+      latest_execution: null,
+      latest_outcome: null,
+      payload: {
+        artifact_kind: "report",
+        publish_policy: "separate_approval_required",
+        requires_review_before_publish: true,
+        requires_target_binding: true,
+        connector_action: "publish_artifact",
+      },
+    };
+    projectsApi.getConnectors.mockResolvedValue({
+      connectors: [
+        {
+          connector_id: "fixture.publish",
+          connector_type: "publish",
+          display_name: "Fixture Publish",
+          capabilities: ["fixture.publish.create"],
+          supports_dry_run: true,
+          supports_idempotency: true,
+          supports_status_sync: true,
+          external_write: true,
+          credential_classes: ["fixture_handle"],
+        },
+      ],
+      installations: [],
+      target_bindings: [
+        {
+          binding_id: "fixture.publish.missing-credential",
+          project_id: "proj-123",
+          connector_id: "fixture.publish",
+          capability_id: "fixture.publish.create",
+          target_type: "fixture_publish_space",
+          target_ref: { channel: "fixture.default" },
+          display_name: "Fixture publish target without credential",
+          allowed_actions: ["publish_artifact"],
+          approval_policy_ref: "default.business_action",
+          credential_ref: null,
+          credential_attached: false,
+          credential_handle_fingerprint: null,
+          credential_label: null,
+          enabled: true,
+        },
+      ],
+      source_bindings: [],
+      boundary_notes: [],
+    });
+    projectsApi.listOperationalActions.mockResolvedValue({
+      total_count: 1,
+      items: [publishProposal],
+    });
+    projectsApi.getOperationalAction.mockResolvedValue(publishProposal);
+
+    renderWithClient(<ProjectActionInboxPage />);
+
+    await screen.findAllByText("Generate competitor launch brief");
+    expect(await screen.findByText("No compatible target bindings")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve with selected target binding" })).toBeDisabled();
+    expect(projectsApi.reviewChange).not.toHaveBeenCalled();
   });
 });
 

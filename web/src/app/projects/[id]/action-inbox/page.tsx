@@ -15,7 +15,12 @@ import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
 import { formatDashboardDateTime } from "@/lib/dashboard-format";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { projectsApi } from "@/lib/api";
-import type { ChangeRecord, ConnectorTargetBindingRecord, OperationalActionProposalRecord } from "@/types/api";
+import type {
+  ChangeRecord,
+  ConnectorDescriptorRecord,
+  ConnectorTargetBindingRecord,
+  OperationalActionProposalRecord,
+} from "@/types/api";
 
 type SeverityTone = "info" | "warning" | "danger";
 
@@ -381,8 +386,9 @@ function OperationalActionInspector({
     queryFn: () => projectsApi.getConnectors(projectId),
     enabled: targetBindingRequired && reviewable,
   });
+  const connectorDescriptors = connectorSettings?.connectors ?? [];
   const compatibleTargetBindings = (connectorSettings?.target_bindings ?? []).filter((binding) => (
-    isCompatibleTargetBinding(proposal, binding)
+    isCompatibleTargetBinding(proposal, binding, connectorDescriptors)
   ));
   const [selectedTargetBindingId, setSelectedTargetBindingId] = useState<string>("");
   const effectiveTargetBindingId = selectedTargetBindingId || compatibleTargetBindings[0]?.binding_id || "";
@@ -705,8 +711,16 @@ function requiresTargetBinding(proposal: OperationalActionProposalRecord): boole
 function isCompatibleTargetBinding(
   proposal: OperationalActionProposalRecord,
   binding: ConnectorTargetBindingRecord,
+  connectors: ConnectorDescriptorRecord[],
 ): boolean {
   if (!binding.enabled) {
+    return false;
+  }
+  const descriptor = connectors.find((item) => item.connector_id === binding.connector_id);
+  if (!descriptor || !descriptor.capabilities.includes(binding.capability_id)) {
+    return false;
+  }
+  if ((descriptor.credential_classes ?? []).length > 0 && !binding.credential_attached) {
     return false;
   }
   const payload = objectValue(proposal.payload);
