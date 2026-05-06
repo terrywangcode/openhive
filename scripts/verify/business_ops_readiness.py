@@ -12,8 +12,10 @@ from pathlib import Path
 from typing import Literal
 
 ProofStatus = Literal["ready", "blocked_by_environment"]
+ProofLevel = Literal["source_only", "tested", "live_proven", "blocked_by_environment"]
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_PROOF_ARTIFACTS_ROOT = REPO_ROOT / ".artifacts" / "business-operations-platform-live-proof"
 
 
 @dataclass(frozen=True)
@@ -30,9 +32,11 @@ class ProofLaneReadiness:
     lane_id: str
     title: str
     status: ProofStatus
+    proof_level: ProofLevel
     configured_env: tuple[str, ...]
     missing_env: tuple[str, ...]
     blocker: str | None
+    artifact_path: str | None
 
 
 PROOF_LANES: tuple[ProofLane, ...] = (
@@ -157,6 +161,12 @@ PROOF_LANES: tuple[ProofLane, ...] = (
     ),
 )
 
+_PROOF_ARTIFACT_FILES: Mapping[str, tuple[str, ...]] = {
+    "source_only_live": ("feishu-source-ingestion-live-proven.json",),
+    "feishu_source_ingestion": ("feishu-source-ingestion-live-proven.json",),
+    "fixture_external_closed_loop": ("fixture-closed-loop.json",),
+}
+
 
 def _parse_env_line(line: str) -> tuple[str, str] | None:
     stripped = line.strip()
@@ -203,18 +213,26 @@ def merged_environment(
     return merged
 
 
-def evaluate_lane(lane: ProofLane, env: Mapping[str, str]) -> ProofLaneReadiness:
+def evaluate_lane(
+    lane: ProofLane,
+    env: Mapping[str, str],
+    *,
+    artifacts_root: Path = DEFAULT_PROOF_ARTIFACTS_ROOT,
+) -> ProofLaneReadiness:
     configured = tuple(key for key in lane.required_env if str(env.get(key, "")).strip())
     missing = tuple(key for key in lane.required_env if key not in configured)
     status: ProofStatus = "ready" if not missing else "blocked_by_environment"
     blocker = None if status == "ready" else f"{lane.blocker_label}; missing: {', '.join(missing)}"
+    artifact_path = _live_proof_artifact_path(lane.lane_id, artifacts_root=artifacts_root)
     return ProofLaneReadiness(
         lane_id=lane.lane_id,
         title=lane.title,
         status=status,
+        proof_level=_proof_level(lane=lane, status=status, artifact_path=artifact_path),
         configured_env=configured,
         missing_env=missing,
         blocker=blocker,
+        artifact_path=_safe_path_label(artifact_path) if artifact_path is not None else None,
     )
 
 
@@ -222,13 +240,14 @@ def evaluate_readiness(
     *,
     env: Mapping[str, str],
     lane_ids: Sequence[str] | None = None,
+    artifacts_root: Path = DEFAULT_PROOF_ARTIFACTS_ROOT,
 ) -> list[ProofLaneReadiness]:
     requested = set(lane_ids or ())
     lanes = [lane for lane in PROOF_LANES if not requested or lane.lane_id in requested]
     unknown = requested.difference(lane.lane_id for lane in PROOF_LANES)
     if unknown:
         raise ValueError(f"Unknown proof lane(s): {', '.join(sorted(unknown))}")
-    return [evaluate_lane(lane, env) for lane in lanes]
+    return [evaluate_lane(lane, env, artifacts_root=artifacts_root) for lane in lanes]
 
 
 def readiness_to_json(readiness: Sequence[ProofLaneReadiness]) -> str:
@@ -239,6 +258,9 @@ def readiness_to_text(readiness: Sequence[ProofLaneReadiness]) -> str:
     lines = ["Business Operations live-proof readiness:"]
     for item in readiness:
         lines.append(f"- {item.lane_id}: {item.status}")
+        lines.append(f"  proof_level: {item.proof_level}")
+        if item.artifact_path:
+            lines.append(f"  artifact_path: {item.artifact_path}")
         lines.append(f"  configured_env: {', '.join(item.configured_env) or 'none'}")
         lines.append(f"  missing_env: {', '.join(item.missing_env) or 'none'}")
         if item.blocker:
@@ -262,6 +284,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument("--format", choices=("text", "json"), default="text")
     parser.add_argument(
+        "--artifacts-root",
+        default=str(DEFAULT_PROOF_ARTIFACTS_ROOT),
+        help="Directory containing sanitized proof artifacts. Values inside artifacts are never printed.",
+    )
+    parser.add_argument(
         "--strict",
         action="store_true",
         help="Exit non-zero when any requested proof lane is blocked.",
@@ -272,7 +299,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not env_files and (REPO_ROOT / ".env").exists():
         env_files = [REPO_ROOT / ".env"]
     env = merged_environment(base_env=os.environ, env_files=env_files)
-    readiness = evaluate_readiness(env=env, lane_ids=args.lane)
+    readiness = evaluate_readiness(env=env, lane_ids=args.lane, artifacts_root=Path(args.artifacts_root))
 
     if args.format == "json":
         print(readiness_to_json(readiness))
@@ -282,6 +309,49 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.strict and any(item.status != "ready" for item in readiness):
         return 1
     return 0
+
+
+def _live_proof_artifact_path(lane_id: str, *, artifacts_root: Path) -> Path | None:
+    for filename in _PROOF_ARTIFACT_FILES.get(lane_id, ()):
+        path = artifacts_root / filename
+        if _artifact_is_live_proven(path, lane_id=lane_id):
+            return path
+    return None
+
+
+def _artifact_is_live_proven(path: Path, *, lane_id: str) -> bool:
+    if not path.exists() or path.suffix != ".json":
+        return False
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    if not isinstance(payload, dict):
+        return False
+    status = payload.get("status")
+    if status not in {"succeeded", "live_proven"}:
+        return False
+    artifact_lane = payload.get("proof_lane_id") or payload.get("proof_lane")
+    if lane_id == "source_only_live":
+        return artifact_lane == "feishu_source_ingestion"
+    return artifact_lane == lane_id
+
+
+def _proof_level(*, lane: ProofLane, status: ProofStatus, artifact_path: Path | None) -> ProofLevel:
+    if status == "blocked_by_environment":
+        return "blocked_by_environment"
+    if artifact_path is not None:
+        return "live_proven"
+    if lane.lane_id in {"source_only_live", "feishu_source_ingestion"}:
+        return "source_only"
+    return "tested"
+
+
+def _safe_path_label(path: Path) -> str:
+    try:
+        return str(path.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(path)
 
 
 if __name__ == "__main__":

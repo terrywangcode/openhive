@@ -54,6 +54,7 @@ def test_evaluate_readiness_marks_lane_ready_when_all_required_keys_have_values(
     assert readiness[0].status == "ready"
     assert readiness[0].missing_env == ()
     assert readiness[0].blocker is None
+    assert readiness[0].proof_level == "tested"
 
 
 def test_env_file_values_are_merged_without_overriding_process_env(tmp_path: Path) -> None:
@@ -108,6 +109,7 @@ def test_fixture_external_closed_loop_lane_is_local_ready_without_env() -> None:
     assert readiness[0].configured_env == ()
     assert readiness[0].missing_env == ()
     assert readiness[0].blocker is None
+    assert readiness[0].proof_level in {"tested", "live_proven"}
 
 
 def test_tenant_live_lane_reports_exact_missing_env_without_values() -> None:
@@ -121,6 +123,24 @@ def test_tenant_live_lane_reports_exact_missing_env_without_values() -> None:
     assert readiness[0].status == "blocked_by_environment"
     assert "BUSINESS_OPS_TENANT_TARGET_BINDING_ID" in readiness[0].missing_env
     assert "secret-live-connector" not in rendered
+
+
+def test_fixture_external_closed_loop_lane_reports_live_proof_artifact(tmp_path: Path) -> None:
+    artifact = tmp_path / "fixture-closed-loop.json"
+    artifact.write_text(
+        '{"proof_lane_id": "fixture_external_closed_loop", "status": "succeeded"}',
+        encoding="utf-8",
+    )
+
+    readiness = business_ops_readiness.evaluate_readiness(
+        env={},
+        lane_ids=["fixture_external_closed_loop"],
+        artifacts_root=tmp_path,
+    )
+
+    assert readiness[0].status == "ready"
+    assert readiness[0].proof_level == "live_proven"
+    assert readiness[0].artifact_path is not None
 
 
 def test_unknown_lane_fails_loudly() -> None:
