@@ -166,6 +166,7 @@ from hive.connectors.installations import (
     ConnectorInstallationStoreError,
     ConnectorTargetBindingCreate,
     ConnectorTargetBindingUpdate,
+    resolve_credential_handle_for_connector,
     validate_credential_handle,
 )
 from hive.connectors.models import (
@@ -3362,6 +3363,13 @@ async def sync_project_operational_execution_outcome(
         raise HTTPException(status_code=400, detail="Enabled connector target binding required for outcome sync.")
     if target_binding.connector_id != connector_id:
         raise HTTPException(status_code=400, detail="Connector target binding does not match execution connector.")
+    try:
+        credential_handle = resolve_credential_handle_for_connector(
+            target_binding.credential_ref,
+            requires_credentials=bool(descriptor.credential_classes),
+        )
+    except ConnectorInstallationStoreError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     try:
         connector = registry.create_action_connector(
@@ -3383,7 +3391,7 @@ async def sync_project_operational_execution_outcome(
             execution_id=execution_id_int,
             connector=cast(OutcomeSyncConnector, connector),
             target_binding_id=target_binding.binding_id,
-            credential_handle=target_binding.credential_ref,
+            credential_handle=credential_handle,
         )
     except OperationalOutcomeError as exc:
         status_code = 404 if "not found" in str(exc).lower() else 400

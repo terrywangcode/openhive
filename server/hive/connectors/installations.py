@@ -66,6 +66,20 @@ def validate_credential_handle(value: str | None) -> CredentialHandleInfo | None
     return CredentialHandleInfo(attached=True, fingerprint=fingerprint, label=label[:64])
 
 
+def resolve_credential_handle_for_connector(
+    value: str | None,
+    *,
+    requires_credentials: bool,
+) -> str | None:
+    """Return a connector-safe credential handle or fail closed for unsafe values."""
+    credential = validate_credential_handle(value)
+    if credential is None or not credential.attached:
+        if requires_credentials:
+            raise ConnectorInstallationStoreError("Connector target binding requires an opaque credential handle.")
+        return None
+    return value
+
+
 class ConnectorInstallationCreate(BaseModel):
     """Typed request for installing a connector within one project."""
 

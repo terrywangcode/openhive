@@ -11,7 +11,11 @@ from packages.shared.api_types import JsonMap
 from pydantic import BaseModel, ConfigDict, Field
 
 from hive.connectors.composition import build_default_connector_registry
-from hive.connectors.installations import ConnectorInstallationStore
+from hive.connectors.installations import (
+    ConnectorInstallationStore,
+    ConnectorInstallationStoreError,
+    resolve_credential_handle_for_connector,
+)
 from hive.connectors.models import ConnectorFactoryContext, ConnectorOutcomeSyncRequest, OutcomeSyncConnector
 from hive.connectors.registry import ConnectorRegistry, ConnectorRegistryError
 from hive.db.scoped import ScopedDB
@@ -314,6 +318,17 @@ class OperationalOutcomeSyncService:
                 error_detail="Connector target binding does not match execution connector.",
             )
         try:
+            credential_handle = resolve_credential_handle_for_connector(
+                target_binding.credential_ref,
+                requires_credentials=bool(descriptor.credential_classes),
+            )
+        except ConnectorInstallationStoreError as exc:
+            return OperationalOutcomeSyncItem(
+                execution_id=execution_id,
+                status="failed",
+                error_detail=_sanitize_sync_error(str(exc)),
+            )
+        try:
             connector = self.connector_registry.create_action_connector(
                 connector_id,
                 ConnectorFactoryContext(
@@ -339,7 +354,7 @@ class OperationalOutcomeSyncService:
                 execution_id=execution_id,
                 connector=connector,
                 target_binding_id=target_binding.binding_id,
-                credential_handle=target_binding.credential_ref,
+                credential_handle=credential_handle,
             )
         except OperationalOutcomeError as exc:
             return OperationalOutcomeSyncItem(

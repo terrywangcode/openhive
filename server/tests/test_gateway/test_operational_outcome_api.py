@@ -163,7 +163,7 @@ def test_sync_operational_execution_outcome_uses_connector_target_binding() -> N
     fake_store.sync_execution_outcome = AsyncMock(return_value=_sync_outcome_row())
     fake_installation_store = MagicMock()
     fake_installation_store.get_target_binding = AsyncMock(
-        return_value=_fixture_binding(credential_ref="cred_handle_FAKE_SECRET_SENTINEL")
+        return_value=_fixture_binding(credential_ref="credential-handle://fixture/FAKE_SECRET_SENTINEL")
     )
 
     with (
@@ -181,8 +181,40 @@ def test_sync_operational_execution_outcome_uses_connector_target_binding() -> N
     fake_installation_store.get_target_binding.assert_awaited_once_with("fixture-binding-1")
     sync_kwargs = fake_store.sync_execution_outcome.call_args.kwargs
     assert sync_kwargs["target_binding_id"] == "fixture-binding-1"
-    assert sync_kwargs["credential_handle"] == "cred_handle_FAKE_SECRET_SENTINEL"
+    assert sync_kwargs["credential_handle"] == "credential-handle://fixture/FAKE_SECRET_SENTINEL"
     assert sync_kwargs["connector"].connector_id == FIXTURE_EXTERNAL_ACTION_CONNECTOR_ID
+
+
+def test_sync_operational_execution_outcome_rejects_unsafe_credential_handle() -> None:
+    client = TestClient(_make_app(), raise_server_exceptions=True)
+    fake_store = MagicMock()
+    fake_store.db.get_by_id = AsyncMock(
+        return_value={
+            "id": 30,
+            "project_id": "proj1",
+            "proposal_id": 20,
+            "connector_id": FIXTURE_EXTERNAL_ACTION_CONNECTOR_ID,
+            "result": {"target_binding_id": "fixture-binding-1"},
+            "external_ref": {"system": FIXTURE_EXTERNAL_ACTION_CONNECTOR_ID, "id": "fixture-1"},
+        }
+    )
+    fake_store.sync_execution_outcome = AsyncMock()
+    fake_installation_store = MagicMock()
+    fake_installation_store.get_target_binding = AsyncMock(
+        return_value=_fixture_binding(credential_ref="sk-live-FAKE-SECRET-SENTINEL")
+    )
+
+    with (
+        patch("hive.gateway.api.projects._get_project_for_user", AsyncMock(return_value=_project())),
+        patch("hive.gateway.api.projects._build_operational_outcome_store", return_value=fake_store),
+        patch("hive.gateway.api.projects._build_connector_installation_store", return_value=fake_installation_store),
+    ):
+        response = client.post("/api/projects/proj1/operational-executions/30/outcome/sync")
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "credential_ref must not contain raw secret material."
+    assert "FAKE-SECRET-SENTINEL" not in response.text
+    fake_store.sync_execution_outcome.assert_not_called()
 
 
 def test_sync_operational_execution_outcome_requires_status_sync_connector() -> None:

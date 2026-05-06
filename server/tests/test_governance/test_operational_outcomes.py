@@ -370,3 +370,52 @@ async def test_outcome_sync_service_skips_ineligible_executions(tmp_path: Path) 
         "missing_target_binding_id",
     ]
     assert db.rows["operational_action_outcomes"] == []
+
+
+@pytest.mark.asyncio
+async def test_outcome_sync_service_fails_closed_on_unsafe_credential_handle(tmp_path: Path) -> None:
+    db = FakeScopedDB()
+    registry = build_default_connector_registry()
+    db.rows["connector_target_bindings"].append(
+        {
+            "id": "fixture-publish-binding",
+            "project_id": "proj1",
+            "connector_id": FIXTURE_PUBLISH_CONNECTOR_ID,
+            "capability_id": FIXTURE_PUBLISH_CAPABILITY_ID,
+            "target_type": "fixture_publish_target",
+            "target_ref": {"channel": "proof"},
+            "display_name": "Legacy unsafe fixture binding",
+            "allowed_actions": [FIXTURE_PUBLISH_ALLOWED_ACTION],
+            "approval_policy": {},
+            "credential_ref": "sk-live-FAKE-SECRET-SENTINEL",
+            "enabled": True,
+        }
+    )
+    db.rows["operational_action_executions"].append(
+        {
+            "id": 31,
+            "project_id": "proj1",
+            "proposal_id": 21,
+            "change_id": 11,
+            "connector_id": FIXTURE_PUBLISH_CONNECTOR_ID,
+            "status": "succeeded",
+            "result": {"target_binding_id": "fixture-publish-binding", "external_id": "fixture-publish-1"},
+            "external_ref": {"system": FIXTURE_PUBLISH_CONNECTOR_ID, "id": "fixture-publish-1"},
+        }
+    )
+    service = OperationalOutcomeSyncService(
+        project_id="proj1",
+        workspace=tmp_path,
+        outcome_store=OperationalOutcomeStore(db),  # type: ignore[arg-type]
+        installation_store=ConnectorInstallationStore(db, registry),  # type: ignore[arg-type]
+        connector_registry=registry,
+    )
+
+    result = await service.sync_eligible_executions()
+
+    assert result.scanned_count == 1
+    assert result.failed_count == 1
+    assert result.items[0].status == "failed"
+    assert result.items[0].error_detail == "credential_ref must not contain raw secret material."
+    assert "FAKE-SECRET-SENTINEL" not in f"{result!r}"
+    assert db.rows["operational_action_outcomes"] == []
