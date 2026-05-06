@@ -98,6 +98,31 @@ def test_json_report_contains_only_key_names_not_secret_values() -> None:
     assert "BUSINESS_OPS_OUTCOME_CONNECTOR_ID" in rendered
 
 
+def test_fixture_external_closed_loop_lane_is_local_ready_without_env() -> None:
+    readiness = business_ops_readiness.evaluate_readiness(
+        env={},
+        lane_ids=["fixture_external_closed_loop"],
+    )
+
+    assert readiness[0].status == "ready"
+    assert readiness[0].configured_env == ()
+    assert readiness[0].missing_env == ()
+    assert readiness[0].blocker is None
+
+
+def test_tenant_live_lane_reports_exact_missing_env_without_values() -> None:
+    readiness = business_ops_readiness.evaluate_readiness(
+        env={"BUSINESS_OPS_TENANT_CONNECTOR_ID": "secret-live-connector"},
+        lane_ids=["tenant_live_proven"],
+    )
+
+    rendered = business_ops_readiness.readiness_to_json(readiness)
+
+    assert readiness[0].status == "blocked_by_environment"
+    assert "BUSINESS_OPS_TENANT_TARGET_BINDING_ID" in readiness[0].missing_env
+    assert "secret-live-connector" not in rendered
+
+
 def test_unknown_lane_fails_loudly() -> None:
     try:
         business_ops_readiness.evaluate_readiness(env={}, lane_ids=["missing_lane"])

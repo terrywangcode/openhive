@@ -2,18 +2,50 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 
 from packages.shared.api_types import JsonMap
 from pydantic import BaseModel, ConfigDict, Field
 
-from hive.connectors.models import ConnectorOutcomeSyncRequest, OutcomeSyncConnector
+from hive.connectors.composition import build_default_connector_registry
+from hive.connectors.installations import ConnectorInstallationStore
+from hive.connectors.models import ConnectorFactoryContext, ConnectorOutcomeSyncRequest, OutcomeSyncConnector
+from hive.connectors.registry import ConnectorRegistry, ConnectorRegistryError
 from hive.db.scoped import ScopedDB
 from hive.governance.operational_actions import OperationalActionSchemaError
+from hive.security.memory_sanitizer import MemorySanitizer
+
+_SANITIZER = MemorySanitizer()
 
 
 class OperationalOutcomeError(Exception):
     """Raised when an operational outcome cannot be recorded safely."""
+
+
+@dataclass(frozen=True)
+class OperationalOutcomeSyncItem:
+    """Outcome sync result for one execution in a controlled runner pass."""
+
+    execution_id: int
+    status: str
+    outcome_id: int | None = None
+    reason: str | None = None
+    error_detail: str | None = None
+
+
+@dataclass(frozen=True)
+class OperationalOutcomeSyncRunResult:
+    """Aggregate outcome sync result for a project-scoped runner pass."""
+
+    project_id: str
+    scanned_count: int
+    synced_count: int
+    skipped_count: int
+    failed_count: int
+    items: tuple[OperationalOutcomeSyncItem, ...]
 
 
 class OperationalOutcomeRecordRequest(BaseModel):
@@ -128,10 +160,30 @@ class OperationalOutcomeStore:
                 )
             )
         except Exception as exc:
+            error_detail = _sanitize_sync_error(str(exc))
             fallback_status = str(existing.get("status")) if existing and existing.get("status") else "unknown"
             fallback_summary = (
                 str(existing.get("summary")) if existing and existing.get("summary") else "Outcome sync failed."
             )
+            if existing and existing.get("sync_status") == "succeeded":
+                outcome_id = _required_int(existing.get("id"), "outcome id")
+                await self.db.insert(
+                    "operational_action_audit_events",
+                    proposal_id=proposal_id,
+                    execution_id=execution_id,
+                    change_id=_optional_int(execution.get("change_id")),
+                    event_type="outcome_sync_failed",
+                    actor_id=None,
+                    message="Operational action outcome sync failed; latest successful outcome preserved.",
+                    extra={
+                        "outcome_id": outcome_id,
+                        "status": fallback_status,
+                        "source": "connector_sync",
+                        "sync_status": "failed",
+                        "error_detail": error_detail,
+                    },
+                )
+                return existing
             metadata = (
                 dict(_optional_json_map(existing.get("extra") or existing.get("metadata")) or {})
                 if existing
@@ -151,7 +203,7 @@ class OperationalOutcomeStore:
                     source="connector_sync",
                     external_ref=_optional_json_map(execution.get("external_ref")),
                     sync_status="failed",
-                    sync_error=str(exc),
+                    sync_error=error_detail,
                     last_synced_at=now,
                     metadata=metadata,
                 )
@@ -171,6 +223,179 @@ class OperationalOutcomeStore:
                 metadata=result.metadata,
             )
         )
+
+
+class OperationalOutcomeSyncService:
+    """Deterministically sync eligible connector-backed execution outcomes."""
+
+    def __init__(
+        self,
+        *,
+        project_id: str,
+        workspace: Path,
+        outcome_store: OperationalOutcomeStore,
+        installation_store: ConnectorInstallationStore,
+        connector_registry: ConnectorRegistry | None = None,
+    ) -> None:
+        self.project_id = project_id
+        self.workspace = workspace
+        self.outcome_store = outcome_store
+        self.installation_store = installation_store
+        self.connector_registry = connector_registry or build_default_connector_registry()
+
+    async def sync_eligible_executions(
+        self,
+        *,
+        statuses: Sequence[str] = ("succeeded",),
+        limit: int = 100,
+    ) -> OperationalOutcomeSyncRunResult:
+        """Scan project-scoped executions and sync those with safe connector paths."""
+        if limit <= 0:
+            raise OperationalOutcomeError("Outcome sync limit must be positive.")
+        executions = await self._candidate_executions(statuses=statuses, limit=limit)
+        items = [await self.sync_execution(_required_int(row.get("id"), "execution id")) for row in executions]
+        return OperationalOutcomeSyncRunResult(
+            project_id=self.project_id,
+            scanned_count=len(executions),
+            synced_count=sum(1 for item in items if item.status == "synced"),
+            skipped_count=sum(1 for item in items if item.status == "skipped"),
+            failed_count=sum(1 for item in items if item.status == "failed"),
+            items=tuple(items),
+        )
+
+    async def sync_execution(self, execution_id: int) -> OperationalOutcomeSyncItem:
+        """Sync one execution or return a typed skip/failure reason."""
+        execution = await self.outcome_store.db.get_by_id("operational_action_executions", execution_id)
+        if execution is None:
+            return OperationalOutcomeSyncItem(
+                execution_id=execution_id,
+                status="failed",
+                error_detail="Execution not found in project scope.",
+            )
+        connector_id = _optional_str(execution.get("connector_id"))
+        if not connector_id:
+            return OperationalOutcomeSyncItem(
+                execution_id=execution_id,
+                status="skipped",
+                reason="missing_connector_id",
+            )
+        try:
+            descriptor = self.connector_registry.get_descriptor(connector_id)
+        except ConnectorRegistryError as exc:
+            return OperationalOutcomeSyncItem(
+                execution_id=execution_id,
+                status="failed",
+                error_detail=_sanitize_sync_error(str(exc)),
+            )
+        if not descriptor.supports_status_sync:
+            return OperationalOutcomeSyncItem(
+                execution_id=execution_id,
+                status="skipped",
+                reason="connector_does_not_support_status_sync",
+            )
+        target_binding_id = execution_target_binding_id(execution)
+        if target_binding_id is None:
+            return OperationalOutcomeSyncItem(
+                execution_id=execution_id,
+                status="skipped",
+                reason="missing_target_binding_id",
+            )
+        target_binding = await self.installation_store.get_target_binding(target_binding_id)
+        if target_binding is None or not target_binding.enabled:
+            return OperationalOutcomeSyncItem(
+                execution_id=execution_id,
+                status="skipped",
+                reason="target_binding_not_enabled",
+            )
+        if target_binding.connector_id != connector_id:
+            return OperationalOutcomeSyncItem(
+                execution_id=execution_id,
+                status="failed",
+                error_detail="Connector target binding does not match execution connector.",
+            )
+        try:
+            connector = self.connector_registry.create_action_connector(
+                connector_id,
+                ConnectorFactoryContext(
+                    project_id=self.project_id,
+                    workspace=self.workspace,
+                    target_binding=target_binding,
+                ),
+            )
+        except ConnectorRegistryError as exc:
+            return OperationalOutcomeSyncItem(
+                execution_id=execution_id,
+                status="failed",
+                error_detail=_sanitize_sync_error(str(exc)),
+            )
+        if not callable(getattr(connector, "sync_outcome", None)):
+            return OperationalOutcomeSyncItem(
+                execution_id=execution_id,
+                status="skipped",
+                reason="connector_has_no_outcome_sync_hook",
+            )
+        try:
+            row = await self.outcome_store.sync_execution_outcome(
+                execution_id=execution_id,
+                connector=connector,
+                target_binding_id=target_binding.binding_id,
+                credential_handle=target_binding.credential_ref,
+            )
+        except OperationalOutcomeError as exc:
+            return OperationalOutcomeSyncItem(
+                execution_id=execution_id,
+                status="failed",
+                error_detail=_sanitize_sync_error(str(exc)),
+            )
+        if row.get("sync_status") == "failed":
+            return OperationalOutcomeSyncItem(
+                execution_id=execution_id,
+                status="failed",
+                outcome_id=_optional_int(row.get("id")),
+                error_detail=_optional_str(row.get("sync_error")),
+            )
+        return OperationalOutcomeSyncItem(
+            execution_id=execution_id,
+            status="synced",
+            outcome_id=_optional_int(row.get("id")),
+        )
+
+    async def _candidate_executions(self, *, statuses: Sequence[str], limit: int) -> list[Mapping[str, object]]:
+        rows_by_id: dict[int, Mapping[str, object]] = {}
+        if statuses:
+            for status in statuses:
+                rows = await self.outcome_store.db.query("operational_action_executions", status=status)
+                for row in rows:
+                    rows_by_id[_required_int(row.get("id"), "execution id")] = row
+        else:
+            rows = await self.outcome_store.db.query("operational_action_executions")
+            for row in rows:
+                rows_by_id[_required_int(row.get("id"), "execution id")] = row
+        return sorted(rows_by_id.values(), key=_execution_sort_key)[:limit]
+
+
+def execution_target_binding_id(row: Mapping[str, object]) -> str | None:
+    """Extract a persisted target binding id from execution result or dry-run metadata."""
+    result = row.get("result")
+    if isinstance(result, Mapping):
+        target_binding_id = result.get("target_binding_id")
+        if isinstance(target_binding_id, str) and target_binding_id.strip():
+            return target_binding_id.strip()
+
+    dry_run_result = row.get("dry_run_result")
+    if isinstance(dry_run_result, Mapping):
+        preview = dry_run_result.get("redacted_payload_preview")
+        if isinstance(preview, Mapping):
+            target_binding_id = preview.get("target_binding_id")
+            if isinstance(target_binding_id, str) and target_binding_id.strip():
+                return target_binding_id.strip()
+    return None
+
+
+def _execution_sort_key(row: Mapping[str, object]) -> tuple[object, object]:
+    completed_at = row.get("completed_at")
+    created_at = row.get("created_at")
+    return (completed_at or created_at or "", _optional_int(row.get("id")) or 0)
 
 
 def _required_int(value: object, label: str) -> int:
@@ -219,3 +444,8 @@ def _optional_naive_datetime(value: datetime | None) -> datetime | None:
     if value is None:
         return None
     return _naive_datetime(value)
+
+
+def _sanitize_sync_error(value: str) -> str:
+    sanitized = _SANITIZER.sanitize(value)
+    return sanitized if sanitized.strip() else "Outcome sync failed."

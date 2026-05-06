@@ -3,16 +3,25 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from hive.connectors.composition import build_default_connector_registry
+from hive.connectors.fixture_publish import (
+    FIXTURE_PUBLISH_ALLOWED_ACTION,
+    FIXTURE_PUBLISH_CAPABILITY_ID,
+    FIXTURE_PUBLISH_CONNECTOR_ID,
+)
+from hive.connectors.installations import ConnectorInstallationStore, ConnectorTargetBindingCreate
 from hive.connectors.models import ConnectorOutcomeSyncRequest, ConnectorOutcomeSyncResult
 from hive.governance.operational_outcomes import (
     OperationalOutcomeError,
     OperationalOutcomeRecordRequest,
     OperationalOutcomeStore,
+    OperationalOutcomeSyncService,
 )
 
 
@@ -20,6 +29,7 @@ class FakeScopedDB:
     def __init__(self, project_id: str = "proj1") -> None:
         self.scope = SimpleNamespace(project_id=project_id)
         self.rows: dict[str, list[dict[str, Any]]] = {
+            "connector_target_bindings": [],
             "operational_action_executions": [],
             "operational_action_outcomes": [],
             "operational_action_audit_events": [],
@@ -206,3 +216,157 @@ async def test_sync_execution_outcome_failure_preserves_previous_status() -> Non
     assert row["sync_error"] == "fixture sync unavailable"
     assert row["extra"]["keep"] == "this"
     assert row["extra"]["last_sync_failure"]["connector_id"] == "fixture.external_action"
+
+
+@pytest.mark.asyncio
+async def test_sync_execution_outcome_failure_preserves_previous_successful_sync() -> None:
+    db = FakeScopedDB()
+    db.rows["operational_action_executions"].append(
+        {
+            **_execution(),
+            "external_ref": {"system": "fixture.external_action", "id": "fixture-1"},
+        }
+    )
+    store = OperationalOutcomeStore(db)  # type: ignore[arg-type]
+    first = await store.record_execution_outcome(
+        OperationalOutcomeRecordRequest(
+            execution_id=30,
+            status="resolved",
+            summary="Already resolved.",
+            source="connector_sync",
+            sync_status="succeeded",
+        )
+    )
+
+    row = await store.sync_execution_outcome(execution_id=30, connector=FakeOutcomeSyncConnector(should_fail=True))
+
+    assert row["id"] == first["id"]
+    assert row["status"] == "resolved"
+    assert row["sync_status"] == "succeeded"
+    assert row["sync_error"] is None
+    assert db.rows["operational_action_audit_events"][-1]["event_type"] == "outcome_sync_failed"
+    assert db.rows["operational_action_audit_events"][-1]["extra"]["error_detail"] == "fixture sync unavailable"
+
+
+@pytest.mark.asyncio
+async def test_sync_execution_outcome_sanitizes_connector_failure() -> None:
+    db = FakeScopedDB()
+    db.rows["operational_action_executions"].append(
+        {
+            **_execution(),
+            "external_ref": {"system": "fixture.external_action", "id": "fixture-1"},
+        }
+    )
+
+    class SecretLeakingConnector(FakeOutcomeSyncConnector):
+        def sync_outcome(self, request: ConnectorOutcomeSyncRequest) -> ConnectorOutcomeSyncResult:
+            raise RuntimeError("upstream rejected token=super-secret-value")
+
+    row = await OperationalOutcomeStore(db).sync_execution_outcome(  # type: ignore[arg-type]
+        execution_id=30,
+        connector=SecretLeakingConnector(),
+    )
+
+    assert row["sync_status"] == "failed"
+    assert row["sync_error"] == "upstream rejected [REDACTED]"
+    assert "super-secret-value" not in str(db.rows["operational_action_outcomes"])
+
+
+@pytest.mark.asyncio
+async def test_outcome_sync_service_syncs_eligible_fixture_execution(tmp_path: Path) -> None:
+    db = FakeScopedDB()
+    registry = build_default_connector_registry()
+    binding = await ConnectorInstallationStore(db, registry).create_target_binding(  # type: ignore[arg-type]
+        ConnectorTargetBindingCreate(
+            binding_id="fixture-publish-binding",
+            connector_id=FIXTURE_PUBLISH_CONNECTOR_ID,
+            capability_id=FIXTURE_PUBLISH_CAPABILITY_ID,
+            target_type="fixture_publish_target",
+            target_ref={"channel": "proof"},
+            display_name="Fixture publish proof",
+            allowed_actions=[FIXTURE_PUBLISH_ALLOWED_ACTION],
+            credential_ref="credential-handle://fixture/proof",
+            enabled=True,
+        )
+    )
+    db.rows["operational_action_executions"].append(
+        {
+            "id": 31,
+            "project_id": "proj1",
+            "proposal_id": 21,
+            "change_id": 11,
+            "connector_id": FIXTURE_PUBLISH_CONNECTOR_ID,
+            "status": "succeeded",
+            "dry_run_result": {"redacted_payload_preview": {"target_binding_id": binding.binding_id}},
+            "result": {"target_binding_id": binding.binding_id, "external_id": "fixture-publish-1"},
+            "external_ref": {"system": FIXTURE_PUBLISH_CONNECTOR_ID, "id": "fixture-publish-1"},
+        }
+    )
+    service = OperationalOutcomeSyncService(
+        project_id="proj1",
+        workspace=tmp_path,
+        outcome_store=OperationalOutcomeStore(db),  # type: ignore[arg-type]
+        installation_store=ConnectorInstallationStore(db, registry),  # type: ignore[arg-type]
+        connector_registry=registry,
+    )
+
+    result = await service.sync_eligible_executions()
+
+    assert result.scanned_count == 1
+    assert result.synced_count == 1
+    assert result.failed_count == 0
+    assert result.items[0].execution_id == 31
+    outcome = db.rows["operational_action_outcomes"][0]
+    assert outcome["status"] == "delivered"
+    assert outcome["sync_status"] == "succeeded"
+    assert outcome["external_ref"] == {"system": FIXTURE_PUBLISH_CONNECTOR_ID, "id": "fixture-publish-1"}
+    assert outcome["extra"] == {
+        "target_binding_id": "fixture-publish-binding",
+        "target_type": "fixture_publish_target",
+    }
+
+
+@pytest.mark.asyncio
+async def test_outcome_sync_service_skips_ineligible_executions(tmp_path: Path) -> None:
+    db = FakeScopedDB()
+    registry = build_default_connector_registry()
+    db.rows["operational_action_executions"].extend(
+        [
+            {
+                "id": 31,
+                "project_id": "proj1",
+                "proposal_id": 21,
+                "change_id": 11,
+                "connector_id": "local_record",
+                "status": "succeeded",
+                "result": {"target_binding_id": "local_record:project_workspace"},
+            },
+            {
+                "id": 32,
+                "project_id": "proj1",
+                "proposal_id": 22,
+                "change_id": 12,
+                "connector_id": FIXTURE_PUBLISH_CONNECTOR_ID,
+                "status": "succeeded",
+                "result": {},
+            },
+        ]
+    )
+    service = OperationalOutcomeSyncService(
+        project_id="proj1",
+        workspace=tmp_path,
+        outcome_store=OperationalOutcomeStore(db),  # type: ignore[arg-type]
+        installation_store=ConnectorInstallationStore(db, registry),  # type: ignore[arg-type]
+        connector_registry=registry,
+    )
+
+    result = await service.sync_eligible_executions()
+
+    assert result.scanned_count == 2
+    assert result.synced_count == 0
+    assert result.skipped_count == 2
+    assert [item.reason for item in result.items] == [
+        "connector_does_not_support_status_sync",
+        "missing_target_binding_id",
+    ]
+    assert db.rows["operational_action_outcomes"] == []

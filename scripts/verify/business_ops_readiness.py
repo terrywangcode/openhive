@@ -37,6 +37,65 @@ class ProofLaneReadiness:
 
 PROOF_LANES: tuple[ProofLane, ...] = (
     ProofLane(
+        lane_id="source_only_live",
+        title="Source-Only Live Proof",
+        live_goal="real source connector creates a normalized signal without claiming closed-loop execution",
+        required_env=(
+            "FEISHU_APP_ID",
+            "FEISHU_APP_SECRET",
+            "FEISHU_VERIFICATION_TOKEN",
+            "FEISHU_ENCRYPT_KEY",
+            "BUSINESS_OPS_FEISHU_TEST_PROJECT_ID",
+            "BUSINESS_OPS_FEISHU_TEST_GROUP_ID",
+        ),
+        blocker_label="no live source connector test app/group binding",
+    ),
+    ProofLane(
+        lane_id="proposal_loop_local",
+        title="Proposal Loop Local Proof",
+        live_goal="fixture/local source signal creates a pack-scoped governed proposal automatically",
+        required_env=(),
+        blocker_label="deterministic local fixture proof is runnable without external environment",
+    ),
+    ProofLane(
+        lane_id="local_closed_loop",
+        title="Local Closed Loop Proof",
+        live_goal="approved action writes a local record, audit event, and dashboard-visible execution state",
+        required_env=(),
+        blocker_label="deterministic local closed-loop proof is runnable without external environment",
+    ),
+    ProofLane(
+        lane_id="fixture_external_closed_loop",
+        title="Fixture External Closed Loop Proof",
+        live_goal="approved action writes through a fixture external connector and syncs an outcome",
+        required_env=(),
+        blocker_label="deterministic fixture external proof is runnable without external environment",
+    ),
+    ProofLane(
+        lane_id="sandbox_external_closed_loop",
+        title="Sandbox External Closed Loop Proof",
+        live_goal="approved action writes to a sandbox external target and syncs status back",
+        required_env=(
+            "BUSINESS_OPS_SANDBOX_CONNECTOR_ID",
+            "BUSINESS_OPS_SANDBOX_TARGET_BINDING_ID",
+            "BUSINESS_OPS_SANDBOX_TEST_PROJECT_ID",
+            "BUSINESS_OPS_SANDBOX_TEST_ACTOR_ID",
+        ),
+        blocker_label="no sandbox external connector target binding",
+    ),
+    ProofLane(
+        lane_id="tenant_live_proven",
+        title="Tenant Live Closed Loop Proof",
+        live_goal="approved action writes to a tenant-authorized target and syncs tenant outcome evidence",
+        required_env=(
+            "BUSINESS_OPS_TENANT_CONNECTOR_ID",
+            "BUSINESS_OPS_TENANT_TARGET_BINDING_ID",
+            "BUSINESS_OPS_TENANT_TEST_PROJECT_ID",
+            "BUSINESS_OPS_TENANT_TEST_ACTOR_ID",
+        ),
+        blocker_label="no tenant-authorized live connector target binding",
+    ),
+    ProofLane(
         lane_id="feishu_source_ingestion",
         title="Feishu Source Ingestion Live Proof",
         live_goal="real Feishu group message creates a normalized signal and governed action evidence",
