@@ -38,7 +38,7 @@ def test_evaluate_readiness_reports_missing_env_without_values() -> None:
     assert "FEISHU_APP_SECRET" in rendered
 
 
-def test_evaluate_readiness_marks_lane_ready_when_all_required_keys_have_values() -> None:
+def test_evaluate_readiness_marks_lane_ready_when_all_required_keys_have_values(tmp_path: Path) -> None:
     env = {
         "SERVER_URL": "http://127.0.0.1:8080",
         "TEST_ADMIN_TOKEN": "admin-token-value",
@@ -49,6 +49,7 @@ def test_evaluate_readiness_marks_lane_ready_when_all_required_keys_have_values(
     readiness = business_ops_readiness.evaluate_readiness(
         env=env,
         lane_ids=["work_run_artifact"],
+        artifacts_root=tmp_path,
     )
 
     assert readiness[0].status == "ready"
@@ -135,6 +136,29 @@ def test_fixture_external_closed_loop_lane_reports_live_proof_artifact(tmp_path:
     readiness = business_ops_readiness.evaluate_readiness(
         env={},
         lane_ids=["fixture_external_closed_loop"],
+        artifacts_root=tmp_path,
+    )
+
+    assert readiness[0].status == "ready"
+    assert readiness[0].proof_level == "live_proven"
+    assert readiness[0].artifact_path is not None
+
+
+def test_work_run_artifact_lane_reports_live_proof_artifact(tmp_path: Path) -> None:
+    artifact = tmp_path / "work-run-artifact.json"
+    artifact.write_text(
+        '{"proof_lane_id": "work_run_artifact", "status": "succeeded"}',
+        encoding="utf-8",
+    )
+
+    readiness = business_ops_readiness.evaluate_readiness(
+        env={
+            "SERVER_URL": "http://127.0.0.1:8080",
+            "TEST_ADMIN_TOKEN": "admin-token-value",
+            "HIVE_SANDBOX_URL": "http://127.0.0.1:8091",
+            "BUSINESS_OPS_WORK_RUN_TEST_PROJECT_ID": "project_1",
+        },
+        lane_ids=["work_run_artifact"],
         artifacts_root=tmp_path,
     )
 
