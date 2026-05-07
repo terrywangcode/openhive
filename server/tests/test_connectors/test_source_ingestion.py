@@ -131,6 +131,36 @@ async def test_feishu_group_message_fixture_creates_normalized_signal() -> None:
 
 
 @pytest.mark.asyncio
+async def test_source_binding_signal_extra_defaults_enrich_pack_matching_fields() -> None:
+    db = FakeScopedDB()
+    binding = _source_binding()
+    binding["entity_hint_config"] = {
+        "signal_extra_defaults": {
+            "signal_label": "reviewed_report_ready",
+            "subject_label": "Reviewed Market Brief",
+            "subject_kind": "report",
+        }
+    }
+    db.rows["source_bindings"].append(binding)
+    signal = FeishuGroupMessageSourceConnector().normalize_inbound(
+        project_id="proj1",
+        message=_feishu_message(text="Reviewed report is ready for publication."),
+        source_binding_id="binding_1",
+    )
+    assert signal is not None
+
+    result = await NormalizedSignalIngestionService(db).ingest(signal)
+
+    assert result.status == "created"
+    signal_row = db.rows["signal_queue"][0]
+    assert signal_row["extra"]["signal_label"] == "reviewed_report_ready"
+    assert signal_row["extra"]["subject_label"] == "Reviewed Market Brief"
+    assert signal_row["extra"]["subject_kind"] == "report"
+    assert signal_row["extra"]["schema_version"] == "normalized_signal.v1"
+    assert signal_row["extra"]["source_binding_id"] == "binding_1"
+
+
+@pytest.mark.asyncio
 async def test_duplicate_provider_message_id_is_idempotent() -> None:
     db = FakeScopedDB()
     db.rows["source_bindings"].append(_source_binding())

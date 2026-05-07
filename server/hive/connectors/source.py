@@ -460,6 +460,7 @@ def _signal_group_id(signal: NormalizedSignal) -> str:
 def _signal_extra(signal: NormalizedSignal, *, binding: Mapping[str, object] | None) -> JsonMap:
     pack_ids = binding.get("pack_ids") if binding is not None else []
     return {
+        **_binding_signal_extra_defaults(binding),
         "schema_version": signal.schema_version,
         "source_connector_id": signal.source_connector_id,
         "source_binding_id": signal.source_binding_id,
@@ -474,6 +475,18 @@ def _signal_extra(signal: NormalizedSignal, *, binding: Mapping[str, object] | N
         "pack_ids": pack_ids if isinstance(pack_ids, list) else [],
         "metadata": dict(signal.metadata),
     }
+
+
+def _binding_signal_extra_defaults(binding: Mapping[str, object] | None) -> JsonMap:
+    if binding is None:
+        return {}
+    config = binding.get("entity_hint_config")
+    if not isinstance(config, Mapping):
+        return {}
+    defaults = config.get("signal_extra_defaults")
+    if not isinstance(defaults, Mapping):
+        return {}
+    return cast(JsonMap, dict(defaults))
 
 
 def _clean_text_list(value: list[str], field_name: str) -> list[str]:
