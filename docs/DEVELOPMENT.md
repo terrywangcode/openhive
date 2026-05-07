@@ -172,6 +172,23 @@ dashboard and sandbox, and currently assumes local URLs unless you override
 `HIVE_LIVE_ACCEPTANCE_ADMIN_USERNAME`, or
 `HIVE_LIVE_ACCEPTANCE_ADMIN_PASSWORD`.
 
+Business Operations closed-loop readiness:
+
+```bash
+python3 scripts/verify/business_ops_readiness.py --strict
+python3 scripts/validate.py quick --include-business-ops-readiness
+```
+
+Use this gate before publishing Business Operations live-proof claims. The
+readiness helper loads the repo `.env` and generated
+`.artifacts/business-operations-platform-live-proof/business-ops-proof.env`
+metadata by default, reports required environment key names only, and never
+prints configured values. It also scans proof artifacts for configured
+secret-like environment values such as tokens, credentials, passwords, and API
+keys; any match fails the command without rendering the secret value. `--strict`
+additionally fails when a requested proof lane is still blocked by missing
+environment, credentials, or proof artifacts.
+
 ## Direct Commands
 
 Use these when you want a narrower validation loop.
@@ -185,6 +202,7 @@ cd server && uv run ruff check hive/ tests/
 cd server && .venv/bin/python -m pytest tests/ -v --tb=short -m "not integration"
 cd server && .venv/bin/python -m pytest tests/test_e2e/ -v --tb=short -m integration
 python3 scripts/verify/api_smoke.py
+python3 scripts/verify/business_ops_readiness.py --strict --format text
 ```
 
 ### Frontend

@@ -41,6 +41,7 @@ Executable harness entry points:
 - release-oriented frontend harness run: `python3 scripts/validate.py full --profile release --scope frontend`
 - mandatory live-backend release lane: `python3 scripts/validate.py full --profile release --include-live-backend`
 - full-stack live user-flow lane: `python3 scripts/validate.py full --profile release --include-live-backend --include-live-user-flow`
+- Business Operations closed-loop readiness gate: `python3 scripts/verify/business_ops_readiness.py --strict`
 
 Current proof taxonomy:
 
@@ -71,6 +72,15 @@ Current proof taxonomy:
   - deterministic Feishu-shaped simulator coverage for outcome tracking,
     signed webhooks, duplicate delivery, polling replay, orphan reconciliation,
     idempotency, and named upstream failures
+- Business Operations closed-loop readiness proof
+  - `scripts/verify/business_ops_readiness.py --strict`
+  - `python3 scripts/validate.py quick --include-business-ops-readiness`
+  - loads configured readiness env metadata without printing values, verifies
+    required proof artifacts, and fails if sanitized proof artifacts contain
+    configured secret-like env values such as tokens, credentials, passwords, or
+    API keys
+  - live-proof claims should not be published unless this gate is clean for the
+    claimed proof lanes
 
 ```
 Phase 1 — Baseline
