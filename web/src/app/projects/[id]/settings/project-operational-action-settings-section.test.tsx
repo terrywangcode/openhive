@@ -36,7 +36,7 @@ const { projectsApi, useAuth } = vi.hoisted(() => ({
       policy: {
         approval_required: true,
         required_role: "pm" as const,
-        connector_mode: "local_record_only" as const,
+        connector_mode: "local_record_only" as "local_record_only" | "target_binding",
         external_writeback_enabled: false,
       },
       boundary_notes: [
@@ -48,7 +48,7 @@ const { projectsApi, useAuth } = vi.hoisted(() => ({
       policy: {
         approval_required: true,
         required_role: "admin" as const,
-        connector_mode: "local_record_only" as const,
+        connector_mode: "local_record_only" as "local_record_only" | "target_binding",
         external_writeback_enabled: false,
       },
       boundary_notes: [],

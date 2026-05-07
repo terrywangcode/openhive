@@ -717,7 +717,7 @@ function isCompatibleTargetBinding(
     return false;
   }
   const descriptor = connectors.find((item) => item.connector_id === binding.connector_id);
-  if (!descriptor || !descriptor.capabilities.includes(binding.capability_id)) {
+  if (!descriptor || !(descriptor.capabilities ?? []).includes(binding.capability_id)) {
     return false;
   }
   if ((descriptor.credential_classes ?? []).length > 0 && !binding.credential_attached) {
