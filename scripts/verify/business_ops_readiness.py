@@ -13,6 +13,8 @@ from typing import Literal
 
 ProofStatus = Literal["ready", "blocked_by_environment"]
 ProofLevel = Literal["source_only", "tested", "live_proven", "blocked_by_environment"]
+_SECRET_ENV_KEY_FRAGMENTS = ("SECRET", "TOKEN", "PASSWORD", "API_KEY", "APIKEY", "CREDENTIAL", "ENCRYPT_KEY")
+_MIN_SECRET_VALUE_LENGTH = 8
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_PROOF_ARTIFACTS_ROOT = REPO_ROOT / ".artifacts" / "business-operations-platform-live-proof"
@@ -38,6 +40,7 @@ class ProofLaneReadiness:
     missing_env: tuple[str, ...]
     blocker: str | None
     artifact_path: str | None
+    artifact_secret_key_matches: tuple[str, ...] = ()
 
 
 PROOF_LANES: tuple[ProofLane, ...] = (
@@ -286,7 +289,17 @@ def evaluate_lane(
     missing = tuple(missing_list)
     status: ProofStatus = "ready" if not missing else "blocked_by_environment"
     blocker = None if status == "ready" else f"{lane.blocker_label}; missing: {', '.join(missing)}"
-    artifact_path = _live_proof_artifact_path(lane.lane_id, artifacts_root=artifacts_root)
+    artifact_path, artifact_secret_key_matches = _live_proof_artifact_path(
+        lane.lane_id,
+        artifacts_root=artifacts_root,
+        env=env,
+    )
+    if artifact_secret_key_matches:
+        status = "blocked_by_environment"
+        blocker = (
+            "proof artifact hygiene failed; artifact contains configured secret-like env values for keys: "
+            f"{', '.join(artifact_secret_key_matches)}"
+        )
     return ProofLaneReadiness(
         lane_id=lane.lane_id,
         title=lane.title,
@@ -296,6 +309,7 @@ def evaluate_lane(
         missing_env=missing,
         blocker=blocker,
         artifact_path=_safe_path_label(artifact_path) if artifact_path is not None else None,
+        artifact_secret_key_matches=artifact_secret_key_matches,
     )
 
 
@@ -333,6 +347,8 @@ def readiness_to_text(readiness: Sequence[ProofLaneReadiness]) -> str:
             lines.append(f"  artifact_path: {item.artifact_path}")
         lines.append(f"  configured_env: {', '.join(item.configured_env) or 'none'}")
         lines.append(f"  missing_env: {', '.join(item.missing_env) or 'none'}")
+        if item.artifact_secret_key_matches:
+            lines.append(f"  artifact_secret_key_matches: {', '.join(item.artifact_secret_key_matches)}")
         if item.blocker:
             lines.append(f"  blocker: {item.blocker}")
     return "\n".join(lines)
@@ -376,17 +392,51 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         print(readiness_to_text(readiness))
 
+    if any(item.artifact_secret_key_matches for item in readiness):
+        return 1
     if args.strict and any(item.status != "ready" for item in readiness):
         return 1
     return 0
 
 
-def _live_proof_artifact_path(lane_id: str, *, artifacts_root: Path) -> Path | None:
+def _live_proof_artifact_path(
+    lane_id: str,
+    *,
+    artifacts_root: Path,
+    env: Mapping[str, str],
+) -> tuple[Path | None, tuple[str, ...]]:
     for filename in _PROOF_ARTIFACT_FILES.get(lane_id, ()):
         path = artifacts_root / filename
+        secret_key_matches = artifact_secret_key_matches(path, env=env)
+        if secret_key_matches:
+            return path, secret_key_matches
         if _artifact_is_live_proven(path, lane_id=lane_id):
-            return path
-    return None
+            return path, ()
+    return None, ()
+
+
+def artifact_secret_key_matches(path: Path, *, env: Mapping[str, str]) -> tuple[str, ...]:
+    """Return secret-like env key names whose values appear in an artifact."""
+
+    if not path.exists() or not path.is_file():
+        return ()
+    try:
+        content = path.read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return ()
+    matches: list[str] = []
+    for key, raw_value in sorted(env.items()):
+        value = str(raw_value)
+        if not _is_secret_like_env_key(key) or len(value) < _MIN_SECRET_VALUE_LENGTH:
+            continue
+        if value and value in content:
+            matches.append(key)
+    return tuple(matches)
+
+
+def _is_secret_like_env_key(key: str) -> bool:
+    normalized = key.upper()
+    return any(fragment in normalized for fragment in _SECRET_ENV_KEY_FRAGMENTS)
 
 
 def _artifact_is_live_proven(path: Path, *, lane_id: str) -> bool:

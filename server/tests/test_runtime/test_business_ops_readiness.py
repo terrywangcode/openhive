@@ -182,6 +182,36 @@ def test_json_report_contains_only_key_names_not_secret_values() -> None:
     assert "BUSINESS_OPS_OUTCOME_CONNECTOR_ID" in rendered
 
 
+def test_artifact_secret_hygiene_blocks_live_proof_without_rendering_values(tmp_path: Path) -> None:
+    artifact = tmp_path / "feishu-outcome-sync.json"
+    artifact.write_text(
+        '{"proof_lane_id": "outcome_sync", "status": "succeeded", "leak": "super-secret-token"}',
+        encoding="utf-8",
+    )
+
+    readiness = business_ops_readiness.evaluate_readiness(
+        env={
+            "BUSINESS_OPS_OUTCOME_CONNECTOR_ID": "feishu.message.publish",
+            "BUSINESS_OPS_OUTCOME_EXTERNAL_REF": "om_safe_message",
+            "BUSINESS_OPS_OUTCOME_TEST_PROJECT_ID": "project_1",
+            "FEISHU_APP_SECRET": "super-secret-token",
+        },
+        lane_ids=["outcome_sync"],
+        artifacts_root=tmp_path,
+    )
+
+    rendered = business_ops_readiness.readiness_to_json(readiness)
+    text = business_ops_readiness.readiness_to_text(readiness)
+    assert readiness[0].status == "blocked_by_environment"
+    assert readiness[0].proof_level == "blocked_by_environment"
+    assert readiness[0].artifact_path is not None
+    assert readiness[0].artifact_secret_key_matches == ("FEISHU_APP_SECRET",)
+    assert "FEISHU_APP_SECRET" in rendered
+    assert "FEISHU_APP_SECRET" in text
+    assert "super-secret-token" not in rendered
+    assert "super-secret-token" not in text
+
+
 def test_fixture_external_closed_loop_lane_is_local_ready_without_env() -> None:
     readiness = business_ops_readiness.evaluate_readiness(
         env={},
