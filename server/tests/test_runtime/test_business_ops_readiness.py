@@ -125,6 +125,45 @@ def test_env_file_values_are_merged_without_overriding_process_env(tmp_path: Pat
     assert readiness[0].status == "ready"
 
 
+def test_default_env_files_keep_repo_env_precedence_over_generated_proof_env(tmp_path: Path) -> None:
+    repo_env = tmp_path / ".env"
+    proof_env = tmp_path / ".artifacts" / "business-operations-platform-live-proof" / "business-ops-proof.env"
+    proof_env.parent.mkdir(parents=True)
+    repo_env.write_text("SERVER_URL=http://repo\n", encoding="utf-8")
+    proof_env.write_text("SERVER_URL=http://proof\n", encoding="utf-8")
+
+    defaults = business_ops_readiness.default_env_files(repo_root=tmp_path)
+    env = business_ops_readiness.merged_environment(base_env={}, env_files=defaults)
+
+    assert defaults == [proof_env, repo_env]
+    assert env["SERVER_URL"] == "http://repo"
+
+
+def test_default_env_files_can_supply_work_run_non_secret_values(tmp_path: Path) -> None:
+    proof_env = tmp_path / ".artifacts" / "business-operations-platform-live-proof" / "business-ops-proof.env"
+    proof_env.parent.mkdir(parents=True)
+    proof_env.write_text(
+        "SERVER_URL=http://127.0.0.1:8080\n"
+        "HIVE_SANDBOX_URL=http://127.0.0.1:8091\n"
+        "BUSINESS_OPS_WORK_RUN_TEST_PROJECT_ID=project_1\n",
+        encoding="utf-8",
+    )
+
+    env = business_ops_readiness.merged_environment(
+        base_env={"HIVE_ADMIN_USERNAME": "admin", "HIVE_ADMIN_PASSWORD": "secret-password"},
+        env_files=business_ops_readiness.default_env_files(repo_root=tmp_path),
+    )
+    readiness = business_ops_readiness.evaluate_readiness(
+        env=env,
+        lane_ids=["work_run_artifact"],
+        artifacts_root=tmp_path,
+    )
+
+    rendered = business_ops_readiness.readiness_to_text(readiness)
+    assert readiness[0].status == "ready"
+    assert "secret-password" not in rendered
+
+
 def test_json_report_contains_only_key_names_not_secret_values() -> None:
     readiness = business_ops_readiness.evaluate_readiness(
         env={

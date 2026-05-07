@@ -16,6 +16,7 @@ ProofLevel = Literal["source_only", "tested", "live_proven", "blocked_by_environ
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_PROOF_ARTIFACTS_ROOT = REPO_ROOT / ".artifacts" / "business-operations-platform-live-proof"
+DEFAULT_PROOF_ENV_FILE = DEFAULT_PROOF_ARTIFACTS_ROOT / "business-ops-proof.env"
 
 
 @dataclass(frozen=True)
@@ -220,6 +221,15 @@ def merged_environment(
     return merged
 
 
+def default_env_files(*, repo_root: Path = REPO_ROOT) -> list[Path]:
+    """Return default non-secret env files, keeping repo .env higher precedence."""
+    candidates = [
+        repo_root / ".artifacts" / "business-operations-platform-live-proof" / "business-ops-proof.env",
+        repo_root / ".env",
+    ]
+    return [path for path in candidates if path.exists()]
+
+
 def evaluate_lane(
     lane: ProofLane,
     env: Mapping[str, str],
@@ -317,8 +327,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     env_files = [Path(raw).expanduser().resolve() for raw in args.env_file]
-    if not env_files and (REPO_ROOT / ".env").exists():
-        env_files = [REPO_ROOT / ".env"]
+    if not env_files:
+        env_files = default_env_files()
     env = merged_environment(base_env=os.environ, env_files=env_files)
     readiness = evaluate_readiness(env=env, lane_ids=args.lane, artifacts_root=Path(args.artifacts_root))
 
