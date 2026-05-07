@@ -208,6 +208,40 @@ def test_tenant_live_lane_reports_exact_missing_env_without_values() -> None:
     assert "secret-live-connector" not in rendered
 
 
+def test_feishu_base_closed_loop_artifact_can_prove_sandbox_and_tenant_lanes(tmp_path: Path) -> None:
+    artifact = tmp_path / "feishu-base-closed-loop.json"
+    artifact.write_text(
+        '{'
+        '"proof_lane_id": "feishu_base_closed_loop", '
+        '"status": "succeeded", '
+        '"closed_loop_lanes": ["sandbox_external_closed_loop", "tenant_live_proven"]'
+        '}',
+        encoding="utf-8",
+    )
+    env = {
+        "BUSINESS_OPS_SANDBOX_CONNECTOR_ID": "feishu.base.record",
+        "BUSINESS_OPS_SANDBOX_TARGET_BINDING_ID": "base-binding",
+        "BUSINESS_OPS_SANDBOX_TEST_PROJECT_ID": "project_1",
+        "BUSINESS_OPS_SANDBOX_TEST_ACTOR_ID": "proof-operator",
+        "BUSINESS_OPS_TENANT_CONNECTOR_ID": "feishu.base.record",
+        "BUSINESS_OPS_TENANT_TARGET_BINDING_ID": "base-binding",
+        "BUSINESS_OPS_TENANT_TEST_PROJECT_ID": "project_1",
+        "BUSINESS_OPS_TENANT_TEST_ACTOR_ID": "proof-operator",
+    }
+
+    readiness = business_ops_readiness.evaluate_readiness(
+        env=env,
+        lane_ids=["sandbox_external_closed_loop", "tenant_live_proven"],
+        artifacts_root=tmp_path,
+    )
+
+    rendered = business_ops_readiness.readiness_to_json(readiness)
+    assert [item.status for item in readiness] == ["ready", "ready"]
+    assert [item.proof_level for item in readiness] == ["live_proven", "live_proven"]
+    assert all(item.artifact_path is not None for item in readiness)
+    assert "base-binding" not in rendered
+
+
 def test_fixture_external_closed_loop_lane_reports_live_proof_artifact(tmp_path: Path) -> None:
     artifact = tmp_path / "fixture-closed-loop.json"
     artifact.write_text(

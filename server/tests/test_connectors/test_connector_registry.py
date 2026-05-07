@@ -8,6 +8,15 @@ from pathlib import Path
 import pytest
 
 from hive.connectors.composition import build_default_connector_registry
+from hive.connectors.feishu_base import (
+    FEISHU_BASE_RECORD_ALLOWED_ACTION,
+    FEISHU_BASE_RECORD_CAPABILITY_ID,
+    FEISHU_BASE_RECORD_CONNECTOR_ID,
+    FEISHU_BASE_RECORD_CREDENTIAL_HANDLE,
+    FeishuBaseRecordConnector,
+    FeishuBaseRecordCreateResult,
+    FeishuBaseRecordState,
+)
 from hive.connectors.feishu_message import (
     FEISHU_MESSAGE_ALLOWED_ACTION,
     FEISHU_MESSAGE_CAPABILITY_ID,
@@ -64,6 +73,7 @@ def test_registry_lists_local_record_descriptor() -> None:
     descriptors = registry.list_descriptors()
 
     assert [descriptor.connector_id for descriptor in descriptors] == [
+        FEISHU_BASE_RECORD_CONNECTOR_ID,
         FEISHU_GROUP_MESSAGE_SOURCE_CONNECTOR_ID,
         FEISHU_MESSAGE_CONNECTOR_ID,
         FIXTURE_EXTERNAL_ACTION_CONNECTOR_ID,
@@ -91,6 +101,12 @@ def test_registry_lists_local_record_descriptor() -> None:
     assert feishu_descriptor.capabilities == [FEISHU_MESSAGE_CAPABILITY_ID]
     assert feishu_descriptor.supports_status_sync is True
     assert feishu_descriptor.credential_classes == ["feishu.channel"]
+    feishu_base_descriptor = registry.get_descriptor(FEISHU_BASE_RECORD_CONNECTOR_ID)
+    assert feishu_base_descriptor.connector_type == "action"
+    assert feishu_base_descriptor.external_write is True
+    assert feishu_base_descriptor.capabilities == [FEISHU_BASE_RECORD_CAPABILITY_ID]
+    assert feishu_base_descriptor.supports_status_sync is True
+    assert feishu_base_descriptor.credential_classes == ["feishu.base"]
     source_descriptor = registry.get_descriptor(FIXTURE_SOURCE_CONNECTOR_ID)
     assert source_descriptor.connector_type == "source"
     assert source_descriptor.external_write is False
@@ -640,3 +656,153 @@ def test_feishu_message_connector_syncs_message_existence_outcome() -> None:
         "msg_type": "text",
         "outcome_claim": "message_existence",
     }
+
+
+class _FakeFeishuBaseClient:
+    def __init__(self) -> None:
+        self.created_fields: dict[str, object] | None = None
+        self.create_calls: list[dict[str, str]] = []
+        self.record_status = "open"
+
+    def create_record(
+        self,
+        *,
+        app_token: str,
+        table_id: str,
+        fields: dict[str, object],
+        idempotency_key: str,
+    ) -> FeishuBaseRecordCreateResult:
+        self.created_fields = dict(fields)
+        self.create_calls.append(
+            {"base_app_id": app_token, "table_id": table_id, "idempotency_key": idempotency_key}
+        )
+        return FeishuBaseRecordCreateResult(record_id="rec_safe_lifecycle", request_id="req_base_1")
+
+    def get_record(self, *, app_token: str, table_id: str, record_id: str) -> FeishuBaseRecordState:
+        return FeishuBaseRecordState(
+            record_id=record_id,
+            fields={"Status": self.record_status, "Title": "Lifecycle proof"},
+            observed_at=datetime(2026, 5, 7, 10, 30, tzinfo=UTC),
+        )
+
+    def update_record(
+        self,
+        *,
+        app_token: str,
+        table_id: str,
+        record_id: str,
+        fields: dict[str, object],
+    ) -> FeishuBaseRecordState:
+        self.record_status = str(fields.get("Status") or self.record_status)
+        return self.get_record(app_token=app_token, table_id=table_id, record_id=record_id)
+
+
+@pytest.mark.asyncio
+async def test_feishu_base_record_connector_executes_and_syncs_lifecycle_status(tmp_path: Path) -> None:
+    (tmp_path / "proj1").mkdir()
+    db = FakeScopedDB()
+    store = OperationalActionStore(db)  # type: ignore[arg-type]
+    client = _FakeFeishuBaseClient()
+    sentinel = "feishu-base-secret-DO-NOT-PERSIST"
+    metadata = _metadata()
+    metadata["proposed_action"]["type"] = FEISHU_BASE_RECORD_ALLOWED_ACTION
+    metadata["proposed_action"]["payload"] = {
+        "connector_id": FEISHU_BASE_RECORD_CONNECTOR_ID,
+        "requires_target_binding": True,
+    }
+    binding = ConnectorTargetBinding(
+        binding_id="feishu_base_binding",
+        project_id="proj1",
+        connector_id=FEISHU_BASE_RECORD_CONNECTOR_ID,
+        capability_id=FEISHU_BASE_RECORD_CAPABILITY_ID,
+        target_type="feishu_base_table",
+        target_ref={
+            "base_app_id": "app_safe_base",
+            "table_id": "tbl_safe",
+            "title_field": "Title",
+            "status_field": "Status",
+            "proof_id_field": "Proof ID",
+            "summary_field": "Summary",
+            "open_status": "open",
+            "resolved_status": "resolved",
+        },
+        display_name="Feishu Base proof table",
+        allowed_actions=[FEISHU_BASE_RECORD_ALLOWED_ACTION],
+        credential_ref=FEISHU_BASE_RECORD_CREDENTIAL_HANDLE,
+        enabled=True,
+    )
+
+    result = await OperationalActionExecutionService(
+        project_id="proj1",
+        workspace=tmp_path,
+        store=store,
+        connector=FeishuBaseRecordConnector(project_id="proj1", target_binding=binding, client=client),
+        target_binding=binding,
+    ).execute_approved_change(
+        change_id=101,
+        description=f"Create lifecycle record {sentinel}",
+        metadata=metadata,
+        approved_by="pm@example.com",
+    )
+    execution = db.rows["operational_action_executions"][0]
+    sync_result = FeishuBaseRecordConnector(project_id="proj1", target_binding=binding, client=client).sync_outcome(
+        ConnectorOutcomeSyncRequest(
+            project_id="proj1",
+            execution_id=str(execution["id"]),
+            proposal_id=str(execution["proposal_id"]),
+            connector_id=FEISHU_BASE_RECORD_CONNECTOR_ID,
+            external_ref=execution["external_ref"],
+            target_binding_id="feishu_base_binding",
+            credential_handle=FEISHU_BASE_RECORD_CREDENTIAL_HANDLE,
+        )
+    )
+    client.update_record(
+        app_token="app_safe_base",
+        table_id="tbl_safe",
+        record_id="rec_safe_lifecycle",
+        fields={"Status": "resolved"},
+    )
+    resolved_result = FeishuBaseRecordConnector(
+        project_id="proj1",
+        target_binding=binding,
+        client=client,
+    ).sync_outcome(
+        ConnectorOutcomeSyncRequest(
+            project_id="proj1",
+            execution_id=str(execution["id"]),
+            proposal_id=str(execution["proposal_id"]),
+            connector_id=FEISHU_BASE_RECORD_CONNECTOR_ID,
+            external_ref=execution["external_ref"],
+            target_binding_id="feishu_base_binding",
+            credential_handle=FEISHU_BASE_RECORD_CREDENTIAL_HANDLE,
+        )
+    )
+
+    persisted = f"{execution!r}\n{db.rows['operational_action_audit_events']!r}"
+    assert result.status == "applied"
+    assert client.create_calls[0]["base_app_id"] == "app_safe_base"
+    assert client.created_fields is not None
+    assert client.created_fields["Status"] == "open"
+    assert client.created_fields["Proof ID"].startswith("openhive-")
+    assert execution["connector_id"] == FEISHU_BASE_RECORD_CONNECTOR_ID
+    assert execution["status"] == "succeeded"
+    assert execution["external_ref"] == {
+        "system": FEISHU_BASE_RECORD_CONNECTOR_ID,
+        "base_app_id": "app_safe_base",
+        "table_id": "tbl_safe",
+        "record_id": "rec_safe_lifecycle",
+    }
+    assert execution["dry_run_result"]["redacted_payload_preview"] == {
+        "target_binding_id": "feishu_base_binding",
+        "target_type": "feishu_base_table",
+        "action_type": FEISHU_BASE_RECORD_ALLOWED_ACTION,
+        "base_app_id": "app_safe_base",
+        "table_id": "tbl_safe",
+        "status_field": "Status",
+        "initial_status": "open",
+        "field_count": 4,
+    }
+    assert sync_result.status == "open"
+    assert resolved_result.status == "resolved"
+    assert resolved_result.metadata["outcome_claim"] == "feishu_base_record_status"
+    assert sentinel not in persisted

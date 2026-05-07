@@ -174,6 +174,8 @@ _PROOF_ARTIFACT_FILES: Mapping[str, tuple[str, ...]] = {
     "source_only_live": ("feishu-source-ingestion-live-proven.json",),
     "feishu_source_ingestion": ("feishu-source-ingestion-live-proven.json",),
     "fixture_external_closed_loop": ("fixture-closed-loop.json",),
+    "sandbox_external_closed_loop": ("feishu-base-closed-loop.json",),
+    "tenant_live_proven": ("feishu-base-closed-loop.json",),
     "external_writeback": ("feishu-writeback.json",),
     "outcome_sync": ("feishu-outcome-sync.json",),
     "work_run_artifact": ("work-run-artifact.json",),
@@ -377,6 +379,11 @@ def _artifact_is_live_proven(path: Path, *, lane_id: str) -> bool:
     artifact_lane = payload.get("proof_lane_id") or payload.get("proof_lane")
     if lane_id == "source_only_live":
         return artifact_lane == "feishu_source_ingestion"
+    if lane_id in {"sandbox_external_closed_loop", "tenant_live_proven"}:
+        compatible_lanes = payload.get("closed_loop_lanes")
+        return artifact_lane == "feishu_base_closed_loop" and (
+            isinstance(compatible_lanes, list) and lane_id in compatible_lanes
+        )
     return artifact_lane == lane_id
 
 
