@@ -7,6 +7,13 @@ from pathlib import Path
 import pytest
 
 from hive.connectors.composition import build_default_connector_registry
+from hive.connectors.feishu_message import (
+    FEISHU_MESSAGE_ALLOWED_ACTION,
+    FEISHU_MESSAGE_CAPABILITY_ID,
+    FEISHU_MESSAGE_CONNECTOR_ID,
+    FEISHU_MESSAGE_CREDENTIAL_HANDLE,
+    FeishuMessageConnector,
+)
 from hive.connectors.feishu_source import FEISHU_GROUP_MESSAGE_SOURCE_CONNECTOR_ID
 from hive.connectors.fixture_action import (
     FIXTURE_EXTERNAL_ACTION_CAPABILITY_ID,
@@ -57,6 +64,7 @@ def test_registry_lists_local_record_descriptor() -> None:
 
     assert [descriptor.connector_id for descriptor in descriptors] == [
         FEISHU_GROUP_MESSAGE_SOURCE_CONNECTOR_ID,
+        FEISHU_MESSAGE_CONNECTOR_ID,
         FIXTURE_EXTERNAL_ACTION_CONNECTOR_ID,
         FIXTURE_PUBLISH_CONNECTOR_ID,
         FIXTURE_SOURCE_CONNECTOR_ID,
@@ -76,6 +84,11 @@ def test_registry_lists_local_record_descriptor() -> None:
     assert publish_descriptor.connector_type == "publish"
     assert publish_descriptor.external_write is True
     assert publish_descriptor.capabilities == [FIXTURE_PUBLISH_CAPABILITY_ID]
+    feishu_descriptor = registry.get_descriptor(FEISHU_MESSAGE_CONNECTOR_ID)
+    assert feishu_descriptor.connector_type == "publish"
+    assert feishu_descriptor.external_write is True
+    assert feishu_descriptor.capabilities == [FEISHU_MESSAGE_CAPABILITY_ID]
+    assert feishu_descriptor.credential_classes == ["feishu.channel"]
     source_descriptor = registry.get_descriptor(FIXTURE_SOURCE_CONNECTOR_ID)
     assert source_descriptor.connector_type == "source"
     assert source_descriptor.external_write is False
@@ -437,3 +450,116 @@ async def test_fixture_publish_connector_executes_with_redacted_result(tmp_path:
     assert execution["result"]["target_binding_id"] == "fixture_publish_binding"
     assert execution["result"]["artifact_kind"] == "briefing"
     assert sentinel not in persisted
+
+
+class _FakeFeishuSendResult:
+    def __init__(self, *, message_id: str = "om_live_proof_message", request_id: str | None = "req_1") -> None:
+        self.message_id = message_id
+        self.request_id = request_id
+
+
+class _FakeFeishuSender:
+    def __init__(self) -> None:
+        self.calls: list[dict[str, str]] = []
+
+    def send_text_message(self, *, chat_id: str, text: str, idempotency_key: str) -> _FakeFeishuSendResult:
+        self.calls.append({"chat_id": chat_id, "text": text, "idempotency_key": idempotency_key})
+        return _FakeFeishuSendResult()
+
+
+@pytest.mark.asyncio
+async def test_feishu_message_connector_executes_with_opaque_credential_and_redacted_result(tmp_path: Path) -> None:
+    (tmp_path / "proj1").mkdir()
+    db = FakeScopedDB()
+    store = OperationalActionStore(db)  # type: ignore[arg-type]
+    sender = _FakeFeishuSender()
+    sentinel = "feishu-secret-DO-NOT-PERSIST"
+    metadata = _metadata()
+    metadata["proposed_action"]["type"] = FEISHU_MESSAGE_ALLOWED_ACTION
+    metadata["proposed_action"]["payload"] = {
+        "artifact_kind": "briefing",
+        "requires_review_before_publish": True,
+        "requires_target_binding": True,
+    }
+    binding = ConnectorTargetBinding(
+        binding_id="feishu_publish_binding",
+        project_id="proj1",
+        connector_id=FEISHU_MESSAGE_CONNECTOR_ID,
+        capability_id=FEISHU_MESSAGE_CAPABILITY_ID,
+        target_type="feishu_chat",
+        target_ref={"chat_id": "oc_safe_test_chat", "label": "proof-target"},
+        display_name="Feishu proof chat",
+        allowed_actions=[FEISHU_MESSAGE_ALLOWED_ACTION],
+        credential_ref=FEISHU_MESSAGE_CREDENTIAL_HANDLE,
+        enabled=True,
+    )
+
+    result = await OperationalActionExecutionService(
+        project_id="proj1",
+        workspace=tmp_path,
+        store=store,
+        connector=FeishuMessageConnector(project_id="proj1", target_binding=binding, sender=sender),
+        target_binding=binding,
+    ).execute_approved_change(
+        change_id=101,
+        description=f"Publish reviewed artifact {sentinel}",
+        metadata=metadata,
+        approved_by="pm@example.com",
+    )
+
+    execution = db.rows["operational_action_executions"][0]
+    persisted = f"{execution!r}\n{db.rows['operational_action_audit_events']!r}"
+    assert result.status == "applied"
+    assert sender.calls and sender.calls[0]["chat_id"] == "oc_safe_test_chat"
+    assert sender.calls[0]["idempotency_key"]
+    assert execution["connector_id"] == FEISHU_MESSAGE_CONNECTOR_ID
+    assert execution["status"] == "succeeded"
+    assert execution["external_ref"] == {
+        "system": FEISHU_MESSAGE_CONNECTOR_ID,
+        "message_id": "om_live_proof_message",
+        "chat_id": "oc_safe_test_chat",
+    }
+    assert execution["dry_run_result"]["redacted_payload_preview"] == {
+        "target_binding_id": "feishu_publish_binding",
+        "target_type": "feishu_chat",
+        "action_type": FEISHU_MESSAGE_ALLOWED_ACTION,
+        "chat_id": "oc_safe_test_chat",
+        "message_chars": len(sender.calls[0]["text"]),
+        "artifact_kind": "briefing",
+    }
+    assert execution["result"]["message_id"] == "om_live_proof_message"
+    assert sentinel not in persisted
+
+
+@pytest.mark.asyncio
+async def test_feishu_message_connector_rejects_missing_credential_handle(tmp_path: Path) -> None:
+    db = FakeScopedDB()
+    metadata = _metadata()
+    metadata["proposed_action"]["type"] = FEISHU_MESSAGE_ALLOWED_ACTION
+    metadata["proposed_action"]["payload"] = {"requires_target_binding": True}
+    binding = ConnectorTargetBinding(
+        binding_id="feishu_publish_binding",
+        project_id="proj1",
+        connector_id=FEISHU_MESSAGE_CONNECTOR_ID,
+        capability_id=FEISHU_MESSAGE_CAPABILITY_ID,
+        target_type="feishu_chat",
+        target_ref={"chat_id": "oc_safe_test_chat"},
+        display_name="Feishu proof chat",
+        allowed_actions=[FEISHU_MESSAGE_ALLOWED_ACTION],
+        credential_ref=None,
+        enabled=True,
+    )
+
+    with pytest.raises(OperationalExecutionError, match="opaque credential handle"):
+        await OperationalActionExecutionService(
+            project_id="proj1",
+            workspace=tmp_path,
+            store=OperationalActionStore(db),  # type: ignore[arg-type]
+            connector_registry=build_default_connector_registry(),
+            target_binding=binding,
+        ).execute_approved_change(
+            change_id=101,
+            description="Publish reviewed artifact",
+            metadata=metadata,
+            approved_by="pm@example.com",
+        )

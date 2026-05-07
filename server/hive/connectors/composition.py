@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from hive.connectors.feishu_message import FEISHU_MESSAGE_DESCRIPTOR, feishu_message_factory
 from hive.connectors.feishu_source import (
     FEISHU_GROUP_MESSAGE_SOURCE_DESCRIPTOR,
     FeishuGroupMessageSourceConnector,
@@ -28,4 +29,5 @@ def build_default_connector_registry() -> ConnectorRegistry:
     )
     registry.register_action_connector(FIXTURE_EXTERNAL_ACTION_DESCRIPTOR, fixture_external_action_factory)
     registry.register_action_connector(FIXTURE_PUBLISH_DESCRIPTOR, fixture_publish_factory)
+    registry.register_action_connector(FEISHU_MESSAGE_DESCRIPTOR, feishu_message_factory)
     return registry

@@ -249,6 +249,31 @@ def test_work_run_artifact_lane_reports_live_proof_artifact(tmp_path: Path) -> N
     assert readiness[0].artifact_path is not None
 
 
+def test_external_writeback_lane_reports_live_proof_artifact(tmp_path: Path) -> None:
+    artifact = tmp_path / "feishu-writeback.json"
+    artifact.write_text(
+        '{"proof_lane_id": "external_writeback", "status": "succeeded"}',
+        encoding="utf-8",
+    )
+
+    readiness = business_ops_readiness.evaluate_readiness(
+        env={
+            "BUSINESS_OPS_WRITEBACK_CONNECTOR_ID": "feishu.message.publish",
+            "BUSINESS_OPS_WRITEBACK_TARGET_BINDING_ID": "feishu-publish-test",
+            "BUSINESS_OPS_WRITEBACK_TEST_PROJECT_ID": "project_1",
+            "BUSINESS_OPS_WRITEBACK_TEST_ACTOR_ID": "proof-operator",
+        },
+        lane_ids=["external_writeback"],
+        artifacts_root=tmp_path,
+    )
+
+    rendered = business_ops_readiness.readiness_to_json(readiness)
+    assert readiness[0].status == "ready"
+    assert readiness[0].proof_level == "live_proven"
+    assert readiness[0].artifact_path is not None
+    assert "feishu-publish-test" not in rendered
+
+
 def test_unknown_lane_fails_loudly() -> None:
     try:
         business_ops_readiness.evaluate_readiness(env={}, lane_ids=["missing_lane"])
