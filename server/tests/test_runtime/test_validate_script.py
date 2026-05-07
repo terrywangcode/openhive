@@ -168,6 +168,8 @@ def test_include_business_ops_readiness_appends_redacted_blocker_report() -> Non
     assert readiness_step.command == [
         validate._backend_python(REPO_ROOT),
         "scripts/verify/business_ops_readiness.py",
+        "--env-file",
+        ".artifacts/business-operations-platform-live-proof/business-ops-proof.env",
     ]
     assert readiness_step.cwd == REPO_ROOT
     assert readiness_step.load_repo_env is True

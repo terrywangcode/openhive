@@ -232,7 +232,12 @@ def _build_steps(
         steps.append(
             ValidationStep(
                 name="Business Operations live-proof readiness",
-                command=[_backend_python(repo_root), "scripts/verify/business_ops_readiness.py"],
+                command=[
+                    _backend_python(repo_root),
+                    "scripts/verify/business_ops_readiness.py",
+                    "--env-file",
+                    ".artifacts/business-operations-platform-live-proof/business-ops-proof.env",
+                ],
                 cwd=repo_root,
                 load_repo_env=True,
             )
