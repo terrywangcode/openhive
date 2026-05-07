@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -31,7 +32,7 @@ from hive.connectors.local_record import (
     LOCAL_RECORD_CONNECTOR_ID,
     default_local_record_target_binding,
 )
-from hive.connectors.models import ConnectorFactoryContext, ConnectorTargetBinding
+from hive.connectors.models import ConnectorFactoryContext, ConnectorOutcomeSyncRequest, ConnectorTargetBinding
 from hive.connectors.registry import ConnectorRegistry, ConnectorRegistryError
 from hive.connectors.source import FIXTURE_SOURCE_CONNECTOR_ID
 from hive.governance.operational_execution import OperationalActionExecutionService, OperationalExecutionError
@@ -88,6 +89,7 @@ def test_registry_lists_local_record_descriptor() -> None:
     assert feishu_descriptor.connector_type == "publish"
     assert feishu_descriptor.external_write is True
     assert feishu_descriptor.capabilities == [FEISHU_MESSAGE_CAPABILITY_ID]
+    assert feishu_descriptor.supports_status_sync is True
     assert feishu_descriptor.credential_classes == ["feishu.channel"]
     source_descriptor = registry.get_descriptor(FIXTURE_SOURCE_CONNECTOR_ID)
     assert source_descriptor.connector_type == "source"
@@ -458,13 +460,37 @@ class _FakeFeishuSendResult:
         self.request_id = request_id
 
 
+class _FakeFeishuMessageStateResult:
+    def __init__(
+        self,
+        *,
+        message_id: str = "om_live_proof_message",
+        chat_id: str | None = "oc_safe_test_chat",
+        status: str = "message_exists",
+        deleted: bool = False,
+    ) -> None:
+        self.message_id = message_id
+        self.chat_id = chat_id
+        self.status = status
+        self.summary = "Feishu message exists in the bound chat."
+        self.observed_at = datetime(2026, 5, 7, 9, 30, tzinfo=UTC)
+        self.deleted = deleted
+        self.updated = False
+        self.msg_type = "text"
+
+
 class _FakeFeishuSender:
     def __init__(self) -> None:
         self.calls: list[dict[str, str]] = []
+        self.sync_calls: list[str] = []
 
     def send_text_message(self, *, chat_id: str, text: str, idempotency_key: str) -> _FakeFeishuSendResult:
         self.calls.append({"chat_id": chat_id, "text": text, "idempotency_key": idempotency_key})
         return _FakeFeishuSendResult()
+
+    def get_message_state(self, *, message_id: str) -> _FakeFeishuMessageStateResult:
+        self.sync_calls.append(message_id)
+        return _FakeFeishuMessageStateResult(message_id=message_id)
 
 
 @pytest.mark.asyncio
@@ -563,3 +589,54 @@ async def test_feishu_message_connector_rejects_missing_credential_handle(tmp_pa
             metadata=metadata,
             approved_by="pm@example.com",
         )
+
+
+def test_feishu_message_connector_syncs_message_existence_outcome() -> None:
+    sender = _FakeFeishuSender()
+    binding = ConnectorTargetBinding(
+        binding_id="feishu_publish_binding",
+        project_id="proj1",
+        connector_id=FEISHU_MESSAGE_CONNECTOR_ID,
+        capability_id=FEISHU_MESSAGE_CAPABILITY_ID,
+        target_type="feishu_chat",
+        target_ref={"chat_id": "oc_safe_test_chat"},
+        display_name="Feishu proof chat",
+        allowed_actions=[FEISHU_MESSAGE_ALLOWED_ACTION],
+        credential_ref=FEISHU_MESSAGE_CREDENTIAL_HANDLE,
+        enabled=True,
+    )
+
+    result = FeishuMessageConnector(project_id="proj1", target_binding=binding, sender=sender).sync_outcome(
+        ConnectorOutcomeSyncRequest(
+            project_id="proj1",
+            execution_id="42",
+            proposal_id="24",
+            connector_id=FEISHU_MESSAGE_CONNECTOR_ID,
+            external_ref={
+                "system": FEISHU_MESSAGE_CONNECTOR_ID,
+                "message_id": "om_live_proof_message",
+                "chat_id": "oc_safe_test_chat",
+            },
+            target_binding_id="feishu_publish_binding",
+            credential_handle=FEISHU_MESSAGE_CREDENTIAL_HANDLE,
+        )
+    )
+
+    assert sender.sync_calls == ["om_live_proof_message"]
+    assert result.status == "message_exists"
+    assert result.summary == "Feishu message exists in the bound chat."
+    assert result.external_ref == {
+        "system": FEISHU_MESSAGE_CONNECTOR_ID,
+        "message_id": "om_live_proof_message",
+        "chat_id": "oc_safe_test_chat",
+    }
+    assert result.metadata == {
+        "target_binding_id": "feishu_publish_binding",
+        "target_type": "feishu_chat",
+        "message_id": "om_live_proof_message",
+        "message_exists": True,
+        "deleted": False,
+        "updated": False,
+        "msg_type": "text",
+        "outcome_claim": "message_existence",
+    }

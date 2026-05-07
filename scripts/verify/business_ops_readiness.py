@@ -166,6 +166,7 @@ _PROOF_ARTIFACT_FILES: Mapping[str, tuple[str, ...]] = {
     "feishu_source_ingestion": ("feishu-source-ingestion-live-proven.json",),
     "fixture_external_closed_loop": ("fixture-closed-loop.json",),
     "external_writeback": ("feishu-writeback.json",),
+    "outcome_sync": ("feishu-outcome-sync.json",),
     "work_run_artifact": ("work-run-artifact.json",),
 }
 _AUTH_ENV_GROUPS: Mapping[str, tuple[tuple[str, ...], ...]] = {

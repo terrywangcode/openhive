@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 from collections.abc import Mapping
+from datetime import UTC, datetime
 from hashlib import sha256
 from typing import Protocol, cast
 
@@ -16,6 +17,8 @@ from hive.connectors.models import (
     BusinessActionExecutionResult,
     ConnectorDescriptor,
     ConnectorFactoryContext,
+    ConnectorOutcomeSyncRequest,
+    ConnectorOutcomeSyncResult,
     ConnectorTargetBinding,
 )
 
@@ -31,7 +34,7 @@ FEISHU_MESSAGE_DESCRIPTOR = ConnectorDescriptor(
     capabilities=[FEISHU_MESSAGE_CAPABILITY_ID],
     supports_dry_run=True,
     supports_idempotency=True,
-    supports_status_sync=False,
+    supports_status_sync=True,
     external_write=True,
     credential_classes=["feishu.channel"],
 )
@@ -44,16 +47,54 @@ class FeishuMessageSendResult(Protocol):
     request_id: str | None
 
 
+class FeishuMessageStateResult(Protocol):
+    """Safe status fields returned by Feishu message lookup."""
+
+    message_id: str
+    chat_id: str | None
+    status: str
+    summary: str
+    observed_at: datetime
+    deleted: bool
+    updated: bool
+    msg_type: str | None
+
+
 class FeishuMessageSender(Protocol):
-    """Minimal external boundary for sending one approved Feishu message."""
+    """Minimal external boundary for sending and checking one approved Feishu message."""
 
     def send_text_message(self, *, chat_id: str, text: str, idempotency_key: str) -> FeishuMessageSendResult: ...
+
+    def get_message_state(self, *, message_id: str) -> FeishuMessageStateResult: ...
 
 
 class _DefaultFeishuMessageSendResult:
     def __init__(self, *, message_id: str, request_id: str | None) -> None:
         self.message_id = message_id
         self.request_id = request_id
+
+
+class _DefaultFeishuMessageStateResult:
+    def __init__(
+        self,
+        *,
+        message_id: str,
+        chat_id: str | None,
+        status: str,
+        summary: str,
+        observed_at: datetime,
+        deleted: bool,
+        updated: bool,
+        msg_type: str | None,
+    ) -> None:
+        self.message_id = message_id
+        self.chat_id = chat_id
+        self.status = status
+        self.summary = summary
+        self.observed_at = observed_at
+        self.deleted = deleted
+        self.updated = updated
+        self.msg_type = msg_type
 
 
 class FeishuMessageConnector:
@@ -117,6 +158,33 @@ class FeishuMessageConnector:
             },
         )
 
+    def sync_outcome(self, request: ConnectorOutcomeSyncRequest) -> ConnectorOutcomeSyncResult:
+        self._validate_sync_request(request)
+        external_ref = request.external_ref or {}
+        message_id = _required_external_message_id(external_ref)
+        state = self.sender.get_message_state(message_id=message_id)
+        chat_id = _chat_id(self.target_binding)
+        if state.chat_id is not None and state.chat_id != chat_id:
+            from hive.governance.operational_execution import OperationalExecutionError
+
+            raise OperationalExecutionError("Feishu message outcome sync returned a different chat binding.")
+        return ConnectorOutcomeSyncResult(
+            status=state.status,
+            summary=state.summary,
+            external_ref={"system": self.connector_id, "message_id": state.message_id, "chat_id": chat_id},
+            observed_at=state.observed_at,
+            metadata={
+                "target_binding_id": self.target_binding.binding_id,
+                "target_type": self.target_binding.target_type,
+                "message_id": state.message_id,
+                "message_exists": True,
+                "deleted": state.deleted,
+                "updated": state.updated,
+                "msg_type": state.msg_type,
+                "outcome_claim": "message_existence",
+            },
+        )
+
     def _validate_request(self, request: BusinessActionExecutionRequest) -> None:
         from hive.governance.operational_execution import OperationalExecutionError
 
@@ -136,6 +204,23 @@ class FeishuMessageConnector:
             raise OperationalExecutionError("Feishu message connector requires an opaque credential handle.")
         if not request.idempotency_key:
             raise OperationalExecutionError("Feishu message connector requires an idempotency key.")
+        _chat_id(self.target_binding)
+
+    def _validate_sync_request(self, request: ConnectorOutcomeSyncRequest) -> None:
+        from hive.governance.operational_execution import OperationalExecutionError
+
+        if self.target_binding.project_id != self.project_id or request.project_id != self.project_id:
+            raise OperationalExecutionError("Connector target binding project does not match outcome sync project.")
+        if self.target_binding.connector_id != self.connector_id or request.connector_id != self.connector_id:
+            raise OperationalExecutionError("Connector target binding does not match outcome sync connector.")
+        if self.target_binding.capability_id != FEISHU_MESSAGE_CAPABILITY_ID:
+            raise OperationalExecutionError("Connector target binding capability is not allowed for Feishu messages.")
+        if not self.target_binding.enabled:
+            raise OperationalExecutionError("Connector target binding is disabled.")
+        if request.target_binding_id != self.target_binding.binding_id:
+            raise OperationalExecutionError("Outcome sync target binding does not match connector binding.")
+        if request.credential_handle != self.target_binding.credential_ref or request.credential_handle is None:
+            raise OperationalExecutionError("Feishu message outcome sync requires an opaque credential handle.")
         _chat_id(self.target_binding)
 
 
@@ -177,6 +262,35 @@ class EnvFeishuMessageSender:
         return _DefaultFeishuMessageSendResult(
             message_id=message_id,
             request_id=response.headers.get("X-Request-Id") or response.headers.get("X-Tt-Logid"),
+        )
+
+    def get_message_state(self, *, message_id: str) -> FeishuMessageStateResult:
+        safe_message_id = message_id.strip()
+        if not safe_message_id:
+            raise FeishuMessageConnectorError("Feishu outcome sync requires an external message id.")
+        app_id = _required_env("FEISHU_APP_ID")
+        app_secret = _required_env("FEISHU_APP_SECRET")
+        with httpx.Client(base_url=self.base_url, timeout=self.timeout, trust_env=False) as client:
+            token = self._tenant_access_token(client=client, app_id=app_id, app_secret=app_secret)
+            response = client.get(
+                f"/open-apis/im/v1/messages/{safe_message_id}",
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            payload = _checked_feishu_response(response, operation="fetch Feishu message state")
+        item = _message_item(payload, message_id=safe_message_id)
+        deleted = bool(item.get("deleted"))
+        updated = bool(item.get("updated"))
+        status = "deleted" if deleted else "message_exists"
+        summary = "Feishu message was deleted." if deleted else "Feishu message exists in the bound chat."
+        return _DefaultFeishuMessageStateResult(
+            message_id=_required_item_str(item, "message_id"),
+            chat_id=_optional_item_str(item, "chat_id"),
+            status=status,
+            summary=summary,
+            observed_at=_feishu_message_observed_at(item),
+            deleted=deleted,
+            updated=updated,
+            msg_type=_optional_item_str(item, "msg_type"),
         )
 
     def _tenant_access_token(self, *, client: httpx.Client, app_id: str, app_secret: str) -> str:
@@ -230,6 +344,59 @@ def _chat_id(target_binding: ConnectorTargetBinding) -> str:
 
         raise OperationalExecutionError("Feishu message target binding requires target_ref.chat_id.")
     return value.strip()
+
+
+def _required_external_message_id(external_ref: Mapping[str, object]) -> str:
+    value = external_ref.get("message_id")
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    from hive.governance.operational_execution import OperationalExecutionError
+
+    raise OperationalExecutionError("Feishu message outcome sync requires external_ref.message_id.")
+
+
+def _message_item(payload: Mapping[str, object], *, message_id: str) -> Mapping[str, object]:
+    data = payload.get("data")
+    if not isinstance(data, Mapping):
+        raise FeishuMessageConnectorError("Feishu message state response did not include data.")
+    items = data.get("items")
+    if not isinstance(items, list) or not items:
+        raise FeishuMessageConnectorError("Feishu message state response did not include a message item.")
+    for item in items:
+        if not isinstance(item, Mapping):
+            continue
+        raw_message_id = item.get("message_id")
+        if raw_message_id == message_id:
+            return cast(Mapping[str, object], item)
+    first = items[0]
+    if isinstance(first, Mapping):
+        return cast(Mapping[str, object], first)
+    raise FeishuMessageConnectorError("Feishu message state response included a malformed message item.")
+
+
+def _required_item_str(item: Mapping[str, object], key: str) -> str:
+    value = item.get(key)
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    raise FeishuMessageConnectorError(f"Feishu message state response did not include {key}.")
+
+
+def _optional_item_str(item: Mapping[str, object], key: str) -> str | None:
+    value = item.get(key)
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return None
+
+
+def _feishu_message_observed_at(item: Mapping[str, object]) -> datetime:
+    value = _optional_item_str(item, "update_time") or _optional_item_str(item, "create_time")
+    if value is None:
+        return datetime.now(UTC)
+    try:
+        timestamp_ms = int(value)
+    except ValueError:
+        return datetime.now(UTC)
+    return datetime.fromtimestamp(timestamp_ms / 1000, tz=UTC)
 
 
 def _render_message_text(request: BusinessActionExecutionRequest) -> str:
