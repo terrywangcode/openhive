@@ -269,6 +269,46 @@ def test_resolve_operational_signal_pack_runs_legacy_revision_uses_canonical_whe
     assert target == "0051_signal_pack_runs"
 
 
+def test_resolve_operational_pack_installations_legacy_revision_uses_canonical_when_schema_matches() -> None:
+    sync_connection = object()
+    inspector = MagicMock()
+    inspector.has_table.return_value = True
+    inspector.get_columns.return_value = [
+        {"name": "id"},
+        {"name": "project_id"},
+        {"name": "pack_id"},
+        {"name": "version"},
+        {"name": "source"},
+        {"name": "display_name"},
+        {"name": "config"},
+        {"name": "installed_by"},
+        {"name": "installed_at"},
+        {"name": "enabled"},
+    ]
+    inspector.get_indexes.return_value = [
+        {"name": "idx_operational_pack_installations_project_enabled"},
+        {"name": "idx_operational_pack_installations_project_source"},
+    ]
+
+    with patch("hive.db.migration_runner.sa.inspect", return_value=inspector):
+        target = _resolve_legacy_revision_target(sync_connection, "0052_operational_pack_installations")
+
+    assert target == "0052_op_pack_installs"
+
+
+def test_resolve_operational_pack_installations_legacy_revision_falls_back_when_schema_is_incomplete() -> None:
+    sync_connection = object()
+    inspector = MagicMock()
+    inspector.has_table.return_value = True
+    inspector.get_columns.return_value = [{"name": "id"}, {"name": "project_id"}]
+    inspector.get_indexes.return_value = []
+
+    with patch("hive.db.migration_runner.sa.inspect", return_value=inspector):
+        target = _resolve_legacy_revision_target(sync_connection, "0052_operational_pack_installations")
+
+    assert target == "0051_signal_pack_runs"
+
+
 def test_repair_legacy_revision_aliases_updates_alembic_version() -> None:
     execute_result = [("0038_post_run_review_candidate_lifecycle",)]
     executed_statements: list[tuple[str, dict[str, str] | None]] = []

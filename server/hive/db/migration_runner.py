@@ -127,6 +127,35 @@ _LEGACY_REVISION_REPAIRS: dict[str, _LegacyRevisionRepair] = {
             ),
         ),
     ),
+    "0052_operational_pack_installations": _LegacyRevisionRepair(
+        canonical_revision="0052_op_pack_installs",
+        fallback_revision="0051_signal_pack_runs",
+        required_schemas=(
+            _RequiredSchema(
+                table_name="operational_pack_installations",
+                required_columns=frozenset(
+                    {
+                        "id",
+                        "project_id",
+                        "pack_id",
+                        "version",
+                        "source",
+                        "display_name",
+                        "config",
+                        "installed_by",
+                        "installed_at",
+                        "enabled",
+                    }
+                ),
+                required_indexes=frozenset(
+                    {
+                        "idx_operational_pack_installations_project_enabled",
+                        "idx_operational_pack_installations_project_source",
+                    }
+                ),
+            ),
+        ),
+    ),
 }
 
 
