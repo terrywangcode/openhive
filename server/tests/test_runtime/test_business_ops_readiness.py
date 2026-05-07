@@ -298,6 +298,24 @@ def test_outcome_sync_lane_reports_live_proof_artifact(tmp_path: Path) -> None:
     assert "om_safe_message" not in rendered
 
 
+def test_market_intelligence_fixture_lane_reports_live_proof_artifact(tmp_path: Path) -> None:
+    artifact = tmp_path / "market-intelligence-fixture.json"
+    artifact.write_text(
+        '{"proof_lane_id": "market_intelligence_fixture", "status": "succeeded"}',
+        encoding="utf-8",
+    )
+
+    readiness = business_ops_readiness.evaluate_readiness(
+        env={},
+        lane_ids=["market_intelligence_fixture"],
+        artifacts_root=tmp_path,
+    )
+
+    assert readiness[0].status == "ready"
+    assert readiness[0].proof_level == "live_proven"
+    assert readiness[0].artifact_path is not None
+
+
 def test_unknown_lane_fails_loudly() -> None:
     try:
         business_ops_readiness.evaluate_readiness(env={}, lane_ids=["missing_lane"])

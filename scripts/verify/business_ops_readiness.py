@@ -159,6 +159,15 @@ PROOF_LANES: tuple[ProofLane, ...] = (
         ),
         blocker_label="no authorized source feed or publish target",
     ),
+    ProofLane(
+        lane_id="market_intelligence_fixture",
+        title="Market Intelligence Fixture Proof",
+        live_goal=(
+            "fixture market source creates governed report/publish proposals and a synced fixture publish outcome"
+        ),
+        required_env=(),
+        blocker_label="deterministic fixture market-intelligence proof is runnable without external environment",
+    ),
 )
 
 _PROOF_ARTIFACT_FILES: Mapping[str, tuple[str, ...]] = {
@@ -168,6 +177,7 @@ _PROOF_ARTIFACT_FILES: Mapping[str, tuple[str, ...]] = {
     "external_writeback": ("feishu-writeback.json",),
     "outcome_sync": ("feishu-outcome-sync.json",),
     "work_run_artifact": ("work-run-artifact.json",),
+    "market_intelligence_fixture": ("market-intelligence-fixture.json",),
 }
 _AUTH_ENV_GROUPS: Mapping[str, tuple[tuple[str, ...], ...]] = {
     "work_run_artifact": (
