@@ -27,12 +27,19 @@ ARG NO_PROXY
 ARG CODEX_CLI_VERSION=0.121.0
 ARG TARGETARCH
 
-RUN npm install -g --include=optional "@openai/codex@${CODEX_CLI_VERSION}" \
-    && case "${TARGETARCH:-$(dpkg --print-architecture)}" in \
-        amd64|x64) npm install --prefix /usr/local/lib/node_modules/@openai/codex --include=optional "@openai/codex-linux-x64@${CODEX_CLI_VERSION}" ;; \
-        arm64|aarch64) npm install --prefix /usr/local/lib/node_modules/@openai/codex --include=optional "@openai/codex-linux-arm64@${CODEX_CLI_VERSION}" ;; \
+RUN case "${TARGETARCH:-$(dpkg --print-architecture)}" in \
+        amd64|x64) CODEX_NATIVE_ALIAS="@openai/codex-linux-x64"; CODEX_NATIVE_PACKAGE="@openai/codex@${CODEX_CLI_VERSION}-linux-x64" ;; \
+        arm64|aarch64) CODEX_NATIVE_ALIAS="@openai/codex-linux-arm64"; CODEX_NATIVE_PACKAGE="@openai/codex@${CODEX_CLI_VERSION}-linux-arm64" ;; \
         *) echo "Unsupported Codex CLI target architecture: ${TARGETARCH:-unknown}" && exit 1 ;; \
     esac \
+    && npm install -g --include=optional "@openai/codex@${CODEX_CLI_VERSION}" "${CODEX_NATIVE_ALIAS}@npm:${CODEX_NATIVE_PACKAGE}" \
+    && CODEX_GLOBAL_ROOT="$(npm root -g)" \
+    && CODEX_NATIVE_NAME="${CODEX_NATIVE_ALIAS#@openai/}" \
+    && mkdir -p "${CODEX_GLOBAL_ROOT}/@openai/codex/node_modules/@openai" \
+    && if [ ! -e "${CODEX_GLOBAL_ROOT}/@openai/codex/node_modules/@openai/${CODEX_NATIVE_NAME}" ]; then \
+        ln -s "${CODEX_GLOBAL_ROOT}/@openai/${CODEX_NATIVE_NAME}" \
+            "${CODEX_GLOBAL_ROOT}/@openai/codex/node_modules/@openai/${CODEX_NATIVE_NAME}"; \
+    fi \
     && codex --version
 
 # ── Stage 3: runtime ────────────────────────────────────────────────────────
@@ -53,8 +60,8 @@ RUN apt-get update \
 
 COPY --from=builder /app/.venv /app/.venv
 COPY --from=codex-builder /usr/local/bin/node /usr/local/bin/node
-COPY --from=codex-builder /usr/local/bin/codex /usr/local/bin/codex
 COPY --from=codex-builder /usr/local/lib/node_modules/@openai /usr/local/lib/node_modules/@openai
+RUN ln -sf /usr/local/lib/node_modules/@openai/codex/bin/codex.js /usr/local/bin/codex
 COPY server/hive ./hive
 COPY server/skills ./skills
 COPY packages ./packages
