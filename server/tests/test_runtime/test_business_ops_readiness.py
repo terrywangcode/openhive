@@ -400,6 +400,31 @@ def test_customer_signal_triage_live_lane_reports_live_proof_artifact(tmp_path: 
     assert "feishu.base.record:target" not in rendered
 
 
+def test_policy_monitor_live_lane_reports_live_proof_artifact(tmp_path: Path) -> None:
+    artifact = tmp_path / "policy-monitor-live.json"
+    artifact.write_text(
+        '{"proof_lane_id": "policy_monitor", "status": "succeeded"}',
+        encoding="utf-8",
+    )
+
+    readiness = business_ops_readiness.evaluate_readiness(
+        env={
+            "BUSINESS_OPS_POLICY_SOURCE_FIXTURE_OR_FEED": "feishu.group_message.source:binding",
+            "BUSINESS_OPS_POLICY_TEST_PROJECT_ID": "project_1",
+            "BUSINESS_OPS_POLICY_OUTPUT_TARGET": "feishu.base.record:target",
+        },
+        lane_ids=["policy_monitor"],
+        artifacts_root=tmp_path,
+    )
+
+    rendered = business_ops_readiness.readiness_to_json(readiness)
+    assert readiness[0].status == "ready"
+    assert readiness[0].proof_level == "live_proven"
+    assert readiness[0].artifact_path is not None
+    assert "feishu.group_message.source:binding" not in rendered
+    assert "feishu.base.record:target" not in rendered
+
+
 def test_unknown_lane_fails_loudly() -> None:
     try:
         business_ops_readiness.evaluate_readiness(env={}, lane_ids=["missing_lane"])

@@ -171,6 +171,17 @@ PROOF_LANES: tuple[ProofLane, ...] = (
         blocker_label="no authorized customer source feed or lifecycle target",
     ),
     ProofLane(
+        lane_id="policy_monitor",
+        title="Policy Monitor Pack Live Proof",
+        live_goal="authorized policy-update source feed creates an approved governed review and synced outcome",
+        required_env=(
+            "BUSINESS_OPS_POLICY_SOURCE_FIXTURE_OR_FEED",
+            "BUSINESS_OPS_POLICY_TEST_PROJECT_ID",
+            "BUSINESS_OPS_POLICY_OUTPUT_TARGET",
+        ),
+        blocker_label="no authorized policy source feed or lifecycle target",
+    ),
+    ProofLane(
         lane_id="market_intelligence_fixture",
         title="Market Intelligence Fixture Proof",
         live_goal=(
@@ -192,6 +203,7 @@ _PROOF_ARTIFACT_FILES: Mapping[str, tuple[str, ...]] = {
     "work_run_artifact": ("work-run-artifact.json",),
     "market_intelligence": ("market-intelligence-live.json",),
     "customer_signal_triage": ("customer-signal-triage-live.json",),
+    "policy_monitor": ("policy-monitor-live.json",),
     "market_intelligence_fixture": ("market-intelligence-fixture.json",),
 }
 _AUTH_ENV_GROUPS: Mapping[str, tuple[tuple[str, ...], ...]] = {
