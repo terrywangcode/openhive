@@ -29,6 +29,10 @@ if str(REPO_ROOT) not in sys.path:
 if str(SERVER_ROOT) not in sys.path:
     sys.path.insert(1, str(SERVER_ROOT))
 
+from scripts.demo.business_ops_feishu_base_live_harness import (  # noqa: E402
+    safe_external_ref_for_artifact,
+    safe_sync_item_for_artifact,
+)
 from scripts.demo.run_business_ops_feishu_writeback_proof import _update_proof_env  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine  # noqa: E402
 
@@ -269,10 +273,10 @@ async def run_feishu_base_closed_loop_proof(*, output: Path, proof_env: Path, mi
             "outcome_id": sync_item.outcome_id,
             "outcome_status": outcome.get("status"),
             "outcome_sync_status": outcome.get("sync_status"),
-            "external_ref": outcome.get("external_ref"),
+            "external_ref": safe_external_ref_for_artifact(outcome.get("external_ref")),
             "connector_id": FEISHU_BASE_RECORD_CONNECTOR_ID,
             "loop_pack_runs": [asdict(item) for item in loop_result.pack_runs],
-            "outcome_sync": asdict(sync_item),
+            "outcome_sync": safe_sync_item_for_artifact(sync_item),
             "audit_event_types": [
                 str(item.get("event_type")) for item in [*proposal_audit_events, *execution_audit_events]
             ],

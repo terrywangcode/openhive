@@ -285,10 +285,10 @@ async def run_single_signal_feishu_base_live_proof(
             "outcome_id": sync_item.outcome_id,
             "outcome_status": outcome.get("status"),
             "outcome_sync_status": outcome.get("sync_status"),
-            "external_ref": _safe_external_ref(outcome.get("external_ref")),
+            "external_ref": safe_external_ref_for_artifact(outcome.get("external_ref")),
             "connector_id": FEISHU_BASE_RECORD_CONNECTOR_ID,
             "loop_pack_runs": [asdict(item) for item in loop_result.pack_runs],
-            "outcome_sync": _safe_sync_item(sync_item),
+            "outcome_sync": safe_sync_item_for_artifact(sync_item),
             "audit_event_types": [
                 str(item.get("event_type")) for item in [*proposal_audit_events, *execution_audit_events]
             ],
@@ -388,7 +388,9 @@ def _payload_action_type(metadata: object) -> object:
     return action.get("type")
 
 
-def _safe_external_ref(value: object) -> dict[str, object] | None:
+def safe_external_ref_for_artifact(value: object) -> dict[str, object] | None:
+    """Keep only safe external identifiers in committed proof-shaped artifacts."""
+
     if not isinstance(value, dict):
         return None
     safe: dict[str, object] = {}
@@ -399,9 +401,11 @@ def _safe_external_ref(value: object) -> dict[str, object] | None:
     return safe
 
 
-def _safe_sync_item(value: object) -> dict[str, object]:
+def safe_sync_item_for_artifact(value: object) -> dict[str, object]:
+    """Redact connector-specific target identifiers from outcome sync artifacts."""
+
     data = asdict(value)
-    data["external_ref"] = _safe_external_ref(data.get("external_ref"))
+    data["external_ref"] = safe_external_ref_for_artifact(data.get("external_ref"))
     return data
 
 
