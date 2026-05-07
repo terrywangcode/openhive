@@ -244,6 +244,14 @@ from hive.governance.operational_outcomes import (
 from hive.governance.operational_outcomes import (
     OperationalOutcomeRecordRequest as GovernanceOutcomeRecordRequest,
 )
+from hive.governance.operational_packs import (
+    OperationalPackInstallationError,
+    OperationalPackInstallationStore,
+    OperationalPackInstallationUpdate,
+)
+from hive.governance.operational_packs import (
+    OperationalPackInstallRequest as GovernanceOperationalPackInstallRequest,
+)
 from hive.governance.operational_policy import approval_policy_from_project_config
 from hive.governance.operational_store import OperationalActionStore
 from hive.governance.post_run_review import (
@@ -951,9 +959,47 @@ class OperationalActionPackSetting(BaseModel):
 
     pack_id: str
     display_name: str
+    version: str | None = None
+    source: str = "builtin"
+    installed: bool = False
     enabled: bool
     rule_count: int
     sample_signal_count: int
+
+
+class OperationalPackInstallRequest(BaseModel):
+    """Install or update one operational action pack for a project."""
+
+    pack_id: str = Field(min_length=1, max_length=128)
+    version: str | None = Field(default=None, max_length=64)
+    source: Literal["builtin", "project-local"] = "builtin"
+    config: JsonMap = Field(default_factory=dict)
+    enabled: bool = True
+
+
+class OperationalPackInstallationRecord(BaseModel):
+    """Project-scoped operational action pack installation record."""
+
+    installation_id: str
+    project_id: str
+    pack_id: str
+    display_name: str
+    version: str
+    source: str
+    config: JsonMap = Field(default_factory=dict)
+    installed_by: str | None = None
+    installed_at: datetime
+    enabled: bool = True
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class OperationalPackInstallationUpdateRequest(BaseModel):
+    """Patch one installed operational action pack."""
+
+    version: str | None = Field(default=None, max_length=64)
+    config: JsonMap | None = None
+    enabled: bool | None = None
 
 
 class OperationalActionPolicySetting(BaseModel):
@@ -1669,6 +1715,23 @@ def _serialize_source_binding_row(row: Mapping[str, object]) -> SourceBindingRec
     )
 
 
+def _serialize_operational_pack_installation_row(row: Mapping[str, object]) -> OperationalPackInstallationRecord:
+    return OperationalPackInstallationRecord(
+        installation_id=str(row.get("id") or ""),
+        project_id=str(row.get("project_id") or ""),
+        pack_id=str(row.get("pack_id") or ""),
+        display_name=str(row.get("display_name") or ""),
+        version=str(row.get("version") or ""),
+        source=str(row.get("source") or "builtin"),
+        config=_serialize_optional_json_map(row.get("config")) or {},
+        installed_by=cast(str | None, row.get("installed_by")),
+        installed_at=_row_datetime(row, "installed_at"),
+        enabled=bool(row.get("enabled")),
+        created_at=_row_optional_datetime(row, "created_at"),
+        updated_at=_row_optional_datetime(row, "updated_at"),
+    )
+
+
 def _validate_source_binding_pack_ids(pack_ids: Sequence[str]) -> None:
     available_pack_ids = set(list_operational_pack_ids())
     unknown = sorted(pack_id for pack_id in pack_ids if pack_id not in available_pack_ids)
@@ -1806,7 +1869,11 @@ def _serialize_legacy_operational_change_row(row: Mapping[str, object]) -> Opera
         subject=cast(JsonMap, metadata.finding.subject.model_dump(mode="json")),
         status="open" if status == "pending" else status,
         evidence=cast(JsonMap, metadata.evidence_packet.model_dump(mode="json")),
-        source_pack_id=cast(str | None, metadata.proposed_action.payload.get("demo_pack_id")),
+        source_pack_id=cast(
+            str | None,
+            metadata.proposed_action.payload.get("operational_pack_id")
+            or metadata.proposed_action.payload.get("demo_pack_id"),
+        ),
         rule_id=metadata.finding.type,
         metadata={"proposal_schema": metadata.proposal_schema},
         created_at=_row_datetime(row, "created_at"),
@@ -3065,6 +3132,19 @@ def _build_source_binding_store(*, project_id: str, session: AsyncSession) -> So
         yield session
 
     return SourceBindingStore(ScopedDB(scope, _session_factory))
+
+
+def _build_operational_pack_installation_store(
+    *,
+    project_id: str,
+    session: AsyncSession,
+) -> OperationalPackInstallationStore:
+    @asynccontextmanager
+    async def _session_factory():
+        yield session
+
+    scope = AgentScope(project_id=project_id, agent_id=f"gateway:operational-packs:{project_id}")
+    return OperationalPackInstallationStore(ScopedDB(scope, _session_factory))
 
 
 def _build_project_entity_registry(*, project_id: str, session: AsyncSession) -> ProjectEntityRegistry:
@@ -4703,10 +4783,24 @@ def _enforce_operational_action_review_policy(
 def _build_operational_action_settings_response(
     project_config: Mapping[str, object],
     *,
+    pack_installations: Sequence[Mapping[str, object]] = (),
     target_bindings: Sequence[ConnectorTargetBinding] | None = None,
     registry: ConnectorRegistry | None = None,
 ) -> ProjectOperationalActionSettingsInfo:
-    enabled_pack_ids = _enabled_operational_pack_ids(project_config)
+    installed_by_pack = {
+        str(row.get("pack_id")): row
+        for row in pack_installations
+        if isinstance(row.get("pack_id"), str) and str(row.get("pack_id")).strip()
+    }
+    enabled_pack_ids = (
+        {
+            pack_id
+            for pack_id, row in installed_by_pack.items()
+            if row.get("enabled") is True
+        }
+        if installed_by_pack
+        else _enabled_operational_pack_ids(project_config)
+    )
     policy = _operational_policy_setting(
         project_config,
         target_bindings=target_bindings,
@@ -4715,10 +4809,14 @@ def _build_operational_action_settings_response(
     packs: list[OperationalActionPackSetting] = []
     for pack_id in list_operational_pack_ids():
         pack = load_operational_pack(pack_id)
+        installed_row = installed_by_pack.get(pack.id)
         packs.append(
             OperationalActionPackSetting(
                 pack_id=pack.id,
                 display_name=pack.display_name,
+                version=str(installed_row.get("version") or pack.version) if installed_row else pack.version,
+                source=str(installed_row.get("source") or "builtin") if installed_row else "builtin",
+                installed=installed_row is not None,
                 enabled=pack.id in enabled_pack_ids,
                 rule_count=len(pack.rules),
                 sample_signal_count=_operational_pack_sample_signal_count(pack_id),
@@ -8447,12 +8545,93 @@ async def get_project_operational_action_settings(
     except ConfigError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     store = _build_connector_installation_store(project_id=project_id, session=session)
+    pack_store = _build_operational_pack_installation_store(project_id=project_id, session=session)
     target_bindings = await store.list_target_bindings()
+    pack_installations = await pack_store.list_installations()
     return _build_operational_action_settings_response(
         project_config,
+        pack_installations=pack_installations,
         target_bindings=target_bindings,
         registry=store.registry,
     )
+
+
+@router.post(
+    "/{project_id}/operational-action-packs/installations",
+    response_model=OperationalPackInstallationRecord,
+    status_code=201,
+)
+async def install_project_operational_action_pack(
+    project_id: str,
+    request: OperationalPackInstallRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Install or upsert one project-scoped operational action pack. Admin-only."""
+    await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Project operational action pack installation",
+    )
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Only admins may install operational action packs")
+    store = _build_operational_pack_installation_store(project_id=project_id, session=session)
+    try:
+        row = await store.install_pack(
+            GovernanceOperationalPackInstallRequest(
+                pack_id=request.pack_id,
+                version=request.version,
+                source=request.source,
+                config=request.config,
+                installed_by=str(current_user.get("user_id") or ""),
+                enabled=request.enabled,
+            )
+        )
+    except OperationalPackInstallationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await session.commit()
+    return _serialize_operational_pack_installation_row(row)
+
+
+@router.patch(
+    "/{project_id}/operational-action-packs/installations/{pack_id}",
+    response_model=OperationalPackInstallationRecord,
+)
+async def update_project_operational_action_pack_installation(
+    project_id: str,
+    pack_id: str,
+    request: OperationalPackInstallationUpdateRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Update one project-scoped operational action pack installation. Admin-only."""
+    await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Project operational action pack installation update",
+    )
+    if current_user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Only admins may update operational action packs")
+    store = _build_operational_pack_installation_store(project_id=project_id, session=session)
+    try:
+        row = await store.update_pack(
+            pack_id,
+            OperationalPackInstallationUpdate(
+                version=request.version,
+                config=request.config,
+                enabled=request.enabled,
+            ),
+        )
+    except OperationalPackInstallationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if row is None:
+        raise HTTPException(status_code=404, detail="Operational action pack is not installed.")
+    await session.commit()
+    return _serialize_operational_pack_installation_row(row)
 
 
 @router.put("/{project_id}/operational-action-settings", response_model=ProjectOperationalActionSettingsInfo)
@@ -8485,6 +8664,16 @@ async def update_project_operational_action_settings(
     payload = _serialize_operational_action_settings_update(request, existing_config=project_config)
     project_config["operational_actions"] = payload
 
+    pack_store = _build_operational_pack_installation_store(project_id=project_id, session=session)
+    for pack_id in list_operational_pack_ids():
+        await pack_store.install_pack(
+            GovernanceOperationalPackInstallRequest(
+                pack_id=pack_id,
+                installed_by=str(current_user.get("user_id") or ""),
+                enabled=pack_id in set(request.enabled_pack_ids),
+            )
+        )
+
     project_dir = workspace / project_id
     project_dir.mkdir(parents=True, exist_ok=True)
     (project_dir / "config.yaml").write_text(
@@ -8502,8 +8691,10 @@ async def update_project_operational_action_settings(
 
     store = _build_connector_installation_store(project_id=project_id, session=session)
     target_bindings = await store.list_target_bindings()
+    pack_installations = await pack_store.list_installations()
     return _build_operational_action_settings_response(
         project_config,
+        pack_installations=pack_installations,
         target_bindings=target_bindings,
         registry=store.registry,
     )

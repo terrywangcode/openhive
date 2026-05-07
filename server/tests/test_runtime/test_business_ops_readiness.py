@@ -455,6 +455,23 @@ def test_policy_monitor_live_lane_reports_live_proof_artifact(tmp_path: Path) ->
     assert "feishu.base.record:target" not in rendered
 
 
+def test_non_feishu_expansion_lanes_are_blocked_until_live_env_exists(tmp_path: Path) -> None:
+    readiness = business_ops_readiness.evaluate_readiness(
+        env={},
+        lane_ids=["dingtalk_source_ingestion", "gmail_source_ingestion", "crm_writeback", "social_source_feed"],
+        artifacts_root=tmp_path,
+    )
+
+    assert {item.lane_id for item in readiness} == {
+        "dingtalk_source_ingestion",
+        "gmail_source_ingestion",
+        "crm_writeback",
+        "social_source_feed",
+    }
+    assert all(item.status == "blocked_by_environment" for item in readiness)
+    assert all(item.proof_level == "blocked_by_environment" for item in readiness)
+
+
 def test_unknown_lane_fails_loudly() -> None:
     try:
         business_ops_readiness.evaluate_readiness(env={}, lane_ids=["missing_lane"])

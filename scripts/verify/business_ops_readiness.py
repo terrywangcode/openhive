@@ -193,6 +193,51 @@ PROOF_LANES: tuple[ProofLane, ...] = (
         required_env=(),
         blocker_label="deterministic fixture market-intelligence proof is runnable without external environment",
     ),
+    ProofLane(
+        lane_id="dingtalk_source_ingestion",
+        title="DingTalk Source Ingestion Proof",
+        live_goal="real DingTalk group messages create normalized signals and pack-owned proposals",
+        required_env=(
+            "DINGTALK_APP_KEY",
+            "DINGTALK_APP_SECRET",
+            "BUSINESS_OPS_DINGTALK_TEST_PROJECT_ID",
+            "BUSINESS_OPS_DINGTALK_TEST_GROUP_ID",
+        ),
+        blocker_label="no DingTalk source connector live proof environment",
+    ),
+    ProofLane(
+        lane_id="gmail_source_ingestion",
+        title="Gmail Source Ingestion Proof",
+        live_goal="authorized Gmail threads create normalized signals without leaking mailbox credentials",
+        required_env=(
+            "GMAIL_CONNECTOR_CREDENTIAL_HANDLE",
+            "BUSINESS_OPS_GMAIL_TEST_PROJECT_ID",
+            "BUSINESS_OPS_GMAIL_TEST_THREAD_ID",
+        ),
+        blocker_label="no Gmail source connector live proof environment",
+    ),
+    ProofLane(
+        lane_id="crm_writeback",
+        title="CRM Writeback Proof",
+        live_goal="approved action writes to a CRM/task system with idempotency, audit, and outcome sync",
+        required_env=(
+            "BUSINESS_OPS_CRM_CONNECTOR_ID",
+            "BUSINESS_OPS_CRM_TARGET_BINDING_ID",
+            "BUSINESS_OPS_CRM_TEST_PROJECT_ID",
+        ),
+        blocker_label="no CRM target connector live proof environment",
+    ),
+    ProofLane(
+        lane_id="social_source_feed",
+        title="Social / Review Source Feed Proof",
+        live_goal="authorized social or review data feed creates normalized signals for market-intelligence packs",
+        required_env=(
+            "BUSINESS_OPS_SOCIAL_SOURCE_CONNECTOR_ID",
+            "BUSINESS_OPS_SOCIAL_SOURCE_BINDING_ID",
+            "BUSINESS_OPS_SOCIAL_TEST_PROJECT_ID",
+        ),
+        blocker_label="no authorized social/review source feed proof environment",
+    ),
 )
 
 _PROOF_ARTIFACT_FILES: Mapping[str, tuple[str, ...]] = {

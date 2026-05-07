@@ -120,6 +120,7 @@ def test_project_connectors_lists_registry_and_scoped_bindings() -> None:
         "fixture.publish",
         "fixture.source",
         LOCAL_RECORD_CONNECTOR_ID,
+        "openhive.schedule.trigger",
     ]
     assert payload["installations"] == [
         {

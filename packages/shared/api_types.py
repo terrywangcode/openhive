@@ -615,9 +615,47 @@ class OperationalActionPackSetting(BaseModel):
 
     pack_id: str
     display_name: str
+    version: str | None = None
+    source: str = "builtin"
+    installed: bool = False
     enabled: bool
     rule_count: int
     sample_signal_count: int
+
+
+class OperationalPackInstallRequest(BaseModel):
+    """Install or update one operational action pack for a project."""
+
+    pack_id: str = Field(min_length=1, max_length=128)
+    version: str | None = Field(default=None, max_length=64)
+    source: Literal["builtin", "project-local"] = "builtin"
+    config: JsonMap = Field(default_factory=dict)
+    enabled: bool = True
+
+
+class OperationalPackInstallationRecord(BaseModel):
+    """Project-scoped operational action pack installation record."""
+
+    installation_id: str
+    project_id: str
+    pack_id: str
+    display_name: str
+    version: str
+    source: str
+    config: JsonMap = Field(default_factory=dict)
+    installed_by: str | None = None
+    installed_at: datetime
+    enabled: bool = True
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class OperationalPackInstallationUpdateRequest(BaseModel):
+    """Patch one installed operational action pack."""
+
+    version: str | None = Field(default=None, max_length=64)
+    config: JsonMap | None = None
+    enabled: bool | None = None
 
 
 class OperationalActionPolicySetting(BaseModel):

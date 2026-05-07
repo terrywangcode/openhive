@@ -117,6 +117,15 @@ export function ProjectOperationalActionSettingsSection({
                     samples: pack.sample_signal_count,
                   })}
                 </span>
+                <span className="mt-2 block text-xs font-medium uppercase tracking-[0.08em] text-[var(--text-tertiary)]">
+                  {t("projectSettings.operationalActions.packLifecycle", {
+                    state: pack.installed
+                      ? t("projectSettings.operationalActions.packInstalled")
+                      : t("projectSettings.operationalActions.packCatalog"),
+                    source: pack.source ?? "builtin",
+                    version: pack.version ?? "catalog",
+                  })}
+                </span>
               </CheckboxCard>
             ))}
           </div>

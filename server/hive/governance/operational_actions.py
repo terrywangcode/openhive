@@ -649,7 +649,10 @@ class OperationalActionRuleProcessor:
                     duplicate_for_signal = True
                     continue
                 metadata = build_operational_action_metadata(pack=pack, rule=rule, signal=signal)
-                change_id = await self._create_pending_business_action(metadata)
+                change_id = await self._create_pending_business_action(
+                    metadata,
+                    approval_policy=self.approval_policy,
+                )
                 generated_ids.append(change_id)
                 existing_keys.add(dedupe_key)
             await self.db.update_one(
@@ -699,6 +702,7 @@ class OperationalActionRuleProcessor:
         processed_ids: set[int] = set()
         duplicate_ids: set[int] = set()
         pending_signal_ids = {_required_int(signal.get("id"), "signal id") for signal in signals}
+        pack_approval_policy = self.approval_policy or _approval_policy_from_pack_defaults(pack)
 
         for rule in pack.rules:
             if rule.rule_type in _SINGLE_SIGNAL_RULE_TYPES:
@@ -718,7 +722,12 @@ class OperationalActionRuleProcessor:
                         signals=[signal],
                         entity_match=_first_rule_entity_match(rule, entity_matches),
                     )
-                    generated_ids.append(await self._create_pending_business_action(metadata))
+                    generated_ids.append(
+                        await self._create_pending_business_action(
+                            metadata,
+                            approval_policy=pack_approval_policy,
+                        )
+                    )
                     existing_keys.add(dedupe_key)
                     processed_ids.add(signal_id)
             elif rule.rule_type == "dedupe_suppression":
@@ -756,7 +765,12 @@ class OperationalActionRuleProcessor:
                             }
                         },
                     )
-                    generated_ids.append(await self._create_pending_business_action(metadata))
+                    generated_ids.append(
+                        await self._create_pending_business_action(
+                            metadata,
+                            approval_policy=pack_approval_policy,
+                        )
+                    )
                     suppression_records.append(
                         DedupeSuppressionRecord(
                             pack_id=pack.id,
@@ -788,7 +802,12 @@ class OperationalActionRuleProcessor:
                         signals=matched_signals,
                         entity_match=match_group.entity_match,
                     )
-                    generated_ids.append(await self._create_pending_business_action(metadata))
+                    generated_ids.append(
+                        await self._create_pending_business_action(
+                            metadata,
+                            approval_policy=pack_approval_policy,
+                        )
+                    )
                     existing_keys.add(dedupe_key)
                     if rule.aggregate and rule.aggregate.mark_matched_signals_processed:
                         processed_ids.update(signal_ids)
@@ -824,7 +843,12 @@ class OperationalActionRuleProcessor:
                             }
                         },
                     )
-                    generated_ids.append(await self._create_pending_business_action(metadata))
+                    generated_ids.append(
+                        await self._create_pending_business_action(
+                            metadata,
+                            approval_policy=pack_approval_policy,
+                        )
+                    )
                     existing_keys.add(dedupe_key)
                     if rule.trend and rule.trend.mark_current_signals_processed:
                         processed_ids.update(pending_current_ids)
@@ -846,7 +870,12 @@ class OperationalActionRuleProcessor:
             skipped_duplicate_signal_ids=tuple(sorted(duplicate_ids)),
         )
 
-    async def _create_pending_business_action(self, metadata: OperationalActionMetadata) -> int:
+    async def _create_pending_business_action(
+        self,
+        metadata: OperationalActionMetadata,
+        *,
+        approval_policy: ApprovalPolicy | None,
+    ) -> int:
         change = await self.db.insert(
             "agent_changes",
             agent_id=f"keeper:{self.project_id}",
@@ -867,7 +896,7 @@ class OperationalActionRuleProcessor:
             change_id=change_id,
             metadata=metadata.to_json_map(),
             status="pending",
-            approval_policy=self.approval_policy,
+            approval_policy=approval_policy,
         )
         return change_id
 
@@ -906,6 +935,14 @@ def _dedupe_keys_from_changes(rows: Iterable[Mapping[str, object]]) -> set[str]:
         if pack_id:
             keys.add(_dedupe_key(pack_id, rule_id, signal_ids))
     return keys
+
+
+def _approval_policy_from_pack_defaults(pack: OperationalPackConfig) -> ApprovalPolicy:
+    return ApprovalPolicy(
+        approval_required=True,
+        required_role=pack.approval_defaults.required_role or "pm",
+        external_write_requires_approval=pack.approval_defaults.external_write_requires_approval,
+    )
 
 
 def build_operational_action_metadata(

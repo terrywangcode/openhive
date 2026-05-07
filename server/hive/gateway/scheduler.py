@@ -11,6 +11,7 @@ tasks by waking Keeper with the resolved prompt.
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol, cast
@@ -21,13 +22,22 @@ from apscheduler.triggers.cron import CronTrigger
 
 from hive.agent.ai_settings import llm_config_from_effective_settings, resolve_keeper_ai_settings
 from hive.agent.config import AgentConfig, build_keeper_config
+from hive.agent.scope import AgentScope
 from hive.config import load_project_config
+from hive.connectors.composition import build_default_connector_registry
+from hive.connectors.source import NormalizedSignalIngestionService, SourceBindingStore
 from hive.db import queries
+from hive.db.scoped import ScopedDB
 from hive.errors import NotFoundError
 from hive.runtime_workspace import default_projects_root
 from hive.tracing import clear_trace_id, generate_trace_id, get_trace_id, set_trace_id
 
 logger = structlog.get_logger("hive.gateway.scheduler")
+
+
+@asynccontextmanager
+async def _session_context(session):
+    yield session
 
 
 class _ProjectRow(Protocol):
@@ -208,6 +218,7 @@ class HiveScheduler:
             if task_config.get("run_pipeline") and self._pipeline_manager:
                 logger.info("scheduler.pipeline_triggered", project_id=project_id)
                 await self._pipeline_manager.trigger(project_id)
+            await self._emit_operational_source_signal(project_id, task_name, task_config)
 
             config = load_project_config(project_id, workspace=self._workspace)
             async with self._session_factory() as session:
@@ -235,6 +246,66 @@ class HiveScheduler:
             )
         finally:
             clear_trace_id()
+
+    async def _emit_operational_source_signal(
+        self,
+        project_id: str,
+        task_name: str,
+        task_config: dict,
+    ) -> None:
+        source_config = task_config.get("operational_source_signal")
+        if not isinstance(source_config, dict):
+            return
+        async with self._session_factory() as session:
+            db = ScopedDB(
+                AgentScope(project_id=project_id, agent_id=f"scheduler:{project_id}"),
+                lambda: _session_context(session),
+            )
+            source_store = SourceBindingStore(db)
+            source_binding_id = source_config.get("source_binding_id")
+            binding = None
+            if isinstance(source_binding_id, str) and source_binding_id.strip():
+                binding = await source_store.get_binding(source_binding_id.strip())
+            if binding is None:
+                binding = await source_store.find_enabled_binding_for_external_ref(
+                    connector_id=str(source_config.get("connector_id") or "openhive.schedule.trigger"),
+                    external_ref={"schedule_id": task_name},
+                )
+            if binding is None:
+                logger.warning(
+                    "scheduler.operational_source_binding_missing",
+                    project_id=project_id,
+                    task=task_name,
+                )
+                return
+            connector_id = str(binding.get("connector_id") or "openhive.schedule.trigger")
+            connector = build_default_connector_registry().create_source_connector(connector_id)
+            normalize = getattr(connector, "normalize", None)
+            if not callable(normalize):
+                logger.warning(
+                    "scheduler.operational_source_connector_not_capable",
+                    project_id=project_id,
+                    task=task_name,
+                    connector_id=connector_id,
+                )
+                return
+            event_id = f"{task_name}:{datetime.now(UTC).strftime('%Y%m%dT%H%M%S')}"
+            normalized_signals = normalize(
+                {
+                    **source_config,
+                    "project_id": project_id,
+                    "schedule_id": task_name,
+                    "source_binding_id": str(binding.get("id") or source_binding_id or ""),
+                    "source_event_id": str(source_config.get("source_event_id") or event_id),
+                    "metadata": {
+                        **(source_config.get("metadata") if isinstance(source_config.get("metadata"), dict) else {}),
+                        "schedule_task": task_name,
+                    },
+                }
+            )
+            ingestion = NormalizedSignalIngestionService(db)
+            for signal in normalized_signals:
+                await ingestion.ingest(signal)
 
     async def _execute_queen_heartbeat(self, queen_config: AgentConfig) -> None:
         """Wake the Queen agent for hourly platform health check."""

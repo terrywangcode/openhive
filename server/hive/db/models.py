@@ -304,6 +304,30 @@ class OperationalSignalPackRun(Base):
     )
 
 
+class OperationalPackInstallation(Base):
+    __tablename__ = "operational_pack_installations"
+
+    id = Column(String(64), primary_key=True)
+    project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
+    pack_id = Column(String(128), nullable=False)
+    version = Column(String(64), nullable=False)
+    source = Column(String(64), nullable=False, default="builtin")
+    display_name = Column(String(160), nullable=False)
+    config = Column(JSONB, nullable=False, default=dict)
+    installed_by = Column(String(128), nullable=True)
+    installed_at = Column(DateTime, nullable=False)
+    enabled = Column(Boolean, nullable=False, default=True)
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now(), onupdate=func.now())
+    deleted_at = Column(DateTime, nullable=True, default=None)
+
+    __table_args__ = (
+        UniqueConstraint("project_id", "pack_id", name="uq_operational_pack_installations_project_pack"),
+        Index("idx_operational_pack_installations_project_enabled", "project_id", "enabled"),
+        Index("idx_operational_pack_installations_project_source", "project_id", "source"),
+    )
+
+
 # ---------------------------------------------------------------------------
 # connector installations / target bindings — project-scoped connector admin
 # ---------------------------------------------------------------------------

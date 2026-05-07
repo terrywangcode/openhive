@@ -43,6 +43,7 @@ from hive.db.models import (
     OperationalActionOutcome,
     OperationalActionProposal,
     OperationalFinding,
+    OperationalPackInstallation,
     OperationalSignalPackRun,
     PlatformAuthorizedUser,
     PlatformExtensionEntitlement,
@@ -103,6 +104,7 @@ _TABLE_MAP: dict[str, Any] = {
     "operational_action_audit_events": OperationalActionAuditEvent,
     "operational_action_outcomes": OperationalActionOutcome,
     "operational_signal_pack_runs": OperationalSignalPackRun,
+    "operational_pack_installations": OperationalPackInstallation,
 }
 
 # Tables that are scoped by project_id
@@ -137,6 +139,7 @@ _PROJECT_SCOPED = {
     "operational_action_audit_events",
     "operational_action_outcomes",
     "operational_signal_pack_runs",
+    "operational_pack_installations",
 }
 
 # Tables that are additionally scoped by group_id (Scout-level isolation)
@@ -155,6 +158,7 @@ _SOFT_DELETE_TABLES = {
     "project_entities",
     "project_entity_aliases",
     "operational_findings",
+    "operational_pack_installations",
 }
 
 

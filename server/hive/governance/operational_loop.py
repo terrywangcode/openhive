@@ -12,7 +12,8 @@ from hive.config import ConfigError, load_project_config
 from hive.db.scoped import ScopedDB
 from hive.errors import NotFoundError
 from hive.governance.operational_actions import OperationalActionRuleProcessor, load_operational_pack
-from hive.governance.operational_policy import ApprovalPolicy
+from hive.governance.operational_packs import OperationalPackInstallationStore
+from hive.governance.operational_policy import ApprovalPolicy, approval_policy_from_project_config
 from hive.security.memory_sanitizer import MemorySanitizer
 
 _SANITIZER = MemorySanitizer()
@@ -94,7 +95,7 @@ class OperationalActionLoopService:
         self,
         signals: list[Mapping[str, object]],
     ) -> OperationalLoopProcessingResult:
-        enabled_pack_ids = self._enabled_pack_ids()
+        enabled_pack_ids = await self._enabled_pack_ids()
         processed_signal_ids: set[int] = set()
         source_only_signal_ids: set[int] = set()
         pack_runs: list[OperationalLoopPackRunResult] = []
@@ -163,7 +164,7 @@ class OperationalActionLoopService:
             result = await OperationalActionRuleProcessor(
                 project_id=self.project_id,
                 db=self.db,
-                approval_policy=self.approval_policy,
+                approval_policy=self._approval_policy_for_pack(pack),
             ).process_operational_pack(
                 pack,
                 signal_ids=[signal_id],
@@ -215,9 +216,18 @@ class OperationalActionLoopService:
                 error_detail=error_detail,
             )
 
-    def _enabled_pack_ids(self) -> set[str]:
+    async def _enabled_pack_ids(self) -> set[str]:
         if self.enabled_pack_ids is not None:
             return set(self.enabled_pack_ids)
+        installed_rows = await OperationalPackInstallationStore(self.db).list_installations()
+        if installed_rows:
+            return {
+                str(row.get("pack_id")).strip()
+                for row in installed_rows
+                if row.get("enabled") is True
+                and isinstance(row.get("pack_id"), str)
+                and str(row.get("pack_id")).strip()
+            }
         try:
             config = load_project_config(self.project_id)
         except (ConfigError, NotFoundError, OSError):
@@ -235,6 +245,21 @@ class OperationalActionLoopService:
         if isinstance(packs, list):
             return {item for item in packs if isinstance(item, str)}
         return set()
+
+    def _approval_policy_for_pack(self, pack) -> ApprovalPolicy:
+        if self.approval_policy is not None:
+            return self.approval_policy
+        try:
+            project_policy = approval_policy_from_project_config(load_project_config(self.project_id))
+        except (ConfigError, NotFoundError, OSError):
+            project_policy = None
+        if project_policy is not None:
+            return project_policy
+        return ApprovalPolicy(
+            approval_required=True,
+            required_role=pack.approval_defaults.required_role or "pm",
+            external_write_requires_approval=pack.approval_defaults.external_write_requires_approval,
+        )
 
     async def _source_event_for_signal(self, signal_id: int) -> Mapping[str, object] | None:
         rows = await self.db.query("normalized_source_events", signal_id=signal_id)

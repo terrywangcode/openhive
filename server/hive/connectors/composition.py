@@ -12,7 +12,12 @@ from hive.connectors.fixture_action import FIXTURE_EXTERNAL_ACTION_DESCRIPTOR, f
 from hive.connectors.fixture_publish import FIXTURE_PUBLISH_DESCRIPTOR, fixture_publish_factory
 from hive.connectors.local_record import LOCAL_RECORD_DESCRIPTOR, LocalRecordConnector
 from hive.connectors.registry import ConnectorRegistry
-from hive.connectors.source import FIXTURE_SOURCE_DESCRIPTOR, FixtureSourceConnector
+from hive.connectors.source import (
+    FIXTURE_SOURCE_DESCRIPTOR,
+    SCHEDULE_TRIGGER_SOURCE_DESCRIPTOR,
+    FixtureSourceConnector,
+    ScheduleTriggerSourceConnector,
+)
 
 
 def build_default_connector_registry() -> ConnectorRegistry:
@@ -20,6 +25,7 @@ def build_default_connector_registry() -> ConnectorRegistry:
     registry = ConnectorRegistry()
     registry.register_source_connector(FEISHU_GROUP_MESSAGE_SOURCE_DESCRIPTOR, FeishuGroupMessageSourceConnector)
     registry.register_source_connector(FIXTURE_SOURCE_DESCRIPTOR, FixtureSourceConnector)
+    registry.register_source_connector(SCHEDULE_TRIGGER_SOURCE_DESCRIPTOR, ScheduleTriggerSourceConnector)
     registry.register_action_connector(
         LOCAL_RECORD_DESCRIPTOR,
         lambda context: LocalRecordConnector(

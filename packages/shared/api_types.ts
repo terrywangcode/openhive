@@ -871,9 +871,12 @@ export interface OperationalActionExecutionRecord {
 export interface OperationalActionPackSetting {
   display_name: string;
   enabled: boolean;
+  installed?: boolean;
   pack_id: string;
   rule_count: number;
   sample_signal_count: number;
+  source?: string;
+  version?: string | null;
 }
 
 export interface OperationalActionPolicySetting {
@@ -974,6 +977,35 @@ export interface OperationalOutcomeUpdateRequest {
   observed_by?: string | null;
   status: string;
   summary?: string | null;
+}
+
+export interface OperationalPackInstallRequest {
+  config?: JsonMap;
+  enabled?: boolean;
+  pack_id: string;
+  source?: "builtin" | "project-local";
+  version?: string | null;
+}
+
+export interface OperationalPackInstallationRecord {
+  config?: JsonMap;
+  created_at?: string | null;
+  display_name: string;
+  enabled?: boolean;
+  installation_id: string;
+  installed_at: string;
+  installed_by?: string | null;
+  pack_id: string;
+  project_id: string;
+  source: string;
+  updated_at?: string | null;
+  version: string;
+}
+
+export interface OperationalPackInstallationUpdateRequest {
+  config?: JsonMap | null;
+  enabled?: boolean | null;
+  version?: string | null;
 }
 
 export interface OrphanedProjectInfo {
@@ -2325,6 +2357,9 @@ export interface components {
     OperationalFindingRecord: OperationalFindingRecord;
     OperationalOutcomeRecord: OperationalOutcomeRecord;
     OperationalOutcomeUpdateRequest: OperationalOutcomeUpdateRequest;
+    OperationalPackInstallRequest: OperationalPackInstallRequest;
+    OperationalPackInstallationRecord: OperationalPackInstallationRecord;
+    OperationalPackInstallationUpdateRequest: OperationalPackInstallationUpdateRequest;
     OrphanedProjectInfo: OrphanedProjectInfo;
     PlatformAISettings: PlatformAISettings;
     PlatformExtensionEntitlementRecord: PlatformExtensionEntitlementRecord;
@@ -2722,6 +2757,12 @@ export interface paths {
   };
   "/api/projects/{project_id}/metrics": {
     get: { parameters: { path: { project_id: string }; query?: { metric_name?: string; days?: number } }; responses: { 200: { content: { "application/json": MetricsData } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/operational-action-packs/installations": {
+    post: { parameters: { path: { project_id: string } }; requestBody: { content: { "application/json": OperationalPackInstallRequest } }; responses: { 201: { content: { "application/json": OperationalPackInstallationRecord } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/api/projects/{project_id}/operational-action-packs/installations/{pack_id}": {
+    patch: { parameters: { path: { project_id: string; pack_id: string } }; requestBody: { content: { "application/json": OperationalPackInstallationUpdateRequest } }; responses: { 200: { content: { "application/json": OperationalPackInstallationRecord } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/projects/{project_id}/operational-action-settings": {
     get: { parameters: { path: { project_id: string } }; responses: { 200: { content: { "application/json": ProjectOperationalActionSettingsInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };

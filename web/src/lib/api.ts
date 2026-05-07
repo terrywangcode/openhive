@@ -103,6 +103,9 @@ import type {
   OperationalFindingPage,
   OperationalOutcomeRecord,
   OperationalOutcomeUpdateRequest,
+  OperationalPackInstallRequest,
+  OperationalPackInstallationRecord,
+  OperationalPackInstallationUpdateRequest,
   ProjectOperationalActionSettingsInfo,
   ProjectOperationalActionSettingsUpdateRequest,
   OrphanedProjectInfo,
@@ -3242,6 +3245,25 @@ export const projectsApi = {
   ): Promise<ProjectOperationalActionSettingsInfo> =>
     apiClient.PUT("/api/projects/{project_id}/operational-action-settings", {
       params: { path: { project_id: id } },
+      body: request,
+    }),
+
+  installOperationalActionPack: (
+    id: string,
+    request: OperationalPackInstallRequest,
+  ): Promise<OperationalPackInstallationRecord> =>
+    apiClient.POST("/api/projects/{project_id}/operational-action-packs/installations", {
+      params: { path: { project_id: id } },
+      body: request,
+    }),
+
+  updateOperationalActionPackInstallation: (
+    id: string,
+    packId: string,
+    request: OperationalPackInstallationUpdateRequest,
+  ): Promise<OperationalPackInstallationRecord> =>
+    apiClient.PATCH("/api/projects/{project_id}/operational-action-packs/installations/{pack_id}", {
+      params: { path: { project_id: id, pack_id: packId } },
       body: request,
     }),
 

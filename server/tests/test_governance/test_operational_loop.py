@@ -22,6 +22,7 @@ class FakeScopedDB:
             "operational_action_proposals": [],
             "operational_action_audit_events": [],
             "operational_signal_pack_runs": [],
+            "operational_pack_installations": [],
             "project_entities": [],
             "project_entity_aliases": [],
         }
@@ -156,6 +157,29 @@ async def test_loop_processes_only_enabled_pack_ids_for_source_binding(tmp_path:
     assert len(db.rows["agent_changes"]) == 1
     assert db.rows["operational_signal_pack_runs"][0]["status"] == "matched"
     assert db.rows["signal_queue"][0]["processed"] is True
+
+
+@pytest.mark.asyncio
+async def test_loop_uses_project_pack_installations_before_config_fallback(tmp_path: Path) -> None:
+    _write_pack(tmp_path, "pack_alpha")
+    _write_pack(tmp_path, "pack_beta")
+    db = FakeScopedDB()
+    db.rows["operational_pack_installations"].extend(
+        [
+            {"id": "install_alpha", "pack_id": "pack_alpha", "enabled": True},
+            {"id": "install_beta", "pack_id": "pack_beta", "enabled": False},
+        ]
+    )
+    _seed_source_signal(db, binding_pack_ids=["pack_alpha", "pack_beta"])
+
+    result = await OperationalActionLoopService(
+        project_id="demo",
+        db=db,  # type: ignore[arg-type]
+        packs_root=tmp_path,
+    ).process_signal(1)
+
+    assert [run.pack_id for run in result.pack_runs] == ["pack_alpha"]
+    assert len(db.rows["agent_changes"]) == 1
 
 
 @pytest.mark.asyncio

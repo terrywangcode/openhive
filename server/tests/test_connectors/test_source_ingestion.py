@@ -15,6 +15,7 @@ from hive.connectors.feishu_source import (
 )
 from hive.connectors.source import (
     NormalizedSignalIngestionService,
+    ScheduleTriggerSourceConnector,
     SourceBindingCreate,
     SourceBindingStore,
     SourceBindingStoreError,
@@ -30,6 +31,7 @@ class FakeScopedDB:
             "source_bindings": [],
             "normalized_source_events": [],
             "signal_queue": [],
+            "operational_pack_installations": [],
         }
         self.next_ids = {"normalized_source_events": 100, "signal_queue": 200}
 
@@ -158,6 +160,34 @@ async def test_source_binding_signal_extra_defaults_enrich_pack_matching_fields(
     assert signal_row["extra"]["subject_kind"] == "report"
     assert signal_row["extra"]["schema_version"] == "normalized_signal.v1"
     assert signal_row["extra"]["source_binding_id"] == "binding_1"
+
+
+def test_schedule_trigger_source_connector_normalizes_scheduler_ticks() -> None:
+    signal = ScheduleTriggerSourceConnector().normalize(
+        {
+            "project_id": "proj1",
+            "schedule_id": "daily_briefing",
+            "source_binding_id": "schedule_binding",
+            "source_event_id": "daily_briefing:20260507T090000",
+            "raw_text": "Daily briefing window is ready.",
+            "metadata": {"signal_label": "briefing_window_ready"},
+            "labels": ["briefing", 123],
+            "occurred_at": "2026-05-07T09:00:00Z",
+        }
+    )[0]
+
+    assert signal.project_id == "proj1"
+    assert signal.source_connector_id == "openhive.schedule.trigger"
+    assert signal.source_binding_id == "schedule_binding"
+    assert signal.source_event_id == "daily_briefing:20260507T090000"
+    assert signal.source_thread_id == "daily_briefing"
+    assert signal.actor.actor_type == "system"
+    assert signal.conversation.conversation_type == "schedule"
+    assert signal.normalized_text == "Daily briefing window is ready."
+    assert signal.source_type == "schedule_trigger"
+    assert signal.labels == ["briefing"]
+    assert signal.metadata == {"signal_label": "briefing_window_ready"}
+    assert signal.occurred_at == datetime(2026, 5, 7, 9, 0, tzinfo=UTC)
 
 
 @pytest.mark.asyncio

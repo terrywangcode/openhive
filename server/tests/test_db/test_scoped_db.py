@@ -95,6 +95,7 @@ def test_capability_bundle_assignments_are_project_scoped():
         "operational_action_audit_events",
         "operational_action_outcomes",
         "operational_signal_pack_runs",
+        "operational_pack_installations",
         "source_bindings",
         "normalized_source_events",
         "connector_installations",

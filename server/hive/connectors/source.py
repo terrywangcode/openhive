@@ -25,11 +25,23 @@ class SourceBindingStoreError(Exception):
 
 _SENSITIVE_KEY_FRAGMENTS = ("secret", "token", "password", "api_key", "apikey", "credential")
 FIXTURE_SOURCE_CONNECTOR_ID = "fixture.source"
+SCHEDULE_TRIGGER_SOURCE_CONNECTOR_ID = "openhive.schedule.trigger"
 FIXTURE_SOURCE_DESCRIPTOR = ConnectorDescriptor(
     connector_id=FIXTURE_SOURCE_CONNECTOR_ID,
     connector_type="source",
     display_name="Fixture source",
     capabilities=["fixture.read", "market_signal.read"],
+    supports_dry_run=False,
+    supports_idempotency=True,
+    supports_status_sync=False,
+    external_write=False,
+    credential_classes=[],
+)
+SCHEDULE_TRIGGER_SOURCE_DESCRIPTOR = ConnectorDescriptor(
+    connector_id=SCHEDULE_TRIGGER_SOURCE_CONNECTOR_ID,
+    connector_type="source",
+    display_name="OpenHive schedule trigger",
+    capabilities=["schedule.trigger"],
     supports_dry_run=False,
     supports_idempotency=True,
     supports_status_sync=False,
@@ -113,6 +125,42 @@ class SignalSourceConnector(Protocol):
     connector_id: str
 
     def normalize(self, payload: Mapping[str, object]) -> list[NormalizedSignal]: ...
+
+
+class ScheduleTriggerSourceConnector:
+    """Normalize configured scheduler ticks into provider-neutral source signals."""
+
+    connector_id = SCHEDULE_TRIGGER_SOURCE_CONNECTOR_ID
+
+    def normalize(self, payload: Mapping[str, object]) -> list[NormalizedSignal]:
+        project_id = _required_text(payload.get("project_id"), "project_id")
+        schedule_id = _required_text(payload.get("schedule_id"), "schedule_id")
+        raw_text = _optional_text(payload.get("raw_text")) or f"Scheduled source trigger {schedule_id} is ready."
+        metadata = payload.get("metadata") if isinstance(payload.get("metadata"), Mapping) else {}
+        labels = payload.get("labels")
+        return [
+            NormalizedSignal(
+                project_id=project_id,
+                source_connector_id=self.connector_id,
+                source_binding_id=_optional_text(payload.get("source_binding_id")),
+                provider="openhive",
+                source_event_id=_required_text(payload.get("source_event_id"), "source_event_id"),
+                source_thread_id=schedule_id,
+                occurred_at=_optional_datetime(payload.get("occurred_at")) or datetime.now(UTC),
+                actor=SignalActor(actor_id="scheduler", display_name="OpenHive Scheduler", actor_type="system"),
+                conversation=SignalConversation(
+                    conversation_id=schedule_id,
+                    display_name=_optional_text(payload.get("display_name")) or schedule_id,
+                    conversation_type="schedule",
+                    provider="openhive",
+                ),
+                raw_text=raw_text,
+                normalized_text=_optional_text(payload.get("normalized_text")) or " ".join(raw_text.split()),
+                source_type=_optional_text(payload.get("source_type")) or "schedule_trigger",
+                labels=[item for item in labels if isinstance(item, str)] if isinstance(labels, list) else [],
+                metadata=dict(metadata),
+            )
+        ]
 
 
 class InboundMessageSourceConnector(Protocol):
@@ -582,6 +630,24 @@ def _required_str(payload: Mapping[str, object], key: str, *, fallback_key: str 
 def _optional_str(value: object) -> str | None:
     if isinstance(value, str) and value.strip():
         return value.strip()
+    return None
+
+
+def _required_text(value: object, label: str) -> str:
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    raise SourceIngestionError(f"Schedule source payload missing {label!r}.")
+
+
+def _optional_text(value: object) -> str | None:
+    return _optional_str(value)
+
+
+def _optional_datetime(value: object) -> datetime | None:
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, str) and value.strip():
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
     return None
 
 

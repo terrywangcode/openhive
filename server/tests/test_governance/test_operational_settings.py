@@ -32,6 +32,7 @@ def test_operational_action_settings_resolve_enabled_packs_and_boundary_notes() 
     enabled = {pack.pack_id for pack in response.packs if pack.enabled}
     pack_counts = {pack.pack_id: pack.rule_count for pack in response.packs}
     assert enabled == {"customer_signal_triage"}
+    assert {pack.pack_id for pack in response.packs if pack.installed} == set()
     assert pack_counts["customer_signal_triage"] > 0
     assert pack_counts["market_intelligence"] > 0
     assert response.policy.required_role == "admin"
@@ -80,6 +81,40 @@ def test_operational_action_settings_reflect_enabled_fixture_target_bindings() -
     assert response.policy.external_writeback_enabled is True
     assert any("fixture_external" in note for note in response.boundary_notes)
     assert any("does not prove customer-visible external writeback" in note for note in response.boundary_notes)
+
+
+def test_operational_action_settings_prefers_project_pack_installations() -> None:
+    response = _build_operational_action_settings_response(
+        {
+            "operational_actions": {
+                "packs": {"customer_signal_triage": {"enabled": True}},
+                "approval_policy": {"approval_required": True, "required_role": "pm"},
+            }
+        },
+        pack_installations=[
+            {
+                "id": "op_pack_1",
+                "pack_id": "policy_monitor",
+                "display_name": "Policy Monitor",
+                "version": "1.0.0",
+                "source": "builtin",
+                "enabled": True,
+            },
+            {
+                "id": "op_pack_2",
+                "pack_id": "customer_signal_triage",
+                "display_name": "Customer Signal Triage",
+                "version": "1.0.0",
+                "source": "builtin",
+                "enabled": False,
+            },
+        ],
+    )
+
+    enabled = {pack.pack_id for pack in response.packs if pack.enabled}
+    installed = {pack.pack_id for pack in response.packs if pack.installed}
+    assert enabled == {"policy_monitor"}
+    assert installed == {"policy_monitor", "customer_signal_triage"}
 
 
 def test_operational_action_settings_ignores_disabled_or_local_target_bindings() -> None:

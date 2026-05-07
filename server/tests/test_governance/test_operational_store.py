@@ -7,7 +7,12 @@ from typing import Any
 
 import pytest
 
-from hive.governance.operational_actions import build_operational_action_metadata, load_demo_pack
+from hive.governance.operational_actions import (
+    build_operational_action_metadata,
+    build_operational_action_metadata_from_operational_rule,
+    load_demo_pack,
+    load_operational_pack,
+)
 from hive.governance.operational_policy import ApprovalPolicy
 from hive.governance.operational_store import OperationalActionStore
 
@@ -90,6 +95,35 @@ async def test_store_materializes_finding_proposal_and_audit_from_metadata() -> 
     assert db.rows["operational_action_proposals"][0]["change_id"] == 123
     assert db.rows["operational_action_proposals"][0]["status"] == "pending"
     assert db.rows["operational_action_audit_events"][0]["event_type"] == "proposal_materialized"
+
+
+@pytest.mark.asyncio
+async def test_store_preserves_operational_pack_id_for_first_class_records() -> None:
+    db = FakeScopedDB()
+    store = OperationalActionStore(db)  # type: ignore[arg-type]
+    pack = load_operational_pack("market_intelligence")
+    metadata = build_operational_action_metadata_from_operational_rule(
+        pack=pack,
+        rule=pack.rules[0],
+        signals=[
+            {
+                "id": 42,
+                "raw_content": "Three negative feedback posts mention the new drink launch.",
+                "signal_type": "market_signal",
+                "sender_name": "Market feed",
+                "created_at": datetime(2026, 5, 3, tzinfo=UTC),
+                "extra": {"signal_label": "negative_feedback", "subject_label": "Summer Tea"},
+            }
+        ],
+    ).to_json_map()
+
+    await store.materialize_from_change(change_id=321, metadata=metadata, status="pending")
+
+    finding = db.rows["operational_findings"][0]
+    proposal = db.rows["operational_action_proposals"][0]
+    assert finding["source_pack_id"] == "market_intelligence"
+    assert "market_intelligence" in finding["finding_key"]
+    assert "market_intelligence" in proposal["proposal_key"]
 
 
 @pytest.mark.asyncio

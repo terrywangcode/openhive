@@ -43,7 +43,7 @@ from hive.connectors.local_record import (
 )
 from hive.connectors.models import ConnectorFactoryContext, ConnectorOutcomeSyncRequest, ConnectorTargetBinding
 from hive.connectors.registry import ConnectorRegistry, ConnectorRegistryError
-from hive.connectors.source import FIXTURE_SOURCE_CONNECTOR_ID
+from hive.connectors.source import FIXTURE_SOURCE_CONNECTOR_ID, SCHEDULE_TRIGGER_SOURCE_CONNECTOR_ID
 from hive.governance.operational_execution import OperationalActionExecutionService, OperationalExecutionError
 from hive.governance.operational_store import OperationalActionStore
 from tests.test_governance.test_operational_execution import FakeScopedDB, _metadata
@@ -80,6 +80,7 @@ def test_registry_lists_local_record_descriptor() -> None:
         FIXTURE_PUBLISH_CONNECTOR_ID,
         FIXTURE_SOURCE_CONNECTOR_ID,
         LOCAL_RECORD_CONNECTOR_ID,
+        SCHEDULE_TRIGGER_SOURCE_CONNECTOR_ID,
     ]
     descriptor = registry.get_descriptor(LOCAL_RECORD_CONNECTOR_ID)
     assert descriptor.capabilities == [LOCAL_RECORD_CAPABILITY_ID]
@@ -111,6 +112,11 @@ def test_registry_lists_local_record_descriptor() -> None:
     assert source_descriptor.connector_type == "source"
     assert source_descriptor.external_write is False
     assert "market_signal.read" in source_descriptor.capabilities
+    schedule_descriptor = registry.get_descriptor(SCHEDULE_TRIGGER_SOURCE_CONNECTOR_ID)
+    assert schedule_descriptor.connector_type == "source"
+    assert schedule_descriptor.external_write is False
+    assert schedule_descriptor.supports_idempotency is True
+    assert "schedule.trigger" in schedule_descriptor.capabilities
 
 
 def test_registry_resolves_source_connectors_and_keeps_them_action_fail_closed() -> None:

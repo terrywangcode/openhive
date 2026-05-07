@@ -633,6 +633,7 @@ def test_get_operational_action_settings_reflects_enabled_target_bindings(tmp_pa
             ]
         ),
     )
+    fake_pack_store = SimpleNamespace(list_installations=AsyncMock(return_value=[]))
 
     app = FastAPI()
     app.include_router(router)
@@ -640,7 +641,10 @@ def test_get_operational_action_settings_reflects_enabled_target_bindings(tmp_pa
     app.dependency_overrides[get_db_session] = _async_gen(session)
     app.dependency_overrides[get_workspace] = lambda: tmp_path
 
-    with patch.object(projects_api, "_build_connector_installation_store", return_value=fake_store):
+    with (
+        patch.object(projects_api, "_build_connector_installation_store", return_value=fake_store),
+        patch.object(projects_api, "_build_operational_pack_installation_store", return_value=fake_pack_store),
+    ):
         client = TestClient(app)
         resp = client.get("/api/projects/proj1/operational-action-settings")
 
@@ -742,6 +746,16 @@ def test_get_operational_action_settings_reflects_enabled_target_bindings(tmp_pa
             "PUT",
             "/api/projects/proj1/operational-action-settings",
             {"enabled_pack_ids": ["customer_signal_triage"], "approval_required": True, "required_role": "pm"},
+        ),
+        (
+            "POST",
+            "/api/projects/proj1/operational-action-packs/installations",
+            {"pack_id": "customer_signal_triage"},
+        ),
+        (
+            "PATCH",
+            "/api/projects/proj1/operational-action-packs/installations/customer_signal_triage",
+            {"enabled": False},
         ),
         ("POST", "/api/projects/proj1/operational-executions/30/outcome", {"status": "resolved"}),
         ("POST", "/api/projects/proj1/operational-executions/30/outcome/sync", None),

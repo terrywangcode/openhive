@@ -1363,6 +1363,37 @@ async def test_rule_processor_applies_project_approval_policy_to_proposals() -> 
 
 
 @pytest.mark.asyncio
+async def test_operational_pack_approval_defaults_materialize_when_project_policy_absent() -> None:
+    base_pack = load_operational_pack("customer_signal_triage")
+    pack = base_pack.model_copy(
+        update={
+            "approval_defaults": base_pack.approval_defaults.model_copy(
+                update={"required_role": "admin", "external_write_requires_approval": True}
+            )
+        }
+    )
+    db = FakeScopedDB()
+    db.signals.append(
+        {
+            "id": 5,
+            "project_id": "demo",
+            "group_id": "customer-demo-room",
+            "raw_content": "We may cancel service before renewal.",
+            "signal_type": "local_chat",
+            "sender_name": "Morgan Lee",
+            "extra": {"subject_label": "Acme Retail", "subject_kind": "customer"},
+            "processed": False,
+            "created_at": datetime(2026, 5, 2, tzinfo=UTC),
+        }
+    )
+
+    await OperationalActionRuleProcessor(project_id="demo", db=db).process_operational_pack(pack)
+
+    assert db.proposals[0]["approval_policy"]["required_role"] == "admin"
+    assert db.proposals[0]["approval_policy"]["policy"]["external_write_requires_approval"] is True
+
+
+@pytest.mark.asyncio
 async def test_rule_processor_deduplicates_by_pack_rule_and_signal() -> None:
     pack = load_demo_pack("customer_signal_triage")
     db = FakeScopedDB()

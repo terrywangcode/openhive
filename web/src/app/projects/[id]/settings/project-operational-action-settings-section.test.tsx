@@ -16,6 +16,9 @@ const { projectsApi, useAuth } = vi.hoisted(() => ({
           pack_id: "customer_signal_triage",
           display_name: "Customer Signal Triage",
           enabled: true,
+          installed: true,
+          source: "builtin",
+          version: "1.0.0",
           rule_count: 5,
           sample_signal_count: 1,
         },
@@ -23,6 +26,9 @@ const { projectsApi, useAuth } = vi.hoisted(() => ({
           pack_id: "policy_monitor",
           display_name: "Policy Monitor",
           enabled: false,
+          installed: false,
+          source: "builtin",
+          version: "1.0.0",
           rule_count: 4,
           sample_signal_count: 1,
         },
@@ -68,6 +74,8 @@ describe("ProjectOperationalActionSettingsSection", () => {
     expect(screen.getByText(/no external CRM/)).toBeInTheDocument();
     expect(screen.getByText("Local record only")).toBeInTheDocument();
     expect(screen.getByText("External writeback disabled")).toBeInTheDocument();
+    expect(screen.getByText("Installed · builtin · 1.0.0")).toBeInTheDocument();
+    expect(screen.getByText("Catalog · builtin · 1.0.0")).toBeInTheDocument();
 
     await user.click(screen.getByLabelText(/Policy Monitor/));
     await user.selectOptions(screen.getByRole("combobox"), "admin");
@@ -89,6 +97,9 @@ describe("ProjectOperationalActionSettingsSection", () => {
           pack_id: "intelligence_briefing",
           display_name: "Intelligence Briefing",
           enabled: true,
+          installed: true,
+          source: "project-local",
+          version: "2026.05.07",
           rule_count: 3,
           sample_signal_count: 1,
         },
@@ -110,6 +121,7 @@ describe("ProjectOperationalActionSettingsSection", () => {
     expect(await screen.findByText("Intelligence Briefing")).toBeInTheDocument();
     expect(screen.getByText("Target binding")).toBeInTheDocument();
     expect(screen.getByText("External writeback enabled")).toBeInTheDocument();
+    expect(screen.getByText("Installed · project-local · 2026.05.07")).toBeInTheDocument();
     expect(screen.getByText(/fixture\/sandbox\/tenant proof level/)).toBeInTheDocument();
   });
 });

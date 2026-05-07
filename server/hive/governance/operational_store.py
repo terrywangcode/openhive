@@ -458,9 +458,10 @@ def _stringify_key_part(part: object) -> str:
 
 
 def _pack_id(metadata: OperationalActionMetadata) -> str:
-    value = metadata.proposed_action.payload.get("demo_pack_id")
-    if isinstance(value, str) and value.strip():
-        return value.strip()
+    for key in ("operational_pack_id", "demo_pack_id"):
+        value = metadata.proposed_action.payload.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
     return "operational"
 
 

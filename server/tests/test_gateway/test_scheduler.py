@@ -131,6 +131,55 @@ async def test_execute_task_runs_keeper(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_emit_operational_source_signal_uses_schedule_source_binding(tmp_path):
+    scheduler = HiveScheduler(pool=MagicMock(), session_factory=_session_factory(), workspace=tmp_path)
+    fake_store = MagicMock()
+    fake_store.get_binding = AsyncMock(return_value=None)
+    fake_store.find_enabled_binding_for_external_ref = AsyncMock(
+        return_value={
+            "id": "schedule-binding",
+            "connector_id": "openhive.schedule.trigger",
+        }
+    )
+    signal = MagicMock()
+    fake_connector = MagicMock()
+    fake_connector.normalize.return_value = [signal]
+    fake_registry = MagicMock()
+    fake_registry.create_source_connector.return_value = fake_connector
+    fake_ingestion = MagicMock()
+    fake_ingestion.ingest = AsyncMock()
+
+    with (
+        patch("hive.gateway.scheduler.SourceBindingStore", return_value=fake_store),
+        patch("hive.gateway.scheduler.build_default_connector_registry", return_value=fake_registry),
+        patch("hive.gateway.scheduler.NormalizedSignalIngestionService", return_value=fake_ingestion),
+    ):
+        await scheduler._emit_operational_source_signal(
+            "proj_x",
+            "daily_briefing",
+            {
+                "operational_source_signal": {
+                    "raw_text": "Briefing window ready.",
+                    "source_type": "schedule_trigger",
+                    "metadata": {"signal_label": "briefing_window_ready"},
+                }
+            },
+        )
+
+    fake_store.find_enabled_binding_for_external_ref.assert_awaited_once_with(
+        connector_id="openhive.schedule.trigger",
+        external_ref={"schedule_id": "daily_briefing"},
+    )
+    fake_connector.normalize.assert_called_once()
+    payload = fake_connector.normalize.call_args.args[0]
+    assert payload["project_id"] == "proj_x"
+    assert payload["schedule_id"] == "daily_briefing"
+    assert payload["source_binding_id"] == "schedule-binding"
+    assert payload["metadata"]["signal_label"] == "briefing_window_ready"
+    fake_ingestion.ingest.assert_awaited_once_with(signal)
+
+
+@pytest.mark.asyncio
 async def test_execute_task_sets_trace_id(tmp_path):
     proj_dir = tmp_path / "proj_trace"
     proj_dir.mkdir()
