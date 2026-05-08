@@ -30,6 +30,7 @@ type WorkRunReviewPanelProps = {
   onApprove: (taskId: string) => Promise<void> | void;
   onReject: (taskId: string) => Promise<void> | void;
   onRequestChanges: (taskId: string) => Promise<void> | void;
+  onCancel?: (taskId: string) => Promise<void> | void;
 };
 
 export function WorkRunReviewPanel({
@@ -44,8 +45,9 @@ export function WorkRunReviewPanel({
   onApprove,
   onReject,
   onRequestChanges,
+  onCancel,
 }: WorkRunReviewPanelProps) {
-  const [decisionDialog, setDecisionDialog] = useState<"approve" | "reject" | "request_changes" | null>(null);
+  const [decisionDialog, setDecisionDialog] = useState<WorkRunDecision | null>(null);
   const { language, t } = useDashboardLanguage();
   const selectedTask =
     tasks.find((task) => task.id === selectedTaskId) ??
@@ -341,6 +343,13 @@ export function WorkRunReviewPanel({
                   {t("devTasks.panel.approve")}
                 </Button>
               </div>
+            ) : (selectedTask.status === "queued" || selectedTask.status === "running") && onCancel ? (
+              <div className="flex flex-wrap items-center gap-3">
+                <StatusBadge label={formatStatusLabel(selectedTask.status, t)} tone={statusTone(selectedTask.status)} />
+                <Button type="button" variant="secondary" disabled={busy} onClick={() => setDecisionDialog("cancel")}>
+                  {t("devTasks.panel.cancelRun")}
+                </Button>
+              </div>
             ) : (
               <StatusBadge label={formatStatusLabel(selectedTask.status, t)} tone={statusTone(selectedTask.status)} />
             )}
@@ -348,7 +357,7 @@ export function WorkRunReviewPanel({
         </Surface>
       </section>
 
-      {selectedTask.status === "awaiting_approval" && decisionDialog ? (
+      {decisionDialog ? (
         <RiskyActionDialog
           open
           tone={decisionDialog === "approve" ? "approve" : "danger"}
@@ -367,6 +376,8 @@ export function WorkRunReviewPanel({
               await onApprove(selectedTask.id);
             } else if (decisionDialog === "request_changes") {
               await onRequestChanges(selectedTask.id);
+            } else if (decisionDialog === "cancel") {
+              await onCancel?.(selectedTask.id);
             } else {
               await onReject(selectedTask.id);
             }
@@ -379,7 +390,7 @@ export function WorkRunReviewPanel({
 
 export const DevTaskReviewPanel = WorkRunReviewPanel;
 
-type WorkRunDecision = "approve" | "reject" | "request_changes";
+type WorkRunDecision = "approve" | "reject" | "request_changes" | "cancel";
 
 function formatDecisionDialogTitle(
   decision: WorkRunDecision,
@@ -390,6 +401,9 @@ function formatDecisionDialogTitle(
   }
   if (decision === "request_changes") {
     return t("devTasks.panel.dialog.requestChangesTitle");
+  }
+  if (decision === "cancel") {
+    return t("devTasks.panel.dialog.cancelRunTitle");
   }
   return t("devTasks.panel.dialog.rejectTitle");
 }
@@ -403,6 +417,9 @@ function formatDecisionDialogDescription(
   }
   if (decision === "request_changes") {
     return t("devTasks.panel.dialog.requestChangesDescription");
+  }
+  if (decision === "cancel") {
+    return t("devTasks.panel.dialog.cancelRunDescription");
   }
   return t("devTasks.panel.dialog.rejectDescription");
 }
@@ -423,6 +440,12 @@ function formatDecisionDialogConsequences(
       t("devTasks.panel.dialog.rejectImpactAudit"),
     ];
   }
+  if (decision === "cancel") {
+    return [
+      t("devTasks.panel.dialog.cancelRunImpactStop"),
+      t("devTasks.panel.dialog.cancelRunImpactKeepEvidence"),
+    ];
+  }
   return [
     t("devTasks.panel.dialog.rejectImpactHold"),
     t("devTasks.panel.dialog.rejectImpactAudit"),
@@ -439,6 +462,9 @@ function formatDecisionDialogConfirmLabel(
   if (decision === "request_changes") {
     return t("devTasks.panel.requestChanges");
   }
+  if (decision === "cancel") {
+    return t("devTasks.panel.cancelRun");
+  }
   return t("devTasks.panel.reject");
 }
 
@@ -451,6 +477,9 @@ function formatDecisionDialogPendingLabel(
   }
   if (decision === "request_changes") {
     return t("devTasks.panel.dialog.requestingChanges");
+  }
+  if (decision === "cancel") {
+    return t("devTasks.panel.dialog.cancellingRun");
   }
   return t("devTasks.panel.dialog.rejecting");
 }

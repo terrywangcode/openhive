@@ -1251,6 +1251,53 @@ async def fetch_dev_task(
     return _serialize_task(task, latest_event, runtime=sandbox_run)
 
 
+@router.post("/dev-tasks/{task_id}/cancel", response_model=DevTaskInfo)
+async def cancel_dev_task(
+    task_id: str,
+    project_scope: str = Depends(_require_project_scope),
+    session: AsyncSession = Depends(get_db_session),
+    task_runtime: SandboxTaskRuntime = Depends(get_task_runtime),
+) -> DevTaskInfo:
+    """Cancel one queued or running dev task within project scope."""
+    task = await get_dev_task(session, project_id=project_scope, task_id=task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Dev task not found")
+    task = _as_dev_task_row(task)
+
+    latest_event = await _sync_task_status(
+        task=task,
+        project_scope=project_scope,
+        session=session,
+        task_runtime=task_runtime,
+    )
+    if task.status == "cancelled":
+        sandbox_run = await get_sandbox_run(session, task_id=task_id)
+        return _serialize_task(task, latest_event, runtime=sandbox_run)
+    if task.status not in {"queued", "running"}:
+        raise HTTPException(status_code=409, detail="Only queued or running dev tasks can be cancelled")
+
+    await task_runtime.cancel_task(task_id)
+    cancelled_at = _naive_utc_now()
+    task.status = "cancelled"
+    task.finished_at = task.finished_at or cancelled_at
+    task.result_summary = "Work Run cancelled by the operator."
+    event = await create_dev_task_event(
+        session,
+        task_id=task.id,
+        project_id=project_scope,
+        event_type="cancelled",
+        payload=_build_event_payload(
+            task,
+            status="cancelled",
+            backend_state="cancelled",
+            summary=task.result_summary,
+        ),
+    )
+    await session.commit()
+    sandbox_run = await get_sandbox_run(session, task_id=task_id)
+    return _serialize_task(task, event, runtime=sandbox_run)
+
+
 @router.get("/dev-tasks/{task_id}/artifacts", response_model=list[DevTaskArtifactInfo])
 async def list_dev_task_artifacts(
     task_id: str,

@@ -6104,6 +6104,29 @@ async def approve_project_dev_task(
     return DevTaskInfo.model_validate(response.json())
 
 
+@router.post("/{project_id}/dev-tasks/{task_id}/cancel", response_model=DevTaskInfo)
+async def cancel_project_dev_task(
+    project_id: str,
+    task_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> DevTaskInfo:
+    """Cancel one queued or running sandbox task through the authenticated Gateway facade."""
+    await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Dev-task cancellation",
+    )
+    response = await _sandbox_request(
+        "POST",
+        f"/dev-tasks/{task_id}/cancel",
+        project_id=project_id,
+    )
+    return DevTaskInfo.model_validate(response.json())
+
+
 @router.post("/{project_id}/work-runs", response_model=WorkRunInfo, status_code=201)
 async def create_project_work_run(
     project_id: str,
@@ -6221,6 +6244,29 @@ async def list_project_work_run_runtime_events(
     )
     page = DevTaskRuntimeEventPage.model_validate(response.json())
     return WorkRunRuntimeEventPage(items=page.items, next_after=page.next_after)
+
+
+@router.post("/{project_id}/work-runs/{work_run_id}/cancel", response_model=WorkRunInfo)
+async def cancel_project_work_run(
+    project_id: str,
+    work_run_id: str,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+) -> WorkRunInfo:
+    """Cancel one queued or running Work Run through the sandbox facade."""
+    await _get_project_for_user(
+        project_id,
+        current_user,
+        session,
+        access_mode="mutate",
+        operation="Work Run cancellation",
+    )
+    response = await _sandbox_request(
+        "POST",
+        f"/dev-tasks/{work_run_id}/cancel",
+        project_id=project_id,
+    )
+    return _work_run_from_dev_task(DevTaskInfo.model_validate(response.json()))
 
 
 @router.post("/{project_id}/work-runs/{work_run_id}/review", response_model=WorkRunInfo)

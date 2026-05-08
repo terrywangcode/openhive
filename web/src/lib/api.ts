@@ -313,6 +313,7 @@ function workRunFromDevTask(task: ProjectDevTaskInfo): WorkRunInfo {
     target_paths: task.target_paths ?? [],
     prompt: task.prompt,
     acceptance_criteria: task.acceptance_criteria ?? [],
+    execution_intent: task.execution_intent ?? {},
     result_summary: task.result_summary,
     artifact_manifest: artifactManifestFromDevTask(task),
     created_at: task.created_at,
@@ -339,6 +340,7 @@ function devTaskFromWorkRunRequest(request: WorkRunCreateRequest, taskId: string
     target_paths: request.target_paths ?? [],
     prompt: request.prompt,
     acceptance_criteria: request.acceptance_criteria ?? [],
+    execution_intent: request.execution_intent ?? {},
     result_summary: null,
     patch_manifest: null,
     test_summary: null,
@@ -2312,6 +2314,33 @@ async function resolveE2eMock<T>(
     return cloneMock(mocks.mockDevTaskRuntimeEvents[workRunId] ?? { items: [], next_after: 0 }) as T;
   }
 
+  if (path.match(/^\/api\/projects\/[^/]+\/work-runs\/[^/]+\/cancel$/) && method === "POST") {
+    const [, , , projectId, , workRunId] = path.split("/");
+    const task = mocks.mockDevTasks.find(
+      (candidate) => candidate.project_id === projectId && candidate.id === workRunId,
+    );
+    if (!task) {
+      return reject(404, "Work Run not found");
+    }
+    if (task.status !== "queued" && task.status !== "running" && task.status !== "cancelled") {
+      return reject(409, "Only queued or running Work Runs can be cancelled");
+    }
+    const now = new Date().toISOString();
+    task.status = "cancelled";
+    task.finished_at = task.finished_at ?? now;
+    task.latest_event = {
+      id: (task.latest_event?.id ?? 0) + 1,
+      event_type: "cancelled",
+      payload: {
+        status: "cancelled",
+        summary: "Work Run cancelled by the operator.",
+      },
+      created_at: now,
+    };
+    task.result_summary = "Work Run cancelled by the operator.";
+    return cloneMock(workRunFromDevTask(task)) as T;
+  }
+
   if (path.match(/^\/api\/projects\/[^/]+\/work-runs\/[^/]+\/review$/) && method === "POST") {
     const [, , , projectId, , workRunId] = path.split("/");
     const body: WorkRunReviewRequest = options?.body && typeof options.body === "string"
@@ -3621,6 +3650,14 @@ export const projectsApi = {
     apiClient.POST("/api/projects/{project_id}/work-runs/{work_run_id}/review", {
       params: { path: { project_id: id, work_run_id: workRunId } },
       body: data,
+    }),
+
+  cancelWorkRun: (
+    id: string,
+    workRunId: string,
+  ): Promise<WorkRunInfo> =>
+    apiClient.POST("/api/projects/{project_id}/work-runs/{work_run_id}/cancel", {
+      params: { path: { project_id: id, work_run_id: workRunId } },
     }),
 
   listSessions: (

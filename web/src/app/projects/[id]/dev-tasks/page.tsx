@@ -119,6 +119,16 @@ export default function ProjectDevTasksPage() {
     },
   });
 
+  const cancelMutation = useMutation({
+    mutationFn: ({ taskId }: { taskId: string }) => projectsApi.cancelWorkRun(projectId, taskId),
+    onSuccess: (_, variables) => {
+      void queryClient.invalidateQueries({ queryKey: ["project-work-runs", projectId] });
+      void queryClient.invalidateQueries({ queryKey: ["project-work-run", projectId, variables.taskId] });
+      void queryClient.invalidateQueries({ queryKey: ["project-work-run-artifacts", projectId, variables.taskId] });
+      void queryClient.invalidateQueries({ queryKey: ["project-work-run-runtime-events", projectId, variables.taskId] });
+    },
+  });
+
   if (projectPending || (project?.status !== "archived" && tasksPending)) {
     return (
       <PageLoader
@@ -323,7 +333,7 @@ export default function ProjectDevTasksPage() {
             summaryArtifact={summaryArtifact ? workRunArtifactContentToDevTaskArtifactContent(summaryArtifact) : null}
             reviewArtifact={reviewArtifact ? workRunArtifactContentToDevTaskArtifactContent(reviewArtifact) : null}
             runtimeEvents={runtimeEvents?.items ?? []}
-            busy={approvalMutation.isPending}
+            busy={approvalMutation.isPending || cancelMutation.isPending}
             onApprove={async (taskId) => {
               await approvalMutation.mutateAsync({ taskId, action: "accept" });
             }}
@@ -332,6 +342,9 @@ export default function ProjectDevTasksPage() {
             }}
             onRequestChanges={async (taskId) => {
               await approvalMutation.mutateAsync({ taskId, action: "request_changes" });
+            }}
+            onCancel={async (taskId) => {
+              await cancelMutation.mutateAsync({ taskId });
             }}
           />
         )}
@@ -356,6 +369,7 @@ function workRunToDevTask(workRun: WorkRunInfo): DevTaskInfo {
     target_paths: workRun.target_paths ?? [],
     prompt: workRun.prompt,
     acceptance_criteria: workRun.acceptance_criteria ?? [],
+    execution_intent: workRun.execution_intent ?? {},
     result_summary: workRun.result_summary,
     patch_manifest: getJsonMap(workRun.artifact_manifest, "patch"),
     test_summary: getJsonMap(workRun.artifact_manifest, "test_summary"),

@@ -2731,6 +2731,9 @@ export interface paths {
   "/api/projects/{project_id}/dev-tasks/{task_id}/artifacts/content": {
     get: { parameters: { path: { project_id: string; task_id: string }; query: { artifact_id: string } }; responses: { 200: { content: { "application/json": packages__shared__api_types__DevTaskArtifactContent } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
+  "/api/projects/{project_id}/dev-tasks/{task_id}/cancel": {
+    post: { parameters: { path: { project_id: string; task_id: string } }; responses: { 200: { content: { "application/json": packages__shared__api_types__DevTaskInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
   "/api/projects/{project_id}/dev-tasks/{task_id}/runtime-events": {
     get: { parameters: { path: { project_id: string; task_id: string }; query?: { after?: number } }; responses: { 200: { content: { "application/json": DevTaskRuntimeEventPage } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
@@ -2937,6 +2940,9 @@ export interface paths {
   "/api/projects/{project_id}/work-runs/{work_run_id}/artifacts/content": {
     get: { parameters: { path: { project_id: string; work_run_id: string }; query: { artifact_id: string } }; responses: { 200: { content: { "application/json": WorkRunArtifactContent } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
+  "/api/projects/{project_id}/work-runs/{work_run_id}/cancel": {
+    post: { parameters: { path: { project_id: string; work_run_id: string } }; responses: { 200: { content: { "application/json": WorkRunInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
   "/api/projects/{project_id}/work-runs/{work_run_id}/review": {
     post: { parameters: { path: { project_id: string; work_run_id: string } }; requestBody: { content: { "application/json": WorkRunReviewRequest } }; responses: { 200: { content: { "application/json": WorkRunInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
@@ -2961,6 +2967,9 @@ export interface paths {
   };
   "/dev-tasks/{task_id}/artifacts/content": {
     get: { parameters: { path: { task_id: string }; query: { artifact_id: string }; header?: { "x-project-id"?: string | null } }; responses: { 200: { content: { "application/json": hive__container__sandbox_api__DevTaskArtifactContent } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/dev-tasks/{task_id}/cancel": {
+    post: { parameters: { path: { task_id: string }; header?: { "x-project-id"?: string | null } }; responses: { 200: { content: { "application/json": hive__container__sandbox_api__DevTaskInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/dev-tasks/{task_id}/runtime-events": {
     get: { parameters: { path: { task_id: string }; query?: { after?: number }; header?: { "x-project-id"?: string | null } }; responses: { 200: { content: { "application/json": DevTaskRuntimeEventPage } }; 422: { content: { "application/json": HTTPValidationError } } } };

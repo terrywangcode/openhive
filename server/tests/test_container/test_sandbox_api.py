@@ -88,6 +88,7 @@ def _client(
         )
         runtime.poll_task = AsyncMock(return_value=None)
         runtime.collect_artifacts = AsyncMock(return_value=[])
+        runtime.cancel_task = AsyncMock()
         runtime.list_artifacts = AsyncMock(return_value=[])
         runtime.read_artifact = AsyncMock(return_value=b"")
         runtime.list_runtime_events = AsyncMock(return_value=[])
@@ -1956,6 +1957,55 @@ def test_read_dev_task_artifact_rejects_unknown_artifact():
 
     assert resp.status_code == 404
     assert resp.json()["detail"] == "Artifact not found"
+
+
+def test_cancel_dev_task_cancels_running_runtime():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    task = _task_row(status="running")
+    cancelled_event = _event_row(id=4, event_type="cancelled", payload={"status": "cancelled"})
+    task_runtime = AsyncMock()
+    task_runtime.poll_task = AsyncMock(return_value=None)
+    task_runtime.cancel_task = AsyncMock()
+
+    with (
+        patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)),
+        patch("hive.container.sandbox_api.list_dev_task_events", AsyncMock(return_value=[])),
+        patch(
+            "hive.container.sandbox_api.create_dev_task_event",
+            AsyncMock(return_value=cancelled_event),
+        ) as create_event,
+    ):
+        client = _client(session, task_runtime=task_runtime)
+        resp = client.post("/dev-tasks/task_1/cancel", headers={"X-Project-Id": "proj_1"})
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "cancelled"
+    assert body["latest_event"]["event_type"] == "cancelled"
+    assert body["result_summary"] == "Work Run cancelled by the operator."
+    task_runtime.cancel_task.assert_awaited_once_with("task_1")
+    payload = create_event.await_args.kwargs["payload"]
+    assert payload["status"] == "cancelled"
+    assert payload["backend_state"] == "cancelled"
+    session.commit.assert_awaited_once()
+
+
+def test_cancel_dev_task_rejects_terminal_task():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    task = _task_row(status="completed")
+    task_runtime = AsyncMock()
+    task_runtime.poll_task = AsyncMock(return_value=None)
+    task_runtime.cancel_task = AsyncMock()
+
+    with patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)):
+        client = _client(session, task_runtime=task_runtime)
+        resp = client.post("/dev-tasks/task_1/cancel", headers={"X-Project-Id": "proj_1"})
+
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == "Only queued or running dev tasks can be cancelled"
+    task_runtime.cancel_task.assert_not_awaited()
 
 
 def test_list_dev_task_runtime_events_returns_incremental_event_page():

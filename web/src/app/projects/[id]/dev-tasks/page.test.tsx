@@ -40,6 +40,7 @@ const { MockApiError, projectsApi } = vi.hoisted(() => {
       getWorkRunArtifactContent: vi.fn(),
       listWorkRunRuntimeEvents: vi.fn(),
       reviewWorkRun: vi.fn(),
+      cancelWorkRun: vi.fn(),
     },
   };
 });
@@ -255,6 +256,7 @@ describe("ProjectDevTasksPage", () => {
     projectsApi.getWorkRunArtifactContent.mockReset();
     projectsApi.listWorkRunRuntimeEvents.mockReset();
     projectsApi.reviewWorkRun.mockReset();
+    projectsApi.cancelWorkRun.mockReset();
 
     projectsApi.get.mockResolvedValue(project);
     projectsApi.listWorkRuns.mockResolvedValue([awaitingTask, runningTask]);
@@ -267,6 +269,12 @@ describe("ProjectDevTasksPage", () => {
     projectsApi.reviewWorkRun.mockResolvedValue({
       ...awaitingTask,
       status: "applied",
+    });
+    projectsApi.cancelWorkRun.mockResolvedValue({
+      ...runningTask,
+      status: "cancelled",
+      review_status: "cancelled",
+      result_summary: "Work Run cancelled by the operator.",
     });
   });
 
@@ -441,6 +449,41 @@ describe("ProjectDevTasksPage", () => {
         action: "request_changes",
         reviewed_by: "dashboard",
       });
+    });
+  });
+
+  it("cancels a running Work Run through the Work Run API", async () => {
+    const user = userEvent.setup();
+    projectsApi.listWorkRuns.mockResolvedValue([runningTask]);
+    projectsApi.getWorkRun.mockResolvedValue(runningTask);
+    projectsApi.listWorkRunArtifacts.mockResolvedValue([]);
+    projectsApi.getWorkRunArtifactContent.mockRejectedValue(new Error("no artifact"));
+    projectsApi.listWorkRunRuntimeEvents.mockResolvedValue({
+      items: [
+        {
+          sequence_no: 20,
+          event_kind: "lifecycle",
+          created_at: "2026-04-16T09:50:10Z",
+          payload: {
+            status: "running",
+            backend: "codex",
+            summary: "Sandbox workspace prepared.",
+          },
+        },
+      ],
+      next_after: 20,
+    });
+
+    renderWithClient(<ProjectDevTasksPage />);
+
+    expect(await screen.findByText("Sandbox workspace prepared.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel run" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Existing logs, progress events, and partial artifacts remain visible for diagnosis.")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Cancel run" }));
+
+    await waitFor(() => {
+      expect(projectsApi.cancelWorkRun).toHaveBeenCalledWith("proj-123", "task-1");
     });
   });
 });

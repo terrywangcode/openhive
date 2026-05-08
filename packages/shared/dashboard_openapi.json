@@ -17347,6 +17347,58 @@
         ]
       }
     },
+    "/api/projects/{project_id}/dev-tasks/{task_id}/cancel": {
+      "post": {
+        "description": "Cancel one queued or running sandbox task through the authenticated Gateway facade.",
+        "operationId": "cancel_project_dev_task_api_projects__project_id__dev_tasks__task_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/packages__shared__api_types__DevTaskInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Project Dev Task",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/api/projects/{project_id}/dev-tasks/{task_id}/runtime-events": {
       "get": {
         "description": "List sandbox runtime events through the authenticated Gateway facade.",
@@ -21778,6 +21830,58 @@
         ]
       }
     },
+    "/api/projects/{project_id}/work-runs/{work_run_id}/cancel": {
+      "post": {
+        "description": "Cancel one queued or running Work Run through the sandbox facade.",
+        "operationId": "cancel_project_work_run_api_projects__project_id__work_runs__work_run_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "work_run_id",
+            "required": true,
+            "schema": {
+              "title": "Work Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkRunInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Project Work Run",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/api/projects/{project_id}/work-runs/{work_run_id}/review": {
       "post": {
         "description": "Accept, reject, or request changes for one Work Run through the sandbox review facade.",
@@ -22322,6 +22426,65 @@
           }
         },
         "summary": "Read Dev Task Artifact",
+        "tags": [
+          "sandbox-dev-tasks"
+        ]
+      }
+    },
+    "/dev-tasks/{task_id}/cancel": {
+      "post": {
+        "description": "Cancel one queued or running dev task within project scope.",
+        "operationId": "cancel_dev_task_dev_tasks__task_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-project-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/hive__container__sandbox_api__DevTaskInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Dev Task",
         "tags": [
           "sandbox-dev-tasks"
         ]

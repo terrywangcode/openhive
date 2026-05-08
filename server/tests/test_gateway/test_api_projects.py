@@ -688,6 +688,7 @@ def test_get_operational_action_settings_reflects_enabled_target_bindings(tmp_pa
             "/api/projects/proj1/dev-tasks/task-1/approval",
             {"approved": True, "approved_by": "ou_pm1"},
         ),
+        ("POST", "/api/projects/proj1/dev-tasks/task-1/cancel", None),
         (
             "POST",
             "/api/projects/proj1/work-runs",
@@ -705,6 +706,7 @@ def test_get_operational_action_settings_reflects_enabled_target_bindings(tmp_pa
             "/api/projects/proj1/work-runs/task-1/review",
             {"action": "accept", "reviewed_by": "ou_pm1"},
         ),
+        ("POST", "/api/projects/proj1/work-runs/task-1/cancel", None),
         (
             "PUT",
             "/api/projects/proj1/ai-settings",
@@ -1185,6 +1187,62 @@ def test_approve_project_dev_task_overrides_approved_by_from_current_user():
     assert call.kwargs["json"]["approved"] is True
     assert call.kwargs["json"]["approved_by"] == "pm_bob"
     assert call.kwargs["json"]["comment"] == "LGTM"
+
+
+def test_cancel_project_work_run_proxies_to_sandbox():
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "pm_bob", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(AsyncMock())
+
+    task_response = _mock_httpx_response(
+        status_code=200,
+        json_data={
+            "id": "task_1",
+            "project_id": "proj1",
+            "requested_by": "pm_bob",
+            "requested_via_agent_id": "keeper:proj1",
+            "backend": "codex",
+            "task_type": "analysis",
+            "status": "cancelled",
+            "network_mode": "disabled",
+            "recipe_id": None,
+            "execution_profile_id": None,
+            "workspace_path": "/sandbox/tasks/task_1/repo",
+            "target_paths": [],
+            "prompt": "Summarize the data.",
+            "acceptance_criteria": [],
+            "execution_intent": {},
+            "result_summary": "Work Run cancelled by the operator.",
+            "patch_manifest": None,
+            "test_summary": None,
+            "created_at": "2026-04-16T10:00:00",
+            "started_at": "2026-04-16T10:00:05",
+            "finished_at": "2026-04-16T10:01:00",
+            "latest_event": None,
+            "runtime": None,
+        },
+    )
+    ctx, mock_client = _mock_httpx_client(task_response)
+
+    with (
+        patch.object(
+            projects_api,
+            "_get_project_for_user",
+            AsyncMock(return_value=_make_project(id="proj1", pm_user_id="pm_bob")),
+        ),
+        patch.object(projects_api.httpx, "AsyncClient", return_value=ctx),
+    ):
+        client = TestClient(app)
+        resp = client.post("/api/projects/proj1/work-runs/task_1/cancel")
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["work_run_id"] == "task_1"
+    assert body["status"] == "cancelled"
+    assert body["review_status"] == "cancelled"
+    call = mock_client.request.await_args
+    assert call.args == ("POST", "http://127.0.0.1:8091/dev-tasks/task_1/cancel")
 
 
 def test_project_dev_task_gateway_flow_reaches_awaiting_approval_and_applies_patch(
