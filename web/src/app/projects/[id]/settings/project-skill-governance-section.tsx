@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ActionLink } from "@/components/ui/action-link";
 import { Button } from "@/components/ui/button";
 import { CheckboxCard } from "@/components/ui/checkbox-card";
 import { Chip } from "@/components/ui/chip";
@@ -41,6 +42,27 @@ type InstalledSkillEditorDraft = {
 const ACTOR_ROLES: readonly ActorRole[] = ["pm", "admin", "system"];
 const TARGET_ROLES: readonly TargetAgentRole[] = ["keeper", "scout"];
 
+type SkillSettingsMode = "assignments" | "governance";
+
+export function ProjectSkillAssignmentsSection({
+  projectId,
+  project,
+  surfaceId = "project-skill-assignments",
+}: {
+  projectId: string;
+  project: ProjectDetail;
+  surfaceId?: string | undefined;
+}) {
+  return (
+    <ProjectSkillSettingsSection
+      mode="assignments"
+      projectId={projectId}
+      project={project}
+      surfaceId={surfaceId}
+    />
+  );
+}
+
 export function ProjectSkillGovernanceSection({
   projectId,
   project,
@@ -50,12 +72,33 @@ export function ProjectSkillGovernanceSection({
   project: ProjectDetail;
   surfaceId?: string | undefined;
 }) {
+  return (
+    <ProjectSkillSettingsSection
+      mode="governance"
+      projectId={projectId}
+      project={project}
+      surfaceId={surfaceId}
+    />
+  );
+}
+
+function ProjectSkillSettingsSection({
+  mode,
+  projectId,
+  project,
+  surfaceId,
+}: {
+  mode: SkillSettingsMode;
+  projectId: string;
+  project: ProjectDetail;
+  surfaceId: string;
+}) {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const { t } = useDashboardLanguage();
   const isAdmin = user?.role === "admin";
+  const isGovernanceMode = mode === "governance";
   const actualActorRole: ActorRole = isAdmin ? "admin" : "pm";
-  const [catalogActorRole, setCatalogActorRole] = useState<ActorRole>("pm");
   const [draftPolicy, setDraftPolicy] = useState<SkillPolicyDraft | null>(null);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [installNotice, setInstallNotice] = useState<string | null>(null);
@@ -80,11 +123,12 @@ export function ProjectSkillGovernanceSection({
     scriptContent: "",
   });
 
-  const effectiveCatalogActorRole: ActorRole = isAdmin ? catalogActorRole : "pm";
+  const effectiveCatalogActorRole: ActorRole = actualActorRole;
 
   const policyQuery = useQuery({
     queryKey: ["project-skill-policy", projectId],
     queryFn: () => projectsApi.getSkillPolicy(projectId),
+    enabled: isGovernanceMode,
   });
 
   const keeperCatalogQuery = useQuery({
@@ -341,19 +385,26 @@ export function ProjectSkillGovernanceSection({
     });
   };
 
-  if (policyQuery.isPending || !policy) {
+  const surfaceTitle = isGovernanceMode
+    ? t("projectSettings.skills.title")
+    : t("projectSettings.skillAssignments.title");
+  const surfaceDescription = isGovernanceMode
+    ? t("projectSettings.skills.description")
+    : t("projectSettings.skillAssignments.description");
+
+  if (isGovernanceMode && (policyQuery.isPending || !policy)) {
     return (
       <Surface className="space-y-3">
-        <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("projectSettings.skills.title")}</h2>
+        <h2 className="text-lg font-semibold text-[var(--text-primary)]">{surfaceTitle}</h2>
         <div className="text-sm text-[var(--text-secondary)]">{t("projectSettings.skills.loading")}</div>
       </Surface>
     );
   }
 
-  if (policyQuery.error) {
+  if (isGovernanceMode && policyQuery.error) {
     return (
       <Surface className="space-y-3">
-        <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("projectSettings.skills.title")}</h2>
+        <h2 className="text-lg font-semibold text-[var(--text-primary)]">{surfaceTitle}</h2>
         <div className="rounded-[1rem] border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
           {policyQuery.error instanceof ApiError ? policyQuery.error.message : t("projectSettings.skills.failed")}
         </div>
@@ -379,16 +430,16 @@ export function ProjectSkillGovernanceSection({
     <Surface id={surfaceId} className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h2 className="text-lg font-semibold text-[var(--text-primary)]">{t("projectSettings.skills.title")}</h2>
+          <h2 className="text-lg font-semibold text-[var(--text-primary)]">{surfaceTitle}</h2>
           <p className="mt-1 text-sm text-[var(--text-secondary)]">
-            {t("projectSettings.skills.description")}
+            {surfaceDescription}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Chip tone={isAdmin ? "accent" : "neutral"}>
             {isAdmin ? t("projectSettings.skills.adminMode") : t("projectSettings.skills.readOnlyMode")}
           </Chip>
-          {isAdmin ? (
+          {isGovernanceMode && isAdmin && policy ? (
             <Button
               variant={isDirty ? "primary" : "secondary"}
               onClick={() => saveMutation.mutate(policy)}
@@ -397,46 +448,52 @@ export function ProjectSkillGovernanceSection({
               {saveMutation.isPending ? t("projectSettings.skills.saving") : t("projectSettings.skills.save")}
             </Button>
           ) : null}
+          {!isGovernanceMode && isAdmin ? (
+            <ActionLink href="/admin/skill-governance" variant="subtle" className="px-3">
+              {t("projectSettings.skillAssignments.openGovernance")}
+            </ActionLink>
+          ) : null}
         </div>
       </div>
 
-      {saveNotice ? (
+      {isGovernanceMode && saveNotice ? (
         <div className="rounded-[1rem] border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
           {saveNotice}
         </div>
       ) : null}
-      {installNotice ? (
+      {!isGovernanceMode && installNotice ? (
         <div className="rounded-[1rem] border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
           {installNotice}
         </div>
       ) : null}
-      {saveMutation.error instanceof ApiError ? (
+      {isGovernanceMode && saveMutation.error instanceof ApiError ? (
         <div className="rounded-[1rem] border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
           {saveMutation.error.message}
         </div>
       ) : null}
-      {installMutation.error instanceof ApiError ? (
+      {!isGovernanceMode && installMutation.error instanceof ApiError ? (
         <div className="rounded-[1rem] border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
           {installMutation.error.message}
         </div>
       ) : null}
-      {upgradeMutation.error instanceof ApiError ? (
+      {!isGovernanceMode && upgradeMutation.error instanceof ApiError ? (
         <div className="rounded-[1rem] border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
           {upgradeMutation.error.message}
         </div>
       ) : null}
-      {removeMutation.error instanceof ApiError ? (
+      {!isGovernanceMode && removeMutation.error instanceof ApiError ? (
         <div className="rounded-[1rem] border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
           {removeMutation.error.message}
         </div>
       ) : null}
-      {updateInstalledContentMutation.error instanceof ApiError ? (
+      {!isGovernanceMode && updateInstalledContentMutation.error instanceof ApiError ? (
         <div className="rounded-[1rem] border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
           {updateInstalledContentMutation.error.message}
         </div>
       ) : null}
 
-      <div className="grid gap-4 xl:grid-cols-[0.92fr_1.08fr]">
+      <div className={isGovernanceMode ? "grid gap-4" : "space-y-4"}>
+        {!isGovernanceMode ? (
         <div className="space-y-4">
           <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] p-4">
             <div className="flex items-center justify-between gap-3">
@@ -471,19 +528,7 @@ export function ProjectSkillGovernanceSection({
                   {t("projectSettings.skills.catalogDescription")}
                 </p>
               </div>
-              {isAdmin ? (
-                <SelectField
-                  label={t("projectSettings.skills.catalogActor")}
-                  hideLabel
-                  value={effectiveCatalogActorRole}
-                  onChange={(event) => setCatalogActorRole(event.target.value as ActorRole)}
-                  options={ACTOR_ROLES.map((actorRole) => ({
-                    value: actorRole,
-                    label: t(`projectSettings.skills.role.${actorRole}` as const),
-                  }))}
-                  className="min-w-[11rem]"
-                />
-              ) : null}
+              <Chip tone="neutral">{t(`projectSettings.skills.role.${effectiveCatalogActorRole}` as const)}</Chip>
             </div>
             <div className="mt-4 grid gap-4 md:grid-cols-2">
               {TARGET_ROLES.map((targetRole) => (
@@ -974,7 +1019,9 @@ export function ProjectSkillGovernanceSection({
             </div>
           </div>
         </div>
+        ) : null}
 
+        {isGovernanceMode && policy ? (
         <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] p-4">
           <div className="flex items-start justify-between gap-4">
             <div>
@@ -1031,6 +1078,7 @@ export function ProjectSkillGovernanceSection({
             ))}
           </div>
         </div>
+        ) : null}
       </div>
     </Surface>
   );

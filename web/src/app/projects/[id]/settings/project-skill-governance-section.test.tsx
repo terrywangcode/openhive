@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DashboardLanguageProvider } from "@/lib/dashboard-language-provider";
-import { ProjectSkillGovernanceSection } from "./project-skill-governance-section";
+import { ProjectSkillAssignmentsSection } from "./project-skill-governance-section";
 import type { ProjectInstalledSkillContentInfo } from "@/types/api";
 
 const {
@@ -45,8 +45,8 @@ const {
           },
         },
       })),
-      getSkillCatalog: vi.fn(async (projectId: string, actorRole: string, targetAgentRole: string) => ({
-        actor_role: actorRole,
+      getSkillCatalog: vi.fn(async (_projectId: string, targetAgentRole: "keeper" | "scout") => ({
+        actor_role: "admin" as const,
         target_agent_role: targetAgentRole,
         items: [],
         total: 0,
@@ -85,14 +85,14 @@ vi.mock("@/lib/auth-context", () => ({
   useAuth,
 }));
 
-describe("ProjectSkillGovernanceSection", () => {
+describe("ProjectSkillAssignmentsSection", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
   it("loads and saves installed local copy content for the selected target agent", async () => {
     renderWithProviders(
-      <ProjectSkillGovernanceSection
+      <ProjectSkillAssignmentsSection
         projectId="proj-001"
         project={{
           project_id: "proj-001",

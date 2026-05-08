@@ -4,12 +4,19 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import AdminPage, { AdminAccessPage } from "./admin-client-page";
 import { DashboardLanguageProvider } from "@/lib/dashboard-language-provider";
 
-const { searchParamGetMock, currentUserMock, adminApi } = vi.hoisted(() => ({
+const { searchParamGetMock, currentUserMock, adminApi, projectsApi } = vi.hoisted(() => ({
   searchParamGetMock: vi.fn(() => null),
   currentUserMock: vi.fn(() => ({ username: "admin", role: "admin", projects: [] as string[] })),
   adminApi: {
     listUsers: vi.fn(),
     listInviteCodes: vi.fn(),
+  },
+  projectsApi: {
+    list: vi.fn(),
+    get: vi.fn(),
+    getSkillPolicy: vi.fn(),
+    updateSkillPolicy: vi.fn(),
+    getSkillCatalog: vi.fn(),
   },
 }));
 
@@ -27,6 +34,7 @@ vi.mock("@/lib/api", () => ({
     }
   },
   adminApi,
+  projectsApi,
 }));
 
 vi.mock("@/lib/auth-context", () => ({
@@ -49,6 +57,11 @@ describe("Admin overview landing", () => {
     currentUserMock.mockReturnValue({ username: "admin", role: "admin", projects: [] });
     adminApi.listUsers.mockReset();
     adminApi.listInviteCodes.mockReset();
+    projectsApi.list.mockReset();
+    projectsApi.get.mockReset();
+    projectsApi.getSkillPolicy.mockReset();
+    projectsApi.updateSkillPolicy.mockReset();
+    projectsApi.getSkillCatalog.mockReset();
   });
 
   it("renders focused module entry cards instead of the legacy long admin surface", () => {
@@ -63,9 +76,11 @@ describe("Admin overview landing", () => {
     expect(screen.getByText("Users & Access")).toBeInTheDocument();
     expect(screen.getByText("Platform Ops")).toBeInTheDocument();
     expect(screen.getByText("AI Governance")).toBeInTheDocument();
+    expect(screen.getByText("Skill Governance")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open module: Users & Access" })).toHaveAttribute("href", "/admin/access");
     expect(screen.getByRole("link", { name: "Open module: Platform Ops" })).toHaveAttribute("href", "/admin/platform");
     expect(screen.getByRole("link", { name: "Open module: AI Governance" })).toHaveAttribute("href", "/admin/ai");
+    expect(screen.getByRole("link", { name: "Open module: Skill Governance" })).toHaveAttribute("href", "/admin/skill-governance");
     expect(screen.getByRole("link", { name: "Open Account" })).toHaveAttribute("href", "/settings");
   });
 

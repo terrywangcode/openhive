@@ -26,7 +26,7 @@ import {
   buildProfileOptionsWithTranslator,
   summarizeProfileWithTranslator,
 } from "@/lib/ai-settings";
-import { adminApi, ApiError } from "@/lib/api";
+import { adminApi, ApiError, projectsApi } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { formatDashboardDate, formatDashboardDateTime, formatDashboardNumber, formatDashboardRelativeTargetTime } from "@/lib/dashboard-format";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
@@ -48,7 +48,9 @@ import type {
   QueenMonitorStatus,
   ReissueActivationResponse,
   UpdateUserStatusRequest,
+  ProjectSummary,
 } from "@/types/api";
+import { ProjectSkillGovernanceSection } from "@/app/projects/[id]/settings/project-skill-governance-section";
 
 const EMPTY_RUNS: AgentRunListItem[] = [];
 const USERS_PAGE_SIZE = 10;
@@ -259,6 +261,11 @@ function AdminOverviewContent() {
       title: t("route.adminAi"),
       description: t("route.adminAiSubtitle"),
     },
+    {
+      href: "/admin/skill-governance",
+      title: t("route.adminSkillGovernance"),
+      description: t("route.adminSkillGovernanceSubtitle"),
+    },
   ];
 
   return (
@@ -387,6 +394,104 @@ export function AdminAiPage() {
     >
       <PlatformAiSettingsSection />
       <ProviderCatalogSection />
+    </AdminPageFrame>
+  );
+}
+
+export function AdminSkillGovernancePage() {
+  const { t } = useDashboardLanguage();
+  const [selectedProjectId, setSelectedProjectId] = useState<string>("");
+
+  const projectsQuery = useQuery({
+    queryKey: ["admin", "skill-governance", "projects"],
+    queryFn: () => projectsApi.list({ statuses: ["active", "paused"] }),
+  });
+  const projects = projectsQuery.data ?? [];
+  const effectiveProjectId = selectedProjectId || projects[0]?.project_id || "";
+  const selectedProjectSummary = projects.find((project) => project.project_id === effectiveProjectId) ?? projects[0] ?? null;
+
+  const projectQuery = useQuery({
+    queryKey: ["admin", "skill-governance", "project", effectiveProjectId],
+    queryFn: () => projectsApi.get(effectiveProjectId),
+    enabled: effectiveProjectId.length > 0,
+  });
+
+  return (
+    <AdminPageFrame
+      testId="admin-skill-governance-page"
+      title={t("route.adminSkillGovernance")}
+      subtitle={t("route.adminSkillGovernanceSubtitle")}
+      actions={<ActionLink href="/audit?scope=platform" variant="subtle" className="px-3">{t("admin.page.platformAudit")}</ActionLink>}
+    >
+      <Surface tone="tint" padding="compact" className="space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+              {t("admin.skillGovernance.kicker")}
+            </p>
+            <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">
+              {t("admin.skillGovernance.selectorTitle")}
+            </h2>
+            <p className="mt-1 max-w-3xl text-sm text-[var(--text-secondary)]">
+              {t("admin.skillGovernance.selectorDescription")}
+            </p>
+          </div>
+          <Chip tone="warning">{t("projectSettings.skills.auditLogged")}</Chip>
+        </div>
+
+        {projectsQuery.isPending ? (
+          <div className="py-8 text-sm text-[var(--text-secondary)]">{t("admin.skillGovernance.loadingProjects")}</div>
+        ) : projectsQuery.error ? (
+          <Notice tone="danger">
+            {projectsQuery.error instanceof ApiError ? projectsQuery.error.message : t("admin.skillGovernance.loadProjectsFailed")}
+          </Notice>
+        ) : projects.length === 0 ? (
+          <EmptyState
+            title={t("admin.skillGovernance.emptyTitle")}
+            description={t("admin.skillGovernance.emptyDescription")}
+          />
+        ) : (
+          <div className="grid gap-3 md:grid-cols-[minmax(16rem,1fr)_auto] md:items-end">
+            <SelectField
+              label={t("admin.skillGovernance.project")}
+              value={effectiveProjectId}
+              onChange={(event) => setSelectedProjectId(event.target.value)}
+              options={projects.map((project: ProjectSummary) => ({
+                value: project.project_id,
+                label: `${project.project_name} · ${project.pm_user_id}`,
+              }))}
+              helperText={selectedProjectSummary
+                ? t("admin.skillGovernance.projectHelper", { projectId: selectedProjectSummary.project_id })
+                : undefined}
+            />
+            {selectedProjectSummary ? (
+              <ActionLink href={`/projects/${selectedProjectSummary.project_id}/settings#project-skill-assignments`} variant="subtle" className="px-3">
+                {t("admin.skillGovernance.openAssignments")}
+              </ActionLink>
+            ) : null}
+          </div>
+        )}
+      </Surface>
+
+      {effectiveProjectId.length > 0 ? (
+        projectQuery.isPending ? (
+          <Surface className="py-10 text-center text-sm text-[var(--text-secondary)]">
+            {t("admin.skillGovernance.loadingPolicy")}
+          </Surface>
+        ) : projectQuery.error ? (
+          <EmptyState
+            title={t("admin.skillGovernance.loadPolicyFailedTitle")}
+            description={projectQuery.error instanceof ApiError ? projectQuery.error.message : t("admin.skillGovernance.loadPolicyFailedDescription")}
+            tone="danger"
+          />
+        ) : projectQuery.data ? (
+          <ProjectSkillGovernanceSection
+            projectId={effectiveProjectId}
+            project={projectQuery.data}
+            surfaceId="admin-skill-governance-policy"
+          />
+        ) : null
+      ) : null}
     </AdminPageFrame>
   );
 }

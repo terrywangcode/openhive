@@ -31,7 +31,7 @@ import { ProjectExtensionOperationsSection } from "./project-extension-operation
 import { ProjectConnectorSettingsSection } from "./project-connector-settings-section";
 import { ProjectEntityRegistrySettingsSection } from "./project-entity-registry-settings-section";
 import { ProjectOperationalActionSettingsSection } from "./project-operational-action-settings-section";
-import { ProjectSkillGovernanceSection } from "./project-skill-governance-section";
+import { ProjectSkillAssignmentsSection } from "./project-skill-governance-section";
 
 const FORM_TEXTAREA_CLASS =
   "w-full rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3.5 py-2.5 text-sm text-[var(--text-primary)] transition outline-none hover:border-[var(--border-strong)] focus:border-[var(--border-strong)] focus:bg-[#fbfbf9] focus:shadow-[0_0_0_3px_rgba(17,23,20,0.04)]";
@@ -93,9 +93,9 @@ export default function ProjectSettingsPage() {
       description: isAdmin ? t("projectSettings.extensionGrants.description") : t("projectSettings.extensions.description"),
     },
     ...(isAdmin ? [{
-      id: "project-skill-governance",
-      title: t("projectSettings.skills.title"),
-      description: t("projectSettings.skills.description"),
+      id: "project-skill-assignments",
+      title: t("projectSettings.skillAssignments.title"),
+      description: t("projectSettings.skillAssignments.description"),
     }, {
       id: "project-operational-actions",
       title: t("projectSettings.operationalActions.title"),
@@ -180,11 +180,11 @@ export default function ProjectSettingsPage() {
                 <ProjectExtensionEntitlementSection projectId={projectId} project={project} surfaceId={undefined} />
               </MobileCollapsedSettingsSection>
               <MobileCollapsedSettingsSection
-                id="project-skill-governance"
-                title={t("projectSettings.skills.title")}
-                description={t("projectSettings.skills.description")}
+                id="project-skill-assignments"
+                title={t("projectSettings.skillAssignments.title")}
+                description={t("projectSettings.skillAssignments.description")}
               >
-                <ProjectSkillGovernanceSection projectId={projectId} project={project} surfaceId={undefined} />
+                <ProjectSkillAssignmentsSection projectId={projectId} project={project} surfaceId={undefined} />
               </MobileCollapsedSettingsSection>
               <MobileCollapsedSettingsSection
                 id="project-operational-actions"
@@ -330,10 +330,10 @@ function ArchivedSettingsReadOnlySections({
       {showSkillGovernance ? (
         <>
           <ReadOnlySettingsSection
-            id="project-skill-governance"
-            title={t("projectSettings.skills.title")}
-            description={t("projectSettings.skills.description")}
-            note={t("projectSettings.page.archivedSkillsNote")}
+            id="project-skill-assignments"
+            title={t("projectSettings.skillAssignments.title")}
+            description={t("projectSettings.skillAssignments.description")}
+            note={t("projectSettings.page.archivedSkillAssignmentsNote")}
             actions={<ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="subtle">{t("projectSettings.page.archivedOpenAudit")}</ActionLink>}
           />
           <ReadOnlySettingsSection

@@ -221,6 +221,14 @@ const NAV_SECTIONS: DashboardNavSectionDefinition[] = [
         adminOnly: true,
         match: (pathname) => pathname === "/admin/ai" || pathname.startsWith("/admin/ai/"),
       },
+      {
+        href: "/admin/skill-governance",
+        labelKey: "route.adminSkillGovernance",
+        descriptionKey: "route.adminSkillGovernanceSubtitle",
+        icon: ShieldIcon,
+        adminOnly: true,
+        match: (pathname) => pathname === "/admin/skill-governance" || pathname.startsWith("/admin/skill-governance/"),
+      },
     ],
   },
 ];
@@ -385,6 +393,14 @@ export function getRouteContext(
     return {
       label: translateDashboardText(language, "route.adminAi"),
       subtitle: translateDashboardText(language, "route.adminAiSubtitle"),
+      parentLabel: translateDashboardText(language, "route.admin"),
+      parentHref: "/admin",
+    };
+  }
+  if (pathname.startsWith("/admin/skill-governance")) {
+    return {
+      label: translateDashboardText(language, "route.adminSkillGovernance"),
+      subtitle: translateDashboardText(language, "route.adminSkillGovernanceSubtitle"),
       parentLabel: translateDashboardText(language, "route.admin"),
       parentHref: "/admin",
     };
