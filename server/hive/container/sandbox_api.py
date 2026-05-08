@@ -715,6 +715,31 @@ def _task_duration_ms(task: _DevTaskRow) -> int | None:
     return max(int((task.finished_at - task.started_at).total_seconds() * 1000), 0)
 
 
+def _recovery_payload(*, status: str, backend_state: str | None, error: str | None) -> FlatMap:
+    if status == "stale" or backend_state == "stale":
+        return {
+            "recovery_class": "worker_heartbeat_expired",
+            "recoverable": True,
+            "recommended_action": "resume_or_requeue",
+            "recovery_reason": error or "heartbeat_expired",
+        }
+    if status == "failed":
+        return {
+            "recovery_class": "terminal_failure",
+            "recoverable": True,
+            "recommended_action": "inspect_artifacts_then_requeue",
+            "recovery_reason": error or "backend_failed",
+        }
+    if status == "cancelled":
+        return {
+            "recovery_class": "operator_cancelled",
+            "recoverable": False,
+            "recommended_action": "start_new_run_if_needed",
+            "recovery_reason": error or "cancelled",
+        }
+    return {}
+
+
 def _build_event_payload(
     task: _DevTaskRow,
     *,
@@ -746,6 +771,7 @@ def _build_event_payload(
         payload["result_summary"] = task.result_summary
     if error:
         payload["error_summary"] = error
+    payload.update(_recovery_payload(status=status, backend_state=backend_state, error=error))
     duration_ms = _task_duration_ms(task)
     if duration_ms is not None:
         payload["duration_ms"] = duration_ms

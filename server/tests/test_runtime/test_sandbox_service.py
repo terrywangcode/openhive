@@ -705,6 +705,8 @@ async def test_poll_task_marks_stale_when_heartbeat_expires() -> None:
 
     assert status is not None
     assert status.state == "stale"
+    assert status.error == "heartbeat_expired"
+    assert status.summary == "Sandbox heartbeat expired before the backend reported a terminal result."
     update_run.assert_awaited_once()
     assert update_run.await_args.kwargs["status"] == "stale"
     assert update_run.await_args.kwargs["last_heartbeat"] == datetime(2026, 4, 3, 12, 0, 5)

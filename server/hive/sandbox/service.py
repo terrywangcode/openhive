@@ -209,11 +209,17 @@ class SandboxCommandService:
                 backend = self._backend_for_name(str(row_data.backend))
                 sandbox_task = await backend.get_task(task_id)
                 effective_state = sandbox_task.status
+                recovery_error = sandbox_task.error
+                recovery_summary = sandbox_task.summary
                 if effective_state == "running" and row_data.last_heartbeat is not None:
                     cutoff = utc_now() - timedelta(seconds=self._config.stale_after_seconds)
                     last_heartbeat = cast("datetime", row_data.last_heartbeat)
                     if last_heartbeat < cutoff:
                         effective_state = "stale"
+                        recovery_error = recovery_error or "heartbeat_expired"
+                        recovery_summary = recovery_summary or (
+                            "Sandbox heartbeat expired before the backend reported a terminal result."
+                        )
                 await update_sandbox_run(
                     session,
                     row,
@@ -229,8 +235,8 @@ class SandboxCommandService:
                     task_id=task_id,
                     backend=str(row_data.backend),
                     state=effective_state,
-                    summary=sandbox_task.summary,
-                    error=sandbox_task.error,
+                    summary=recovery_summary,
+                    error=recovery_error,
                     updated_at=sandbox_task.updated_at,
                 )
 

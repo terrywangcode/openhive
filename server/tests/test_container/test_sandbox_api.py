@@ -905,6 +905,53 @@ def test_get_dev_task_fails_completed_runtime_without_reviewable_patch():
     assert payload["result_summary"] == "Command completed without generating a reviewable patch."
 
 
+def test_get_dev_task_classifies_stale_runtime_for_recovery():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    task = _task_row(status="running")
+    stale_event = _event_row(
+        id=4,
+        event_type="stale",
+        payload={
+            "status": "stale",
+            "backend_state": "stale",
+            "recovery_class": "worker_heartbeat_expired",
+            "recoverable": True,
+            "recommended_action": "resume_or_requeue",
+        },
+    )
+    task_runtime = AsyncMock()
+    task_runtime.start_task = AsyncMock()
+    task_runtime.poll_task = AsyncMock(
+        return_value=BackendStatus(
+            task_id="task_1",
+            backend="codex",
+            state="stale",
+            summary="Sandbox heartbeat expired before the backend reported a terminal result.",
+            error="heartbeat_expired",
+        )
+    )
+    task_runtime.collect_artifacts = AsyncMock(return_value=[])
+
+    with (
+        patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)),
+        patch("hive.container.sandbox_api.list_dev_task_events", AsyncMock(return_value=[])),
+        patch("hive.container.sandbox_api.create_dev_task_event", AsyncMock(return_value=stale_event)) as create_event,
+    ):
+        client = _client(session, task_runtime=task_runtime)
+        resp = client.get("/dev-tasks/task_1", headers={"X-Project-Id": "proj_1"})
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "stale"
+    payload = create_event.await_args.kwargs["payload"]
+    assert payload["recovery_class"] == "worker_heartbeat_expired"
+    assert payload["recoverable"] is True
+    assert payload["recommended_action"] == "resume_or_requeue"
+    assert payload["recovery_reason"] == "heartbeat_expired"
+    assert payload["summary"] == "Sandbox heartbeat expired before the backend reported a terminal result."
+
+
 def test_list_dev_tasks_returns_recent_project_tasks():
     session = AsyncMock()
     session.commit = AsyncMock()
