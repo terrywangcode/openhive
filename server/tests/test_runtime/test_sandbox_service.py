@@ -332,6 +332,26 @@ def test_command_for_spec_uses_configured_codex_model_for_direct_cli(tmp_path: P
     ]
 
 
+def test_command_for_spec_uses_task_runtime_budget(tmp_path: Path) -> None:
+    task_spec = MagicMock(
+        task_id="task_budget",
+        project_id="proj_1",
+        backend="codex",
+        network_mode="restricted",
+        target_paths=["server/hive/sandbox"],
+        workspace_path=str(tmp_path / "task_budget" / "repo"),
+        prompt="Summarize the repository changes.",
+        source_workspace_path=None,
+        requested_workspace_path=None,
+        timeout_seconds=7200,
+    )
+
+    service = SandboxCommandService(session_factory=lambda: None)
+    command = service._command_for_spec(task_spec)
+
+    assert command.timeout_seconds == 7200
+
+
 def test_command_for_spec_grants_workspace_write_for_direct_cli(tmp_path: Path) -> None:
     task_spec = MagicMock(
         task_id="task_workspace_write",

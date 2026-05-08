@@ -388,6 +388,8 @@ def _normalize_execution_intent(
         "requires_artifact_generation": True,
         "artifact_kind": "presentation",
         "expected_duration_class": "long",
+        "runtime_budget_seconds": 3600,
+        "checkpoint_interval_seconds": 300,
         "acceptable_fallbacks": ["provided_sources", "governed_web_research", "model_background_only"],
     }
 
@@ -559,6 +561,8 @@ class StartDevTaskTool(Tool):
                     "description": (
                         "Agent-declared execution contract inferred from the user request. "
                         "For research decks, include requires_research=true and artifact_kind=presentation. "
+                        "For long artifact jobs, include runtime_budget_seconds and checkpoint_interval_seconds "
+                        "so the sandbox can enforce a bounded job budget and present progress expectations. "
                         "If the user explicitly accepts model-background knowledge only, include "
                         "user_confirmed_fallback=model_background_only."
                     ),

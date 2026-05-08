@@ -43,6 +43,7 @@ class DevTaskSpec:
     prompt: str
     acceptance_criteria: list[str]
     execution_intent: JsonMap = field(default_factory=dict)
+    timeout_seconds: int | None = None
     recipe_id: str | None = None
     execution_profile_id: str | None = None
     source_workspace_path: str | None = None
@@ -178,7 +179,7 @@ class CodexAdapter:
             layout=layout,
             process=process,
             started_monotonic=time.monotonic(),
-            timeout_seconds=self._default_timeout_seconds,
+            timeout_seconds=task_spec.timeout_seconds or self._default_timeout_seconds,
             state=state,
             summary=summary,
             error=error,

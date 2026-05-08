@@ -161,6 +161,8 @@ async def test_start_dev_task_infers_presentation_target_paths_from_prompt():
     ]
     assert payload["execution_intent"]["requires_artifact_generation"] is True
     assert payload["execution_intent"]["artifact_kind"] == "presentation"
+    assert payload["execution_intent"]["runtime_budget_seconds"] == 3600
+    assert payload["execution_intent"]["checkpoint_interval_seconds"] == 300
 
 
 @pytest.mark.asyncio

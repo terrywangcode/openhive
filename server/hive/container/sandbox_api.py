@@ -1061,6 +1061,23 @@ def _preflight_dev_task(
     )
 
 
+def _runtime_budget_seconds_from_intent(execution_intent: JsonMap) -> int | None:
+    raw_value = execution_intent.get("runtime_budget_seconds", execution_intent.get("timeout_seconds"))
+    if isinstance(raw_value, bool):
+        return None
+    if isinstance(raw_value, int):
+        value = raw_value
+    elif isinstance(raw_value, float) and raw_value.is_integer():
+        value = int(raw_value)
+    elif isinstance(raw_value, str) and raw_value.strip().isdigit():
+        value = int(raw_value.strip())
+    else:
+        return None
+    if value <= 0:
+        return None
+    return min(max(value, 60), 86_400)
+
+
 @router.post(
     "/dev-tasks",
     response_model=DevTaskInfo,
@@ -1122,6 +1139,7 @@ async def post_dev_task(
         prompt=request.prompt,
         acceptance_criteria=request.acceptance_criteria,
         execution_intent=_json_map(request.execution_intent),
+        timeout_seconds=_runtime_budget_seconds_from_intent(_json_map(request.execution_intent)),
         source_workspace_path=source_workspace_path,
         requested_workspace_path=request.workspace_path,
     )

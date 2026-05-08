@@ -417,3 +417,32 @@ async def test_codex_adapter_times_out_running_process(tmp_path: Path):
     assert process.killed
     assert status.state == "failed"
     assert "timed out" in status.summary.lower()
+
+
+async def test_codex_adapter_uses_task_runtime_budget(tmp_path: Path):
+    base_spec = _task_spec(workspace_path=str(tmp_path / "task_1" / "repo"))
+    spec = DevTaskSpec(
+        task_id=base_spec.task_id,
+        project_id=base_spec.project_id,
+        requested_by=base_spec.requested_by,
+        requested_via_agent_id=base_spec.requested_via_agent_id,
+        backend=base_spec.backend,
+        task_type=base_spec.task_type,
+        network_mode=base_spec.network_mode,
+        workspace_path=base_spec.workspace_path,
+        target_paths=base_spec.target_paths,
+        prompt=base_spec.prompt,
+        acceptance_criteria=base_spec.acceptance_criteria,
+        timeout_seconds=5,
+    )
+    process = _FakeProcess(returncode=None)
+    adapter = CodexAdapter(
+        workspace_manager=DevTaskWorkspaceManager(tasks_root=tmp_path),
+        popen_factory=lambda *args, **kwargs: process,
+        default_timeout_seconds=1800,
+    )
+
+    handle = await adapter.start(spec)
+    context = adapter._runs[handle.run_id]
+
+    assert context.timeout_seconds == 5

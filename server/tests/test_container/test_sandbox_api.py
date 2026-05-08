@@ -173,7 +173,59 @@ def test_post_dev_task_creates_task_and_event():
     create_task.assert_awaited_once()
     assert create_event.await_count == 2
     task_runtime.start_task.assert_awaited_once()
+    task_spec = task_runtime.start_task.await_args.args[0]
+    assert task_spec.timeout_seconds is None
     assert session.commit.await_count == 2
+
+
+def test_post_dev_task_passes_runtime_budget_from_execution_intent():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    task = _task_row(execution_intent={"runtime_budget_seconds": 7200})
+    event = _event_row()
+    task_runtime = AsyncMock()
+    task_runtime.start_task = AsyncMock(
+        return_value=BackendStatus(task_id="task_1", backend="codex", state="running", summary="Codex started.")
+    )
+    task_runtime.poll_task = AsyncMock(return_value=None)
+    task_runtime.collect_artifacts = AsyncMock(return_value=[])
+
+    with (
+        patch("hive.container.sandbox_api.create_dev_task", AsyncMock(return_value=task)),
+        patch(
+            "hive.container.sandbox_api.create_dev_task_event",
+            AsyncMock(
+                side_effect=[
+                    event,
+                    _event_row(id=2, event_type="running", payload={"status": "running"}),
+                ]
+            ),
+        ),
+    ):
+        client = _client(session, task_runtime=task_runtime)
+        resp = client.post(
+            "/dev-tasks",
+            headers={"X-Project-Id": "proj_1"},
+            json={
+                "project_id": "proj_1",
+                "requested_by": "pm_user",
+                "requested_via_agent_id": "keeper:proj_1",
+                "backend": "codex",
+                "task_type": "build_presentation",
+                "network_mode": "disabled",
+                "target_paths": ["deliverables/launch-review.pptx"],
+                "prompt": "Generate the launch-review deck from provided source notes.",
+                "acceptance_criteria": ["Deck is generated"],
+                "execution_intent": {
+                    "requires_artifact_generation": True,
+                    "runtime_budget_seconds": 7200,
+                },
+            },
+        )
+
+    assert resp.status_code == 201
+    task_spec = task_runtime.start_task.await_args.args[0]
+    assert task_spec.timeout_seconds == 7200
 
 
 def test_post_dev_task_blocks_declared_research_without_source_or_research_capability():

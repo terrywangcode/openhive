@@ -346,6 +346,7 @@ class SandboxCommandService:
             raise ValueError(f"Unsupported sandbox backend {task_spec.backend!r}.")
         if not task_spec.workspace_path:
             raise ValueError("Sandbox task requires a workspace path.")
+        timeout_seconds = self._timeout_seconds_for_task(task_spec)
         workspace_path = Path(task_spec.workspace_path)
         prompt_path = workspace_path.parent / "prompt.txt"
         direct_cli_prompt = self._build_direct_cli_prompt(task_spec)
@@ -375,7 +376,7 @@ class SandboxCommandService:
                 cwd=task_spec.workspace_path,
                 target_paths=list(task_spec.target_paths),
                 env={"PYTHONPATH": relay_python_path} if relay_python_path else {},
-                timeout_seconds=1800,
+                timeout_seconds=timeout_seconds,
                 source_workspace_path=task_spec.source_workspace_path,
                 requested_workspace_path=task_spec.requested_workspace_path,
                 prompt_text=direct_cli_prompt,
@@ -427,11 +428,18 @@ class SandboxCommandService:
             target_paths=list(task_spec.target_paths),
             env=auth_env,
             secret_env_keys=secret_env_keys,
-            timeout_seconds=1800,
+            timeout_seconds=timeout_seconds,
             source_workspace_path=task_spec.source_workspace_path,
             requested_workspace_path=task_spec.requested_workspace_path,
             prompt_text=direct_cli_prompt,
         )
+
+    @staticmethod
+    def _timeout_seconds_for_task(task_spec: DevTaskSpec) -> int:
+        timeout_seconds = getattr(task_spec, "timeout_seconds", None)
+        if isinstance(timeout_seconds, int) and timeout_seconds > 0:
+            return timeout_seconds
+        return 1800
 
     @staticmethod
     def _build_direct_cli_prompt(task_spec: DevTaskSpec) -> str:
