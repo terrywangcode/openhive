@@ -13,6 +13,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { MetricCard } from "@/components/ui/metric-card";
 import { Modal } from "@/components/ui/modal";
 import { PageHeader } from "@/components/ui/page-header";
+import { SearchField } from "@/components/ui/search-field";
 import { SelectField } from "@/components/ui/select-field";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { Surface } from "@/components/ui/surface";
@@ -405,6 +406,7 @@ export function AdminSkillGovernancePage() {
   const { t } = useDashboardLanguage();
   const queryClient = useQueryClient();
   const [selectedUsername, setSelectedUsername] = useState<string>("");
+  const [pmUserSearch, setPmUserSearch] = useState("");
   const [draftPolicy, setDraftPolicy] = useState<{
     username: string;
     installGrants: PlatformSkillUserGrantMatrix;
@@ -496,18 +498,16 @@ export function AdminSkillGovernancePage() {
             description={t("admin.skillGovernance.emptyDescription")}
           />
         ) : (
-          <div className="grid gap-3 md:grid-cols-[minmax(16rem,1fr)_auto] md:items-end">
-            <SelectField
-              label={t("admin.skillGovernance.pmUser")}
-              value={effectiveUsername}
-              onChange={(event) => {
-                setSelectedUsername(event.target.value);
+          <div className="grid gap-3 md:grid-cols-[minmax(16rem,1fr)_auto] md:items-start">
+            <PmUserSearchPicker
+              users={pmUsers}
+              selectedUsername={effectiveUsername}
+              searchQuery={pmUserSearch}
+              onSearchChange={setPmUserSearch}
+              onSelect={(username) => {
+                setSelectedUsername(username);
                 setDraftPolicy(null);
               }}
-              options={pmUsers.map((user: AuthorizedUser) => ({
-                value: user.username,
-                label: `${user.username} · ${user.status}`,
-              }))}
               helperText={selectedUser
                 ? t("admin.skillGovernance.pmUserHelper", { username: selectedUser.username })
                 : undefined}
@@ -596,6 +596,124 @@ export function AdminSkillGovernancePage() {
       ) : null}
     </AdminPageFrame>
   );
+}
+
+function PmUserSearchPicker({
+  users,
+  selectedUsername,
+  searchQuery,
+  helperText,
+  onSearchChange,
+  onSelect,
+}: {
+  users: AuthorizedUser[];
+  selectedUsername: string;
+  searchQuery: string;
+  helperText?: string;
+  onSearchChange: (value: string) => void;
+  onSelect: (username: string) => void;
+}) {
+  const { t } = useDashboardLanguage();
+  const filteredUsers = filterPmUsers(users, searchQuery);
+  const visibleUsers = filteredUsers.slice(0, 8);
+  const hiddenCount = Math.max(filteredUsers.length - visibleUsers.length, 0);
+
+  return (
+    <div className="space-y-2">
+      <SearchField
+        label={t("admin.skillGovernance.pmUserSearch")}
+        value={searchQuery}
+        onChange={(event) => onSearchChange(event.target.value)}
+        placeholder={t("admin.skillGovernance.pmUserSearchPlaceholder")}
+      />
+      {helperText ? <p className="text-xs text-[var(--text-tertiary)]">{helperText}</p> : null}
+      <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-2">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+          <span>{t("admin.skillGovernance.pmUserResults")}</span>
+          <span>{t("admin.skillGovernance.pmUserResultCount", { count: filteredUsers.length })}</span>
+        </div>
+        {visibleUsers.length > 0 ? (
+          <div className="max-h-72 space-y-1 overflow-y-auto pr-1">
+            {visibleUsers.map((user) => {
+              const selected = user.username === selectedUsername;
+              return (
+                <button
+                  key={user.username}
+                  type="button"
+                  onClick={() => onSelect(user.username)}
+                  className={[
+                    "flex w-full items-start justify-between gap-3 rounded-[0.85rem] border px-3 py-2.5 text-left transition",
+                    selected
+                      ? "border-[var(--border-strong)] bg-[var(--surface-panel-muted)]"
+                      : "border-transparent hover:border-[var(--border-subtle)] hover:bg-[var(--surface-panel-muted)]",
+                  ].join(" ")}
+                  aria-pressed={selected}
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-semibold text-[var(--text-primary)]">
+                      {user.username}
+                    </span>
+                    <span className="mt-1 block truncate text-xs text-[var(--text-tertiary)]">
+                      {[user.name, user.feishu_user_id].filter(Boolean).join(" · ") || t("admin.skillGovernance.pmUserNoProfile")}
+                    </span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-2">
+                    <Chip tone={user.status === "active" ? "success" : "neutral"}>{user.status ?? "active"}</Chip>
+                    {selected ? <Chip tone="accent">{t("admin.skillGovernance.pmUserSelected")}</Chip> : null}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="rounded-[0.85rem] bg-[var(--surface-panel-muted)] px-3 py-4 text-sm text-[var(--text-secondary)]">
+            {t("admin.skillGovernance.pmUserNoResults")}
+          </div>
+        )}
+        {hiddenCount > 0 ? (
+          <p className="mt-2 px-1 text-xs text-[var(--text-tertiary)]">
+            {t("admin.skillGovernance.pmUserMoreResults", { count: hiddenCount })}
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function filterPmUsers(users: AuthorizedUser[], query: string): AuthorizedUser[] {
+  const normalizedQuery = normalizeSearchText(query);
+  if (!normalizedQuery) {
+    return users;
+  }
+  return users.filter((user) => {
+    const haystack = normalizeSearchText([
+      user.username,
+      user.name ?? "",
+      user.feishu_user_id ?? "",
+      user.status ?? "",
+    ].join(" "));
+    return haystack.includes(normalizedQuery) || isSubsequence(normalizedQuery, haystack);
+  });
+}
+
+function normalizeSearchText(value: string): string {
+  return value.trim().toLowerCase().replace(/[\s._@-]+/g, "");
+}
+
+function isSubsequence(needle: string, haystack: string): boolean {
+  if (!needle) {
+    return true;
+  }
+  let needleIndex = 0;
+  for (const char of haystack) {
+    if (char === needle[needleIndex]) {
+      needleIndex += 1;
+      if (needleIndex === needle.length) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 function AdminSkillGrantCard({

@@ -1,5 +1,6 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -121,6 +122,17 @@ describe("Admin overview landing", () => {
         created_at: "2026-01-01T00:00:00Z",
       },
       {
+        username: "alice-market-intel",
+        role: "pm",
+        status: "active",
+        name: "Alice Market Intelligence",
+        feishu_user_id: "ou_alice",
+        external_identity_provider: null,
+        external_user_id: null,
+        activation_expires_at: null,
+        created_at: "2026-01-01T00:00:00Z",
+      },
+      {
         username: "ou_admin",
         role: "admin",
         status: "active",
@@ -155,10 +167,18 @@ describe("Admin overview landing", () => {
 
     expect(await screen.findByText("Choose the PM account to authorize")).toBeInTheDocument();
     expect(await screen.findByText("PM skill grants")).toBeInTheDocument();
-    expect(screen.getByRole("combobox")).toHaveValue("ou_pm1");
+    expect(screen.getByRole("searchbox", { name: "Search PM users" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /ou_pm1/ })).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByLabelText("Project policy")).not.toBeInTheDocument();
     expect(projectsApi.list).not.toHaveBeenCalled();
     expect(projectsApi.getSkillPolicy).not.toHaveBeenCalled();
+
+    await userEvent.type(screen.getByRole("searchbox", { name: "Search PM users" }), "ali");
+    expect(screen.queryByRole("button", { name: /ou_pm1/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /alice-market-intel/ }));
+    await waitFor(() => {
+      expect(adminApi.getSkillUserPolicy).toHaveBeenCalledWith("alice-market-intel");
+    });
   });
 });
 
