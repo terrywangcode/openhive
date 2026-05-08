@@ -2808,7 +2808,7 @@ async def get_project_detail(
                 group_id=scout.chat_id,
                 target_agent_id=f"scout:{project_id}:{scout.id}",
             )
-            raw_skills = [record.assignment for record in backfill_result.records]
+            raw_skills = [record.persisted_entry for record in backfill_result.records]
         installed_skill_assignments = _serialize_installed_skill_assignments(raw_skills, project_root=project_root)
         scout_infos.append(
             ScoutInfo(
@@ -2837,7 +2837,7 @@ async def get_project_detail(
     )
     if project_config:
         keeper_backfill = backfill_service.backfill_keeper_assignments()
-        keeper_raw_skills = [record.assignment for record in keeper_backfill.records]
+        keeper_raw_skills = [record.persisted_entry for record in keeper_backfill.records]
     keeper_skill_assignments = _serialize_installed_skill_assignments(keeper_raw_skills, project_root=project_root)
     keeper_installed_skills = [assignment.name for assignment in keeper_skill_assignments]
 

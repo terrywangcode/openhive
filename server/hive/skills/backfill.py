@@ -214,7 +214,7 @@ class InstalledSkillBackfillService:
         )
         return InstalledSkillBackfillRecord(
             assignment=updated_assignment,
-            persisted_entry=_serialize_assignment(updated_assignment),
+            persisted_entry=_merge_serialized_assignment(raw_entry, updated_assignment),
             changed=changed,
             materialized=materialized,
             adopted_existing_copy=adopted_existing_copy,
@@ -313,6 +313,13 @@ def _serialize_assignment(assignment: SkillAssignment) -> dict[str, object]:
     }
     if assignment.config:
         entry["config"] = dict(assignment.config)
+    return entry
+
+
+def _merge_serialized_assignment(raw_entry: object, assignment: SkillAssignment) -> dict[str, object]:
+    """Update normalized fields without dropping extension-management metadata."""
+    entry = dict(raw_entry) if isinstance(raw_entry, dict) else {}
+    entry.update(_serialize_assignment(assignment))
     return entry
 
 

@@ -218,6 +218,7 @@ export default function ExtensionDetailClientPage() {
   const selectedEntitlement = entitlements.find((entitlement) => (
     entitlement.operator_user_id === effectiveSelectedOperatorId
   )) ?? null;
+  const grantDraftIsUnsaved = !selectedEntitlement && Boolean(effectiveSelectedOperatorId);
   const draftKey = `${extensionId}:${effectiveSelectedOperatorId}`;
   const rightsDraft = rightsDraftState.key === draftKey
     ? rightsDraftState.rights
@@ -841,12 +842,24 @@ export default function ExtensionDetailClientPage() {
                 </div>
 
                 <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] p-4">
-                  <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-                    {t("projectSettings.extensionGrants.rightsTitle")}
-                  </h3>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                      {t("projectSettings.extensionGrants.rightsTitle")}
+                    </h3>
+                    {grantDraftIsUnsaved ? (
+                      <Chip tone="warning">{t("projectSettings.extensionGrants.draftBadge")}</Chip>
+                    ) : null}
+                  </div>
                   <p className="mt-1 text-xs leading-5 text-[var(--text-secondary)]">
                     {t("projectSettings.extensionGrants.rightsDescription")}
                   </p>
+                  {grantDraftIsUnsaved ? (
+                    <div className="mt-3 rounded-[0.85rem] border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-900">
+                      {t("projectSettings.extensionGrants.draftNotice", {
+                        action: t("projectSettings.extensionGrants.grant"),
+                      })}
+                    </div>
+                  ) : null}
                   <div className="mt-4 grid gap-3 sm:grid-cols-2">
                     {RIGHT_KEYS.map((key) => (
                       <label

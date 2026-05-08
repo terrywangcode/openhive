@@ -378,6 +378,7 @@ def _sync_installed_skill_entries(
 ) -> tuple[list[object], TargetSkillSyncResult]:
     existing_entries = list(raw_entries) if isinstance(raw_entries, list) else []
     manual_entries: list[object] = []
+    adoptable_entries_by_name: dict[str, object] = {}
     managed_entries_by_name: dict[str, dict[str, object]] = {}
     manual_skill_names: set[str] = set()
 
@@ -389,6 +390,9 @@ def _sync_installed_skill_entries(
         if _is_extension_managed_entry(entry):
             managed_entries_by_name[skill_name] = dict(entry)
             continue
+        if _is_adoptable_extension_skill_entry(entry):
+            adoptable_entries_by_name[skill_name] = entry
+            continue
         manual_entries.append(entry)
         manual_skill_names.add(skill_name)
 
@@ -398,13 +402,17 @@ def _sync_installed_skill_entries(
         if skill_name in manual_skill_names:
             skipped_manual.append(skill_name)
             continue
-        desired_entries_by_name[skill_name] = _build_managed_skill_entry(
+        desired_entry = _build_managed_skill_entry(
             skill_name=skill_name,
             origins=origins,
             agent_role=agent_role,
             managed_assignment_type=managed_assignment_type,
             target_id=target_id,
         )
+        existing_adoptable_entry = adoptable_entries_by_name.get(skill_name)
+        if existing_adoptable_entry is not None:
+            desired_entry = _merge_skill_entry_metadata(existing_adoptable_entry, desired_entry)
+        desired_entries_by_name[skill_name] = desired_entry
 
     added: list[str] = []
     updated: list[str] = []
@@ -412,9 +420,15 @@ def _sync_installed_skill_entries(
     active_managed = sorted(desired_entries_by_name)
 
     next_entries = list(manual_entries)
+    for skill_name in sorted(adoptable_entries_by_name):
+        if skill_name not in desired_entries_by_name:
+            next_entries.append(adoptable_entries_by_name[skill_name])
+
     for skill_name in sorted(desired_entries_by_name):
         desired_entry = desired_entries_by_name[skill_name]
         existing_entry = managed_entries_by_name.get(skill_name)
+        if existing_entry is not None:
+            desired_entry = _merge_skill_entry_metadata(existing_entry, desired_entry)
         if existing_entry is None:
             added.append(skill_name)
         elif existing_entry != desired_entry:
@@ -486,6 +500,28 @@ def _entry_skill_name(entry: object) -> str | None:
 
 def _is_extension_managed_entry(entry: object) -> bool:
     return isinstance(entry, dict) and entry.get("managed_assignment_source") == "extension"
+
+
+def _is_adoptable_extension_skill_entry(entry: object) -> bool:
+    """Return true for catalog-installed entries that extension sync may take over."""
+    if isinstance(entry, str):
+        return bool(entry)
+    if not isinstance(entry, dict):
+        return False
+    source = entry.get("source") or entry.get("provenance") or "builtin"
+    install_mode = entry.get("install_mode") or "catalog"
+    return source == "builtin" and install_mode == "catalog"
+
+
+def _merge_skill_entry_metadata(
+    existing_entry: object,
+    desired_entry: dict[str, object],
+) -> dict[str, object]:
+    if not isinstance(existing_entry, dict):
+        return dict(desired_entry)
+    merged = dict(existing_entry)
+    merged.update(desired_entry)
+    return merged
 
 
 def _read_yaml_required(path: Path) -> dict[str, Any]:

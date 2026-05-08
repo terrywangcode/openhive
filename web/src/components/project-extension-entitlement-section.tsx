@@ -117,6 +117,7 @@ export function ProjectExtensionEntitlementSection({
   const rightsDraft = rightsDraftState.key === draftKey
     ? rightsDraftState.rights
     : normalizeRights(selectedEntitlement?.rights);
+  const grantDraftIsUnsaved = !selectedEntitlement && Boolean(effectiveSelectedExtensionId && selectedOperatorId);
   const selectedCatalog = catalogItems.find((item) => item.extension_id === effectiveSelectedExtensionId) ?? null;
   const selectedInstalled = effectiveSelectedExtensionId ? installedById.get(effectiveSelectedExtensionId) ?? null : null;
   const grantIsDirty = selectedEntitlement
@@ -236,12 +237,24 @@ export function ProjectExtensionEntitlementSection({
             ) : null}
 
             <div className="rounded-[0.95rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-4">
-              <h4 className="text-sm font-semibold text-[var(--text-primary)]">
-                {t("projectSettings.extensionGrants.rightsTitle")}
-              </h4>
+              <div className="flex flex-wrap items-center gap-2">
+                <h4 className="text-sm font-semibold text-[var(--text-primary)]">
+                  {t("projectSettings.extensionGrants.rightsTitle")}
+                </h4>
+                {grantDraftIsUnsaved ? (
+                  <Chip tone="warning">{t("projectSettings.extensionGrants.draftBadge")}</Chip>
+                ) : null}
+              </div>
               <p className="mt-1 text-xs leading-5 text-[var(--text-secondary)]">
                 {t("projectSettings.extensionGrants.rightsDescription")}
               </p>
+              {grantDraftIsUnsaved ? (
+                <div className="mt-3 rounded-[0.85rem] border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-900">
+                  {t("projectSettings.extensionGrants.draftNotice", {
+                    action: t("projectSettings.extensionGrants.grant"),
+                  })}
+                </div>
+              ) : null}
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
                 {RIGHT_KEYS.map((key) => (
                   <CheckboxCard

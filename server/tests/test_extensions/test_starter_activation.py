@@ -50,6 +50,12 @@ def _keeper_skill_names(workspace: Path, project_id: str) -> list[str]:
     return [entry["name"] for entry in entries if isinstance(entry, dict)]
 
 
+def _keeper_skill_entries(workspace: Path, project_id: str) -> list[dict[str, object]]:
+    config = yaml.safe_load((workspace / project_id / "config.yaml").read_text(encoding="utf-8")) or {}
+    entries = config.get("keeper", {}).get("installed_skills", [])
+    return [entry for entry in entries if isinstance(entry, dict)]
+
+
 def _keeper_enabled_extensions(workspace: Path, project_id: str) -> list[str]:
     config = yaml.safe_load((workspace / project_id / "config.yaml").read_text(encoding="utf-8")) or {}
     entries = config.get("keeper", {}).get("enabled_extensions", [])
@@ -164,6 +170,98 @@ async def test_project_assignment_materializes_keeper_document_skills(tmp_path: 
         "document-reader-xlsx",
     )
     assert _keeper_enabled_extensions(workspace, project_id) == ["skill_pack.document.reader"]
+
+
+@pytest.mark.asyncio
+async def test_project_assignment_adopts_existing_keeper_document_copies(tmp_path: Path) -> None:
+    workspace = tmp_path / "projects"
+    project_id = "proj-docs"
+    _write_project_config(workspace, project_id)
+    config_path = workspace / project_id / "config.yaml"
+    config = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+    config["keeper"]["installed_skills"] = [
+        {
+            "name": "document-reader-pdf",
+            "version": "1.0.0",
+            "source": "builtin",
+            "template_name": "document-reader-pdf",
+            "local_path": "agents/keeper__proj-docs/skills/document-reader-pdf",
+            "materialized_fingerprint": "pdf-fingerprint",
+            "install_mode": "catalog",
+        },
+        {
+            "name": "document-reader-docx",
+            "version": "1.0.0",
+            "source": "builtin",
+            "template_name": "document-reader-docx",
+            "local_path": "agents/keeper__proj-docs/skills/document-reader-docx",
+            "materialized_fingerprint": "docx-fingerprint",
+            "install_mode": "catalog",
+        },
+        {
+            "name": "document-reader-xlsx",
+            "version": "1.0.0",
+            "source": "builtin",
+            "template_name": "document-reader-xlsx",
+            "local_path": "agents/keeper__proj-docs/skills/document-reader-xlsx",
+            "materialized_fingerprint": "xlsx-fingerprint",
+            "install_mode": "catalog",
+        },
+    ]
+    config_path.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
+
+    session = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result_many(
+            [
+                ExtensionAssignment(
+                    project_id=project_id,
+                    extension_id="bundle.document.assistant",
+                    version="0.9.0",
+                    assignment_type="project",
+                    agent_id="",
+                    enabled=True,
+                    assigned_by="ou_admin",
+                )
+            ]
+        ),
+        _scalar_result_many([]),
+    ]
+
+    service = build_local_extension_marketplace_service(workspace)
+    service.install_extension(
+        source_id="builtin",
+        extension_id="bundle.document.assistant",
+        version="0.9.0",
+        installed_by="ou_admin",
+    )
+    service.set_enabled(extension_id="bundle.document.assistant", enabled=True)
+
+    result = await sync_extension_managed_skills_for_project(
+        session=session,
+        workspace=workspace,
+        service=service,
+        project_id=project_id,
+    )
+
+    entries = _keeper_skill_entries(workspace, project_id)
+    assert {entry["name"] for entry in entries} == {
+        "document-reader-pdf",
+        "document-reader-docx",
+        "document-reader-xlsx",
+    }
+    assert result.keeper.added_skills == (
+        "document-reader-docx",
+        "document-reader-pdf",
+        "document-reader-xlsx",
+    )
+    for entry in entries:
+        assert entry["managed_assignment_source"] == "extension"
+        assert entry["managed_assignment_type"] == "project"
+        assert entry["managed_target_id"] == project_id
+        assert entry["managed_by_extensions"] == ["bundle.document.assistant"]
+        assert entry["local_path"] == f"agents/keeper__proj-docs/skills/{entry['name']}"
+        assert entry["materialized_fingerprint"] == f"{entry['name'].removeprefix('document-reader-')}-fingerprint"
 
 
 @pytest.mark.asyncio

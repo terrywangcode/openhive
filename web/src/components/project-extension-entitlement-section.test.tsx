@@ -147,6 +147,8 @@ describe("ProjectExtensionEntitlementSection", () => {
     );
 
     await screen.findByText("Document Reader Skills");
+    expect(screen.getByText("Draft until granted")).toBeInTheDocument();
+    expect(screen.getByText("These checked rights are the default grant draft. They are not active until you click Grant extension.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Grant extension" }));
 
     await waitFor(() => {
@@ -202,6 +204,7 @@ describe("ProjectExtensionEntitlementSection", () => {
     );
 
     expect(await screen.findByText("PM pm-user")).toBeInTheDocument();
+    expect(screen.queryByText("Draft until granted")).not.toBeInTheDocument();
     await waitFor(() => {
       expect(screen.getByRole("checkbox", { name: /Edit local copy/ })).not.toBeChecked();
     });
