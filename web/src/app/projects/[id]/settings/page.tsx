@@ -9,7 +9,6 @@ import { ProjectWorkspaceShell } from "@/components/project-workspace-shell";
 import { ActionLink } from "@/components/ui/action-link";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
-import { CheckboxCard } from "@/components/ui/checkbox-card";
 import { SelectField } from "@/components/ui/select-field";
 import { Surface } from "@/components/ui/surface";
 import { TextField } from "@/components/ui/text-field";
@@ -567,28 +566,6 @@ function ProjectAiSettingsSection({
   const scoutExceptions = effectiveSummary?.scout_exceptions ?? [];
   const scoutTotal = effectiveSummary?.scout_total ?? 0;
 
-  const toggleAllowedProfile = (profileName: string) => {
-    setDraft((current) => {
-      const base = current ?? form;
-      if (!base) {
-        return current;
-      }
-      const hasProfile = base.allowed_profiles?.includes(profileName) ?? false;
-      const nextAllowed = hasProfile
-        ? (base.allowed_profiles ?? []).filter((name) => name !== profileName)
-        : [...(base.allowed_profiles ?? []), profileName];
-      const normalizedAllowed = nextAllowed.length > 0 ? nextAllowed : [base.default_profile];
-      const nextDefault = normalizedAllowed.includes(base.default_profile)
-        ? base.default_profile
-        : normalizedAllowed[0] ?? profileName;
-      return {
-        ...base,
-        default_profile: nextDefault,
-        allowed_profiles: normalizedAllowed,
-      };
-    });
-  };
-
   const updateRoleOverride = (role: "keeper" | "scout", value: string) => {
     setDraft((current) => {
       const base = current ?? form;
@@ -615,7 +592,6 @@ function ProjectAiSettingsSection({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Chip tone="neutral">{t("projectSettings.ai.allowedProfilesCount", { count: form.allowed_profiles?.length ?? 0 })}</Chip>
           <Button
             variant={isDirty ? "primary" : "secondary"}
             onClick={() => saveMutation.mutate(form)}
@@ -637,69 +613,43 @@ function ProjectAiSettingsSection({
         </div>
       ) : null}
 
-      <div className="grid gap-4 xl:grid-cols-[1fr_1fr]">
-        <Surface tone="muted" className="space-y-4">
-          <h3 className="text-base font-semibold text-[var(--text-primary)]">{t("projectSettings.ai.defaultsTitle")}</h3>
-          <div className="grid gap-4 md:grid-cols-2">
-            <SelectField
-              label={t("projectSettings.ai.defaultProfile")}
-              options={profileOptions.filter((option) => form.allowed_profiles?.includes(option.value))}
-              value={form.default_profile}
-              onChange={(event) =>
-                setDraft((current) => {
-                  const base = current ?? form;
-                  return base ? { ...base, default_profile: event.target.value } : current;
-                })
-              }
-              helperText={t("projectSettings.ai.defaultProfileHelper")}
-            />
-            <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3">
-              <div className="text-sm font-semibold text-[var(--text-primary)]">{t("projectSettings.ai.platformDefault")}</div>
-              <p className="mt-1 text-xs text-[var(--text-tertiary)]">
-                {t("projectSettings.ai.platformDefaultLabel", { profile: settings.platform_default_profile })}
-              </p>
-            </div>
-            <SelectField
-              label={t("projectSettings.ai.keeperOverride")}
-              options={roleOverrideOptions.filter((option) => !option.value || form.allowed_profiles?.includes(option.value))}
-              value={form.role_overrides?.keeper?.profile ?? ""}
-              onChange={(event) => updateRoleOverride("keeper", event.target.value)}
-              helperText={t("projectSettings.ai.keeperOverrideHelper")}
-            />
-            <SelectField
-              label={t("projectSettings.ai.scoutOverride")}
-              options={roleOverrideOptions.filter((option) => !option.value || form.allowed_profiles?.includes(option.value))}
-              value={form.role_overrides?.scout?.profile ?? ""}
-              onChange={(event) => updateRoleOverride("scout", event.target.value)}
-              helperText={t("projectSettings.ai.scoutOverrideHelper")}
-            />
+      <Surface tone="muted" className="space-y-4">
+        <h3 className="text-base font-semibold text-[var(--text-primary)]">{t("projectSettings.ai.defaultsTitle")}</h3>
+        <div className="grid gap-4 md:grid-cols-2">
+          <SelectField
+            label={t("projectSettings.ai.defaultProfile")}
+            options={profileOptions.filter((option) => form.allowed_profiles?.includes(option.value))}
+            value={form.default_profile}
+            onChange={(event) =>
+              setDraft((current) => {
+                const base = current ?? form;
+                return base ? { ...base, default_profile: event.target.value } : current;
+              })
+            }
+            helperText={t("projectSettings.ai.defaultProfileHelper")}
+          />
+          <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3">
+            <div className="text-sm font-semibold text-[var(--text-primary)]">{t("projectSettings.ai.platformDefault")}</div>
+            <p className="mt-1 text-xs text-[var(--text-tertiary)]">
+              {t("projectSettings.ai.platformDefaultLabel", { profile: settings.platform_default_profile })}
+            </p>
           </div>
-        </Surface>
-
-        <Surface tone="muted" className="space-y-4">
-          <h3 className="text-base font-semibold text-[var(--text-primary)]">{t("projectSettings.ai.allowedProfilesTitle")}</h3>
-          <p className="text-sm text-[var(--text-secondary)]">
-            {t("projectSettings.ai.allowedProfilesDescription")}
-          </p>
-          <div className="grid gap-3">
-            {Object.entries(settings.available_profiles ?? {}).map(([profileName, profile]) => {
-              const checked = form.allowed_profiles?.includes(profileName) ?? false;
-              return (
-                <CheckboxCard
-                  key={profileName}
-                  checked={checked}
-                  onChange={() => toggleAllowedProfile(profileName)}
-                >
-                  <>
-                    <div className="text-sm font-semibold text-[var(--text-primary)]">{profileName}</div>
-                    <div className="mt-1 text-xs text-[var(--text-tertiary)]">{summarizeProjectProfile(profileName, profile, t)}</div>
-                  </>
-                </CheckboxCard>
-              );
-            })}
-          </div>
-        </Surface>
-      </div>
+          <SelectField
+            label={t("projectSettings.ai.keeperOverride")}
+            options={roleOverrideOptions.filter((option) => !option.value || form.allowed_profiles?.includes(option.value))}
+            value={form.role_overrides?.keeper?.profile ?? ""}
+            onChange={(event) => updateRoleOverride("keeper", event.target.value)}
+            helperText={t("projectSettings.ai.keeperOverrideHelper")}
+          />
+          <SelectField
+            label={t("projectSettings.ai.scoutOverride")}
+            options={roleOverrideOptions.filter((option) => !option.value || form.allowed_profiles?.includes(option.value))}
+            value={form.role_overrides?.scout?.profile ?? ""}
+            onChange={(event) => updateRoleOverride("scout", event.target.value)}
+            helperText={t("projectSettings.ai.scoutOverrideHelper")}
+          />
+        </div>
+      </Surface>
 
       <MobileCollapsedSettingsSection
         id="project-ai-effective-runtime"
@@ -1511,25 +1461,6 @@ function AddScoutForm({
       </div>
     </div>
   );
-}
-
-function summarizeProjectProfile(
-  profileName: string,
-  profile: { model: string; provider?: string | null },
-  t: ReturnType<typeof useDashboardLanguage>["t"],
-): string {
-  if (profile.provider) {
-    return t("projectSettings.ai.profileSummary.withProvider", {
-      profile: profileName,
-      model: profile.model,
-      provider: profile.provider,
-    });
-  }
-
-  return t("projectSettings.ai.profileSummary.withoutProvider", {
-    profile: profileName,
-    model: profile.model,
-  });
 }
 
 function getProjectAiSourceLabel(
