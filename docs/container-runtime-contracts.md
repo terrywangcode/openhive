@@ -51,6 +51,14 @@ For clarity:
   `HIVE_SANDBOX_CODING_BACKEND=relay_helper`, which swaps that default local
   CLI execution for a local relay helper process that consumes
   gateway-issued task tokens
+- the sandbox container also exposes
+  `HIVE_SANDBOX_CODING_BACKEND=deterministic_proof` for Docker-local control
+  loop verification only; it does not prove provider-backed coding quality, but
+  it does prove archive seeding, runtime attempts, checkpoints, artifacts, and
+  in-place resume without depending on a live LLM provider
+- the Docker Compose sandbox profile bind-mounts source `hive`, `packages`, and
+  `scripts` directories so local verification can exercise the current checkout
+  without rebuilding the sandbox image for every Python-only control-loop change
 - the default `codex_cli` adapter now scrubs inherited secret env before
   launch, but it can now also opt in to a narrow provider-env allowlist from
   the sandbox runtime env when operators need real `codex_cli` execution

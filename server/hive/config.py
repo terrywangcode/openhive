@@ -62,7 +62,7 @@ class HiveSettings(BaseSettings):
     hive_k8s_agent_namespace: str = Field(default="hive-agents", alias="HIVE_K8S_AGENT_NAMESPACE")
     hive_pipeline_image: str = Field(default="openhive-sandbox:dev", alias="HIVE_PIPELINE_IMAGE")
     hive_k8s_pipeline_namespace: str = Field(default="hive-sandbox", alias="HIVE_K8S_PIPELINE_NAMESPACE")
-    hive_sandbox_coding_backend: Literal["codex_cli", "relay_helper"] = Field(
+    hive_sandbox_coding_backend: Literal["codex_cli", "relay_helper", "deterministic_proof"] = Field(
         default="codex_cli",
         alias="HIVE_SANDBOX_CODING_BACKEND",
     )

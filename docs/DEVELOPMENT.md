@@ -104,10 +104,26 @@ Notes:
   as `gpt-5.4`
 - `HIVE_SANDBOX_CODING_BACKEND=relay_helper` is an explicit opt-in path for
   relay-backed sandbox proof and validation work, not the default local loop
+- `HIVE_SANDBOX_CODING_BACKEND=deterministic_proof` is only for Docker/local
+  verification of the Work Run control loop. It writes deterministic proof
+  output instead of calling an LLM, so proof claims must stay limited to
+  sandbox orchestration, checkpoint, artifact, and resume behavior.
 - the env-auth path is operationally useful for real `codex_cli` execution, but
   it is still a direct-env path, not the future relay/token flow
 - if you do not need Keeper dev-task workflows, you can skip the sandbox
   process entirely
+
+Docker-backed Work Run resume proof:
+
+```bash
+make verify-work-run-resume-docker
+```
+
+This starts the sandbox Docker Compose profile with the source-mounted
+deterministic proof backend, creates a sandbox-backed Work Run from an
+archive-seeded workspace, forces the first attempt stale in the local database,
+resumes it in place, and writes a non-secret proof summary under
+`.artifacts/work-run-resume-docker-live/`.
 
 ## Validation Entry Points
 

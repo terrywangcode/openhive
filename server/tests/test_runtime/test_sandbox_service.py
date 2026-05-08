@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
 from dataclasses import dataclass
 from datetime import datetime
@@ -466,6 +467,73 @@ def test_command_for_spec_builds_relay_helper_command_when_enabled(tmp_path: Pat
     assert command.timeout_seconds == 7200
     assert command.relay.expires_in_seconds == 7200
     assert str(Path(__file__).resolve().parents[2]) in command.env["PYTHONPATH"]
+
+
+def test_command_for_spec_builds_deterministic_proof_command(tmp_path: Path) -> None:
+    task_spec = MagicMock(
+        task_id="task_proof",
+        project_id="proj_1",
+        backend="codex",
+        network_mode="disabled",
+        target_paths=["tracked.txt"],
+        workspace_path=str(tmp_path / "task_proof" / "repo"),
+        prompt="Update tracked.txt.",
+        source_workspace_path=None,
+        requested_workspace_path=None,
+        timeout_seconds=60,
+    )
+
+    service = SandboxCommandService(
+        session_factory=lambda: None,
+        codex_execution_mode="deterministic_proof",
+    )
+    command = service._command_for_spec(task_spec)
+
+    assert command.command[:2] == [sys.executable, "-c"]
+    assert "deterministic proof attempt" in command.command[2]
+    assert "tracked.txt" in command.command[2]
+    assert command.cwd == str(tmp_path / "task_proof" / "repo")
+    assert command.target_paths == ["tracked.txt"]
+    assert command.timeout_seconds == 60
+    assert command.env["HIVE_WORK_RUN_PROJECT_ID"] == "proj_1"
+    assert command.prompt_text is not None
+    assert "Update tracked.txt." in command.prompt_text
+
+
+def test_deterministic_proof_command_persists_attempt_counter(tmp_path: Path) -> None:
+    workspace_path = tmp_path / "task_proof" / "repo"
+    workspace_path.mkdir(parents=True)
+    task_spec = MagicMock(
+        task_id="task_proof",
+        project_id="proj_1",
+        backend="codex",
+        network_mode="disabled",
+        target_paths=["tracked.txt"],
+        workspace_path=str(workspace_path),
+        prompt="Update tracked.txt.",
+        source_workspace_path=None,
+        requested_workspace_path=None,
+        timeout_seconds=60,
+    )
+    service = SandboxCommandService(
+        session_factory=lambda: None,
+        codex_execution_mode="deterministic_proof",
+    )
+    command = service._command_for_spec(task_spec)
+
+    for _ in range(2):
+        subprocess.run(
+            command.command,
+            cwd=command.cwd,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+
+    assert (workspace_path / "tracked.txt").read_text(encoding="utf-8") == "deterministic proof attempt 2\n"
+    assert (workspace_path.parent / "scratch" / "deterministic-proof-attempt.txt").read_text(
+        encoding="utf-8"
+    ) == "2"
 
 
 def test_direct_cli_prompt_includes_governed_research_policy() -> None:

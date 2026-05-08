@@ -42,7 +42,7 @@ from hive.tracing import (
     span,
 )
 
-SandboxCodingBackendMode = Literal["codex_cli", "relay_helper"]
+SandboxCodingBackendMode = Literal["codex_cli", "relay_helper", "deterministic_proof"]
 SandboxCodexAuthMode = Literal["scrubbed", "env"]
 SandboxCodexSandboxMode = Literal["read-only", "workspace-write", "danger-full-access"]
 _SUPPORTED_CODEX_PROVIDER_ENV_KEYS = frozenset(
@@ -543,6 +543,12 @@ class SandboxCommandService:
         workspace_path = Path(task_spec.workspace_path)
         prompt_path = workspace_path.parent / "prompt.txt"
         direct_cli_prompt = self._build_direct_cli_prompt(task_spec)
+        if self._codex_execution_mode == "deterministic_proof":
+            return self._deterministic_proof_command_for_spec(
+                task_spec=task_spec,
+                timeout_seconds=timeout_seconds,
+                prompt_text=direct_cli_prompt,
+            )
         if self._codex_execution_mode == "relay_helper":
             relay_command = [
                 sys.executable,
@@ -633,6 +639,44 @@ class SandboxCommandService:
             source_workspace_path=task_spec.source_workspace_path,
             requested_workspace_path=task_spec.requested_workspace_path,
             prompt_text=direct_cli_prompt,
+        )
+
+    @staticmethod
+    def _deterministic_proof_command_for_spec(
+        *,
+        task_spec: DevTaskSpec,
+        timeout_seconds: int,
+        prompt_text: str,
+    ) -> CommandSpec:
+        target_path = task_spec.target_paths[0] if task_spec.target_paths else "tracked.txt"
+        script = "\n".join(
+            [
+                "import sys",
+                "from pathlib import Path",
+                "workspace = Path.cwd()",
+                "scratch = workspace.parent / 'scratch'",
+                "scratch.mkdir(parents=True, exist_ok=True)",
+                "marker = scratch / 'deterministic-proof-attempt.txt'",
+                "attempt = int(marker.read_text(encoding='utf-8')) + 1 if marker.exists() else 1",
+                "marker.write_text(str(attempt), encoding='utf-8')",
+                f"target = workspace / {target_path!r}",
+                "target.parent.mkdir(parents=True, exist_ok=True)",
+                "target.write_text(f'deterministic proof attempt {attempt}\\n', encoding='utf-8')",
+                "sys.stdout.write("
+                "f'deterministic proof attempt {attempt}: wrote {target.relative_to(workspace).as_posix()}\\n'"
+                ")",
+            ]
+        )
+        return CommandSpec(
+            task_id=task_spec.task_id,
+            command=[sys.executable, "-c", script],
+            cwd=str(task_spec.workspace_path),
+            target_paths=list(task_spec.target_paths),
+            env=SandboxCommandService._checkpoint_env_for_task(task_spec),
+            timeout_seconds=timeout_seconds,
+            source_workspace_path=task_spec.source_workspace_path,
+            requested_workspace_path=task_spec.requested_workspace_path,
+            prompt_text=prompt_text,
         )
 
     @staticmethod

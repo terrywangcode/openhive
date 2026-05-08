@@ -50,9 +50,13 @@ services:
     environment:
       DATABASE_URL: postgresql+asyncpg://hive:${DB_PASSWORD}@postgres:5432/hive
       HOME: /home/codex
+      HIVE_SANDBOX_CODING_BACKEND: ${HIVE_SANDBOX_CODING_BACKEND:-codex_cli}
       HIVE_SANDBOX_TASKS_ROOT: /sandbox/tasks
       HIVE_SANDBOX_COMMANDS_ROOT: /sandbox/commands
     volumes:
+      - ./server/hive:/app/hive:ro
+      - ./packages:/app/packages:ro
+      - ./scripts:/app/scripts:ro
       - ./.runtime/sandbox/tasks:/sandbox/tasks
       - ./.runtime/sandbox/commands:/sandbox/commands
       - ./.runtime/sandbox/home:/home/codex
