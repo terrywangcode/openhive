@@ -438,12 +438,15 @@ class SandboxCommandService:
                     os.getenv("PYTHONPATH", ""),
                 ]
             ).strip(os.pathsep)
+            command_env = self._checkpoint_env_for_task(task_spec)
+            if relay_python_path:
+                command_env["PYTHONPATH"] = relay_python_path
             return CommandSpec(
                 task_id=task_spec.task_id,
                 command=relay_command,
                 cwd=task_spec.workspace_path,
                 target_paths=list(task_spec.target_paths),
-                env={"PYTHONPATH": relay_python_path} if relay_python_path else {},
+                env=command_env,
                 timeout_seconds=timeout_seconds,
                 source_workspace_path=task_spec.source_workspace_path,
                 requested_workspace_path=task_spec.requested_workspace_path,
@@ -457,6 +460,10 @@ class SandboxCommandService:
                 ),
             )
         auth_env, secret_env_keys = self._codex_auth.resolve_env()
+        command_env = {
+            **self._checkpoint_env_for_task(task_spec),
+            **auth_env,
+        }
         direct_command = [
             "codex",
             "exec",
@@ -495,7 +502,7 @@ class SandboxCommandService:
             command=command,
             cwd=task_spec.workspace_path,
             target_paths=list(task_spec.target_paths),
-            env=auth_env,
+            env=command_env,
             secret_env_keys=secret_env_keys,
             timeout_seconds=timeout_seconds,
             source_workspace_path=task_spec.source_workspace_path,
@@ -509,6 +516,14 @@ class SandboxCommandService:
         if isinstance(timeout_seconds, int) and timeout_seconds > 0:
             return timeout_seconds
         return 1800
+
+    @staticmethod
+    def _checkpoint_env_for_task(task_spec: DevTaskSpec) -> dict[str, str]:
+        sandbox_base_url = os.getenv("HIVE_SANDBOX_URL", "http://127.0.0.1:8091").rstrip("/")
+        return {
+            "HIVE_WORK_RUN_CHECKPOINT_URL": f"{sandbox_base_url}/dev-tasks/{task_spec.task_id}/checkpoints",
+            "HIVE_WORK_RUN_PROJECT_ID": str(task_spec.project_id),
+        }
 
     @staticmethod
     def _build_direct_cli_prompt(task_spec: DevTaskSpec) -> str:
@@ -541,6 +556,9 @@ class SandboxCommandService:
         if acceptance_criteria:
             lines.append("Acceptance criteria:")
             lines.extend(f"- {criterion}" for criterion in acceptance_criteria)
+        checkpoint_lines = SandboxCommandService._checkpoint_prompt_lines(task_spec)
+        if checkpoint_lines:
+            lines.extend(["", "Progress checkpoints:", *checkpoint_lines])
         research_lines = SandboxCommandService._research_governance_prompt_lines(task_spec)
         if research_lines:
             lines.extend(["", "Research governance:", *research_lines])
@@ -555,6 +573,20 @@ class SandboxCommandService:
         if exact_write_prompt is not None:
             lines.extend(["", "Required action:", exact_write_prompt])
         return "\n".join(lines)
+
+    @staticmethod
+    def _checkpoint_prompt_lines(task_spec: DevTaskSpec) -> list[str]:
+        execution_intent = getattr(task_spec, "execution_intent", {})
+        if not isinstance(execution_intent, Mapping):
+            return []
+        raw_interval = execution_intent.get("checkpoint_interval_seconds")
+        if isinstance(raw_interval, bool) or not isinstance(raw_interval, int | float) or raw_interval <= 0:
+            return []
+        return [
+            f"For long work, publish a progress checkpoint about every {int(raw_interval)} seconds.",
+            "POST JSON to $HIVE_WORK_RUN_CHECKPOINT_URL with header X-Project-Id: $HIVE_WORK_RUN_PROJECT_ID.",
+            "Use fields phase, phase_label, progress_percent, summary, and optional payload.",
+        ]
 
     @staticmethod
     def _research_governance_prompt_lines(task_spec: DevTaskSpec) -> list[str]:

@@ -411,6 +411,22 @@ def test_direct_cli_prompt_includes_governed_research_policy() -> None:
     assert "Cite the sources used in the generated artifact or review notes." in prompt
 
 
+def test_direct_cli_prompt_includes_progress_checkpoint_instructions() -> None:
+    task_spec = MagicMock(
+        target_paths=["deliverables/openclaw.pptx"],
+        acceptance_criteria=[],
+        prompt="Create a deck.",
+        execution_intent={"checkpoint_interval_seconds": 300},
+    )
+
+    prompt = SandboxCommandService._build_direct_cli_prompt(task_spec)
+
+    assert "Progress checkpoints:" in prompt
+    assert "publish a progress checkpoint about every 300 seconds" in prompt
+    assert "$HIVE_WORK_RUN_CHECKPOINT_URL" in prompt
+    assert "phase, phase_label, progress_percent, summary" in prompt
+
+
 def test_command_for_spec_uses_configured_codex_model_for_direct_cli(tmp_path: Path) -> None:
     task_spec = MagicMock(
         task_id="task_model_override",
@@ -656,6 +672,8 @@ def test_command_for_spec_defaults_to_scrubbed_codex_auth_env(
     command = service._command_for_spec(task_spec)
 
     assert "OPENAI_API_KEY" not in command.env
+    assert command.env["HIVE_WORK_RUN_CHECKPOINT_URL"].endswith("/dev-tasks/task_scrubbed/checkpoints")
+    assert command.env["HIVE_WORK_RUN_PROJECT_ID"] == "proj_1"
     assert command.secret_env_keys == []
 
 
@@ -684,7 +702,11 @@ def test_command_for_spec_passes_only_opt_in_codex_provider_env(
     )
     command = service._command_for_spec(task_spec)
 
-    assert command.env == {"OPENAI_API_KEY": "sk-runtime-secret"}
+    assert command.env == {
+        "HIVE_WORK_RUN_CHECKPOINT_URL": "http://127.0.0.1:8091/dev-tasks/task_env_auth/checkpoints",
+        "HIVE_WORK_RUN_PROJECT_ID": "proj_1",
+        "OPENAI_API_KEY": "sk-runtime-secret",
+    }
     assert command.secret_env_keys == ["OPENAI_API_KEY"]
 
 
