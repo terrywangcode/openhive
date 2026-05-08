@@ -46,6 +46,7 @@ from hive.db.models import (
     ProjectChannel,
     ProjectPmBinding,
     SandboxRun,
+    SandboxRunAttempt,
     TokenUsageRollup,
     ToolArtifact,
 )
@@ -117,6 +118,13 @@ class _KeeperPairingCodeRow(Protocol):
 
 
 class _SandboxRunMutableRow(Protocol):
+    status: str
+    pid: int | None
+    last_heartbeat: datetime | None
+    finished_at: datetime | None
+
+
+class _SandboxRunAttemptMutableRow(Protocol):
     status: str
     pid: int | None
     last_heartbeat: datetime | None
@@ -257,6 +265,10 @@ def _as_keeper_pairing_code_row(row: KeeperPairingCode) -> _KeeperPairingCodeRow
 
 def _as_sandbox_run_mutable_row(row: SandboxRun) -> _SandboxRunMutableRow:
     return cast(_SandboxRunMutableRow, row)
+
+
+def _as_sandbox_run_attempt_mutable_row(row: SandboxRunAttempt) -> _SandboxRunAttemptMutableRow:
+    return cast(_SandboxRunAttemptMutableRow, row)
 
 
 def _as_conversation_session_row(row: object) -> _ConversationSessionRow:
@@ -1066,6 +1078,92 @@ async def get_sandbox_run(session: AsyncSession, *, task_id: str) -> SandboxRun 
     return result.scalars().first()
 
 
+async def create_sandbox_run_attempt(
+    session: AsyncSession,
+    *,
+    task_id: str,
+    project_id: str,
+    backend: str,
+    backend_run_id: str,
+    status: str,
+    execution_class: str,
+    command_argv: list[str],
+    workspace_path: str | None = None,
+    scratch_path: str | None = None,
+    artifact_root: str | None = None,
+    log_root: str | None = None,
+    pid: int | None = None,
+    result_path: str | None = None,
+    pid_path: str | None = None,
+    cancel_path: str | None = None,
+    last_heartbeat: datetime | None = None,
+    started_at: datetime | None = None,
+) -> SandboxRunAttempt:
+    """Create and flush the next runtime attempt for one logical sandbox run."""
+    sequence_stmt = select(func.coalesce(func.max(SandboxRunAttempt.attempt_no), 0)).where(
+        SandboxRunAttempt.task_id == task_id
+    )
+    result = await session.execute(sequence_stmt)
+    attempt_no = int(result.scalar_one()) + 1
+    row = SandboxRunAttempt(
+        task_id=task_id,
+        project_id=project_id,
+        attempt_no=attempt_no,
+        backend=backend,
+        backend_run_id=backend_run_id,
+        status=status,
+        execution_class=execution_class,
+        workspace_path=workspace_path,
+        scratch_path=scratch_path,
+        artifact_root=artifact_root,
+        log_root=log_root,
+        pid=pid,
+        command_argv=command_argv,
+        result_path=result_path,
+        pid_path=pid_path,
+        cancel_path=cancel_path,
+        last_heartbeat=last_heartbeat,
+        started_at=started_at,
+    )
+    session.add(row)
+    await session.flush()
+    return row
+
+
+async def get_latest_sandbox_run_attempt(
+    session: AsyncSession,
+    *,
+    task_id: str,
+) -> SandboxRunAttempt | None:
+    """Return the newest runtime attempt for one logical dev task."""
+    stmt = (
+        select(SandboxRunAttempt)
+        .where(SandboxRunAttempt.task_id == task_id)
+        .order_by(SandboxRunAttempt.attempt_no.desc(), SandboxRunAttempt.id.desc())
+    )
+    result = await session.execute(stmt)
+    return result.scalars().first()
+
+
+async def list_sandbox_run_attempts(
+    session: AsyncSession,
+    *,
+    project_id: str,
+    task_id: str,
+) -> list[SandboxRunAttempt]:
+    """Return all runtime attempts for one task within a project."""
+    stmt = (
+        select(SandboxRunAttempt)
+        .where(
+            SandboxRunAttempt.project_id == project_id,
+            SandboxRunAttempt.task_id == task_id,
+        )
+        .order_by(SandboxRunAttempt.attempt_no.asc(), SandboxRunAttempt.id.asc())
+    )
+    result = await session.execute(stmt)
+    return list(result.scalars().all())
+
+
 async def update_sandbox_run(
     session: AsyncSession,
     row: SandboxRun,
@@ -1085,6 +1183,29 @@ async def update_sandbox_run(
         run_row.last_heartbeat = last_heartbeat
     if finished_at is not None:
         run_row.finished_at = finished_at
+    await session.flush()
+    return row
+
+
+async def update_sandbox_run_attempt(
+    session: AsyncSession,
+    row: SandboxRunAttempt,
+    *,
+    status: str | None = None,
+    pid: int | None = None,
+    last_heartbeat: datetime | None = None,
+    finished_at: datetime | None = None,
+) -> SandboxRunAttempt:
+    """Update mutable sandbox attempt fields in place."""
+    attempt_row = _as_sandbox_run_attempt_mutable_row(row)
+    if status is not None:
+        attempt_row.status = status
+    if pid is not None:
+        attempt_row.pid = pid
+    if last_heartbeat is not None:
+        attempt_row.last_heartbeat = last_heartbeat
+    if finished_at is not None:
+        attempt_row.finished_at = finished_at
     await session.flush()
     return row
 

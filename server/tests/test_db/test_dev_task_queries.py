@@ -12,11 +12,15 @@ from hive.db.queries import (
     create_dev_task_checkpoint,
     create_dev_task_event,
     create_sandbox_run,
+    create_sandbox_run_attempt,
     get_dev_task,
+    get_latest_sandbox_run_attempt,
     get_sandbox_run,
     list_dev_task_checkpoints,
     list_dev_task_events,
+    list_sandbox_run_attempts,
     update_sandbox_run,
+    update_sandbox_run_attempt,
 )
 
 
@@ -69,6 +73,19 @@ def _checkpoint_row(**overrides):
     row.progress_percent = overrides.get("progress_percent", 45)
     row.payload = overrides.get("payload", {"summary": "Writing code"})
     row.created_at = overrides.get("created_at", datetime(2026, 4, 2, 9, 5, 0))
+    return row
+
+
+def _attempt_row(**overrides):
+    row = MagicMock()
+    row.id = overrides.get("id", 1)
+    row.task_id = overrides.get("task_id", "task_1")
+    row.project_id = overrides.get("project_id", "proj_1")
+    row.attempt_no = overrides.get("attempt_no", 1)
+    row.backend = overrides.get("backend", "codex")
+    row.backend_run_id = overrides.get("backend_run_id", "run_1")
+    row.status = overrides.get("status", "running")
+    row.created_at = overrides.get("created_at", datetime(2026, 4, 2, 9, 0, 0))
     return row
 
 
@@ -245,3 +262,63 @@ async def test_get_sandbox_run_returns_row():
     row = await get_sandbox_run(db, task_id="task_1")
 
     assert row is sandbox_row
+
+
+@pytest.mark.asyncio
+async def test_create_sandbox_run_attempt_assigns_next_attempt_number():
+    db = _make_session()
+    db.execute.return_value = _scalar_one_result(2)
+
+    row = await create_sandbox_run_attempt(
+        db,
+        task_id="task_1",
+        project_id="proj_1",
+        backend="codex",
+        backend_run_id="run_3",
+        status="running",
+        execution_class="sandbox_local",
+        command_argv=["codex", "exec"],
+        workspace_path="/sandbox/tasks/task_1/repo",
+    )
+
+    assert row.task_id == "task_1"
+    assert row.project_id == "proj_1"
+    assert row.attempt_no == 3
+    assert row.backend_run_id == "run_3"
+    db.add.assert_called_once_with(row)
+    db.flush.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_list_sandbox_run_attempts_returns_project_scoped_ordered_rows():
+    db = _make_session()
+    db.execute.return_value = _scalar_result(
+        [_attempt_row(attempt_no=1), _attempt_row(id=2, attempt_no=2, backend_run_id="run_2")]
+    )
+
+    rows = await list_sandbox_run_attempts(db, project_id="proj_1", task_id="task_1")
+
+    assert [row.attempt_no for row in rows] == [1, 2]
+
+
+@pytest.mark.asyncio
+async def test_get_latest_sandbox_run_attempt_returns_newest_row():
+    db = _make_session()
+    attempt = _attempt_row(attempt_no=2, backend_run_id="run_2")
+    db.execute.return_value = _scalar_result([attempt])
+
+    row = await get_latest_sandbox_run_attempt(db, task_id="task_1")
+
+    assert row is attempt
+
+
+@pytest.mark.asyncio
+async def test_update_sandbox_run_attempt_metadata():
+    db = _make_session()
+    attempt = _attempt_row(status="running")
+
+    await update_sandbox_run_attempt(db, attempt, status="failed", pid=456)
+
+    assert attempt.status == "failed"
+    assert attempt.pid == 456
+    db.flush.assert_awaited_once()

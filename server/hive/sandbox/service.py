@@ -19,6 +19,7 @@ from hive.container.gateway_relay_client import GatewayRelayClient
 from hive.db.queries import (
     create_dev_task_checkpoint,
     create_sandbox_run,
+    create_sandbox_run_attempt,
     get_sandbox_run,
     list_dev_task_checkpoints,
     update_sandbox_run,
@@ -177,6 +178,26 @@ class SandboxCommandService:
             )
             async with self._session_factory() as session:
                 await create_sandbox_run(
+                    session,
+                    task_id=task_spec.task_id,
+                    project_id=task_spec.project_id,
+                    backend=task_spec.backend,
+                    backend_run_id=sandbox_task.run_id or task_spec.task_id,
+                    status=sandbox_task.status,
+                    workspace_path=sandbox_task.workspace_path,
+                    scratch_path=sandbox_task.scratch_path,
+                    artifact_root=sandbox_task.artifact_root,
+                    log_root=sandbox_task.log_root,
+                    execution_class=profile.execution_class,
+                    pid=sandbox_task.pid,
+                    command_argv=command.command,
+                    result_path=self._layout_result_path(task_spec.task_id),
+                    pid_path=self._layout_pid_path(task_spec.task_id),
+                    cancel_path=self._layout_cancel_path(task_spec.task_id),
+                    last_heartbeat=sandbox_task.updated_at,
+                    started_at=sandbox_task.created_at,
+                )
+                await create_sandbox_run_attempt(
                     session,
                     task_id=task_spec.task_id,
                     project_id=task_spec.project_id,

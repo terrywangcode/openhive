@@ -250,14 +250,20 @@ async def test_start_task_accepts_protocol_backend_without_local_backend_depende
         prompt="Summarize the repository changes.",
     )
 
-    with patch("hive.sandbox.service.create_sandbox_run", AsyncMock()) as create_run:
+    with (
+        patch("hive.sandbox.service.create_sandbox_run", AsyncMock()) as create_run,
+        patch("hive.sandbox.service.create_sandbox_run_attempt", AsyncMock()) as create_attempt,
+    ):
         status = await service.start_task(task_spec)
 
     assert status.task_id == "task_1"
     assert status.backend == "codex"
     assert status.state == "running"
     create_run.assert_awaited_once()
+    create_attempt.assert_awaited_once()
     assert create_run.await_args.kwargs["execution_class"] == "sandbox_local"
+    assert create_attempt.await_args.kwargs["backend_run_id"] == "run_1"
+    assert create_attempt.await_args.kwargs["execution_class"] == "sandbox_local"
 
 
 @pytest.mark.asyncio
@@ -286,7 +292,10 @@ async def test_start_task_persists_networked_execution_class(tmp_path: Path):
         workspace_path=str(tmp_path / "repo"),
     )
 
-    with patch("hive.sandbox.service.create_sandbox_run", AsyncMock()) as create_run:
+    with (
+        patch("hive.sandbox.service.create_sandbox_run", AsyncMock()) as create_run,
+        patch("hive.sandbox.service.create_sandbox_run_attempt", AsyncMock()),
+    ):
         await service.start_task(task_spec)
 
     assert create_run.await_args.kwargs["execution_class"] == "sandbox_networked"
@@ -323,6 +332,7 @@ async def test_start_task_flushes_execution_class_observability(tmp_path: Path):
 
     with (
         patch("hive.sandbox.service.create_sandbox_run", AsyncMock()),
+        patch("hive.sandbox.service.create_sandbox_run_attempt", AsyncMock()),
         patch("hive.sandbox.service.flush_spans", AsyncMock()) as flush_spans,
     ):
         await service.start_task(task_spec)
