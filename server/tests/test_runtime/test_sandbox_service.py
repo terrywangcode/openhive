@@ -244,6 +244,7 @@ def test_command_for_spec_builds_relay_helper_command_when_enabled(tmp_path: Pat
         workspace_path=str(tmp_path / "task_helper" / "repo"),
         prompt="Summarize the repository changes.",
         source_workspace_path=None,
+        timeout_seconds=7200,
     )
 
     service = SandboxCommandService(
@@ -281,6 +282,8 @@ def test_command_for_spec_builds_relay_helper_command_when_enabled(tmp_path: Pat
     assert command.relay.project_id == "proj_1"
     assert command.relay.backend == "sandbox-relay-helper"
     assert command.relay.allowed_models == ["qwen3-max"]
+    assert command.timeout_seconds == 7200
+    assert command.relay.expires_in_seconds == 7200
     assert str(Path(__file__).resolve().parents[2]) in command.env["PYTHONPATH"]
 
 

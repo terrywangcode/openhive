@@ -385,6 +385,7 @@ class SandboxCommandService:
                     project_id=task_spec.project_id,
                     backend="sandbox-relay-helper",
                     allowed_models=[self._codex_model],
+                    expires_in_seconds=timeout_seconds,
                 ),
             )
         auth_env, secret_env_keys = self._codex_auth.resolve_env()
