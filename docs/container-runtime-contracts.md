@@ -61,6 +61,14 @@ For clarity:
 - sandbox command status includes bounded stdout/stderr previews with sizes,
   omitted counts, state, exit code, command id, and retrieval hints; full logs
   remain available only through explicit log retrieval
+- sandbox-backed Work Runs publish durable progress checkpoints through the
+  sandbox API and persist runtime attempts separately from the logical task id;
+  this lets the operator resume a stale or failed Work Run in place instead of
+  treating timeout extension as the long-term scaling mechanism
+- in-place Work Run resume is a new sandbox attempt under the same logical task:
+  it keeps the task id, current workspace, artifacts/log visibility, and latest
+  checkpoint context, while `requeue` remains the fallback that creates a new
+  logical task when the original workspace is unavailable or should be forked
 - the governed process-session lifecycle is list, poll, log, and cancel over
   existing sandbox command ids, not an arbitrary terminal or shell creation API
 - when an operator also supplies sandbox runtime provider metadata such as a
