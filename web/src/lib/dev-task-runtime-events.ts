@@ -30,7 +30,12 @@ export function getDevTaskRuntimeEventProgress(event: DevTaskRuntimeEvent): { la
     return null;
   }
   const percent = typeof event.payload.progress_percent === "number" ? event.payload.progress_percent : null;
-  const label = event.payload.phase_label ?? event.payload.phase ?? null;
+  const rawLabel = event.payload.phase_label ?? event.payload.phase ?? null;
+  const checkpointLabel =
+    event.payload.durable && typeof event.payload.checkpoint_sequence_no === "number"
+      ? `Checkpoint #${event.payload.checkpoint_sequence_no}`
+      : null;
+  const label = checkpointLabel && rawLabel ? `${checkpointLabel}: ${rawLabel}` : checkpointLabel ?? rawLabel;
   if (!label && percent === null) {
     return null;
   }

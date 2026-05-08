@@ -982,7 +982,8 @@ class SandboxCommandService:
         events: list[RuntimeEvent] = []
         for checkpoint in checkpoints:
             checkpoint_data = _as_dev_task_checkpoint_row(checkpoint)
-            payload = _json_map(checkpoint_data.payload or {})
+            checkpoint_payload = _json_map(checkpoint_data.payload or {})
+            payload = dict(checkpoint_payload)
             payload.update(
                 {
                     "status": str(row_data.status),
@@ -992,6 +993,7 @@ class SandboxCommandService:
                     "progress_percent": checkpoint_data.progress_percent,
                     "checkpoint_sequence_no": int(checkpoint_data.sequence_no),
                     "durable": True,
+                    "checkpoint_payload": checkpoint_payload,
                 }
             )
             events.append(

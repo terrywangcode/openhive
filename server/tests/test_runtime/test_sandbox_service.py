@@ -167,6 +167,7 @@ async def test_list_runtime_events_surfaces_durable_checkpoints(tmp_path: Path):
         "progress_percent": 70,
         "checkpoint_sequence_no": 2,
         "durable": True,
+        "checkpoint_payload": {"summary": "Running tests", "detail": {"command": "pytest"}},
     }
 
 
@@ -216,6 +217,8 @@ async def test_record_checkpoint_persists_and_returns_runtime_event(tmp_path: Pa
     assert event is not None
     assert event.sequence_no == 103
     assert event.payload["durable"] is True
+    assert event.payload["checkpoint_sequence_no"] == 3
+    assert event.payload["checkpoint_payload"] == {"summary": "Editing files"}
     assert event.payload["summary"] == "Editing files"
 
 

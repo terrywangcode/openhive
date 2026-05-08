@@ -2518,6 +2518,9 @@ def test_record_dev_task_checkpoint_persists_progress_event():
                 "phase": "validate",
                 "phase_label": "Validate deliverable",
                 "progress_percent": 85,
+                "checkpoint_sequence_no": 1,
+                "durable": True,
+                "checkpoint_payload": {"artifact": "deck", "summary": "Running deck validation."},
                 "summary": "Running deck validation.",
             },
         )
@@ -2544,6 +2547,12 @@ def test_record_dev_task_checkpoint_persists_progress_event():
     body = resp.json()
     assert body["event_kind"] == "lifecycle"
     assert body["payload"]["phase_label"] == "Validate deliverable"
+    assert body["payload"]["checkpoint_sequence_no"] == 1
+    assert body["payload"]["durable"] is True
+    assert body["payload"]["checkpoint_payload"] == {
+        "artifact": "deck",
+        "summary": "Running deck validation.",
+    }
     task_runtime.record_checkpoint.assert_awaited_once_with(
         "task_1",
         phase="validate",
@@ -3045,4 +3054,6 @@ def test_real_dev_task_resume_recovers_stale_work_run_in_place(tmp_path: Path):
             if item["event_kind"] == "lifecycle"
         ]
         assert any(payload.get("phase") == "implement" for payload in lifecycle_payloads)
+        assert any(payload.get("checkpoint_sequence_no") == 1 for payload in lifecycle_payloads)
+        assert any(payload.get("durable") is True for payload in lifecycle_payloads)
         assert attempt_marker.read_text(encoding="utf-8") == "2"

@@ -3356,6 +3356,26 @@
             "title": "Backend",
             "type": "string"
           },
+          "checkpoint_payload": {
+            "$ref": "#/components/schemas/JsonMap"
+          },
+          "checkpoint_sequence_no": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkpoint Sequence No"
+          },
+          "durable": {
+            "default": false,
+            "title": "Durable",
+            "type": "boolean"
+          },
           "error": {
             "anyOf": [
               {

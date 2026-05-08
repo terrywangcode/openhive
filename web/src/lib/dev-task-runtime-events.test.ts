@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  getDevTaskRuntimeEventProgress,
   isTerminalDevTaskRuntimeEvent,
   summarizeDevTaskRuntimeEvent,
   type DevTaskRuntimeEvent,
@@ -73,5 +74,32 @@ describe("dev-task runtime event helpers", () => {
 
     expect(isTerminalDevTaskRuntimeEvent(terminalEvent)).toBe(true);
     expect(isTerminalDevTaskRuntimeEvent(stderrEvent)).toBe(false);
+  });
+
+  it("surfaces durable checkpoint metadata in progress labels", () => {
+    const event: DevTaskRuntimeEvent = {
+      sequence_no: 101,
+      event_kind: "lifecycle",
+      created_at: "2026-04-04T09:00:05Z",
+      payload: {
+        status: "running",
+        backend: "codex",
+        phase: "validate",
+        phase_label: "Validate deliverable",
+        progress_percent: 85,
+        checkpoint_sequence_no: 2,
+        durable: true,
+        checkpoint_payload: {
+          artifact: "deck",
+          summary: "Running deck validation.",
+        },
+        summary: "Running deck validation.",
+      },
+    };
+
+    expect(getDevTaskRuntimeEventProgress(event)).toEqual({
+      label: "Checkpoint #2: Validate deliverable",
+      percent: 85,
+    });
   });
 });

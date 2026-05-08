@@ -2344,6 +2344,9 @@ class DevTaskLifecycleEventPayload(BaseModel):
     phase: str | None = Field(default=None, max_length=64)
     phase_label: str | None = Field(default=None, max_length=160)
     progress_percent: int | None = Field(default=None, ge=0, le=100)
+    checkpoint_sequence_no: int | None = Field(default=None, ge=1)
+    durable: bool = False
+    checkpoint_payload: JsonMap = Field(default_factory=dict)
     summary: str | None = None
     error: str | None = None
     terminal: bool = False

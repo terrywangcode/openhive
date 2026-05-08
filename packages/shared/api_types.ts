@@ -541,6 +541,9 @@ export interface DevTaskLifecycleEventInfo {
 
 export interface DevTaskLifecycleEventPayload {
   backend: string;
+  checkpoint_payload?: JsonMap;
+  checkpoint_sequence_no?: number | null;
+  durable?: boolean;
   error?: string | null;
   phase?: string | null;
   phase_label?: string | null;
