@@ -31,6 +31,7 @@ from hive.db.models import (
     ConversationMessage,
     ConversationSession,
     DevTask,
+    DevTaskCheckpoint,
     DevTaskEvent,
     ExecutionSpan,
     ExtensionAssignment,
@@ -909,6 +910,57 @@ async def create_dev_task_event(
     session.add(event)
     await session.flush()
     return event
+
+
+async def create_dev_task_checkpoint(
+    session: AsyncSession,
+    *,
+    task_id: str,
+    project_id: str,
+    phase: str,
+    phase_label: str,
+    progress_percent: int | None = None,
+    payload: FlatMap | None = None,
+) -> DevTaskCheckpoint:
+    """Create and flush one durable progress checkpoint for a dev task."""
+    if progress_percent is not None and not 0 <= progress_percent <= 100:
+        raise ValueError("progress_percent must be between 0 and 100.")
+    sequence_stmt = select(func.coalesce(func.max(DevTaskCheckpoint.sequence_no), 0)).where(
+        DevTaskCheckpoint.task_id == task_id
+    )
+    result = await session.execute(sequence_stmt)
+    next_sequence = int(result.scalar_one()) + 1
+    checkpoint = DevTaskCheckpoint(
+        task_id=task_id,
+        project_id=project_id,
+        sequence_no=next_sequence,
+        phase=phase,
+        phase_label=phase_label,
+        progress_percent=progress_percent,
+        payload=payload or {},
+    )
+    session.add(checkpoint)
+    await session.flush()
+    return checkpoint
+
+
+async def list_dev_task_checkpoints(
+    session: AsyncSession,
+    *,
+    project_id: str,
+    task_id: str,
+) -> list[DevTaskCheckpoint]:
+    """Return ordered durable progress checkpoints for one dev task."""
+    stmt = (
+        select(DevTaskCheckpoint)
+        .where(
+            DevTaskCheckpoint.project_id == project_id,
+            DevTaskCheckpoint.task_id == task_id,
+        )
+        .order_by(DevTaskCheckpoint.sequence_no.asc(), DevTaskCheckpoint.id.asc())
+    )
+    result = await session.execute(stmt)
+    return list(result.scalars().all())
 
 
 async def get_dev_task(

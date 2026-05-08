@@ -16,7 +16,13 @@ from packages.shared.api_types import JsonMap, JsonValue
 
 from hive.container.dev_task_backends import BackendArtifact, BackendStatus, DevTaskSpec
 from hive.container.gateway_relay_client import GatewayRelayClient
-from hive.db.queries import create_sandbox_run, get_sandbox_run, update_sandbox_run
+from hive.db.queries import (
+    create_dev_task_checkpoint,
+    create_sandbox_run,
+    get_sandbox_run,
+    list_dev_task_checkpoints,
+    update_sandbox_run,
+)
 from hive.sandbox.backends.base import SandboxBackend
 from hive.sandbox.backends.local import LocalSandboxBackend
 from hive.sandbox.policy_adapter import PolicySandboxAdapter
@@ -89,8 +95,21 @@ class _SandboxRunRow(Protocol):
     last_heartbeat: object
 
 
+class _DevTaskCheckpointRow(Protocol):
+    sequence_no: int
+    phase: str
+    phase_label: str
+    progress_percent: int | None
+    payload: Mapping[str, object]
+    created_at: datetime | None
+
+
 def _as_sandbox_run_row(row: object) -> _SandboxRunRow:
     return cast(_SandboxRunRow, row)
+
+
+def _as_dev_task_checkpoint_row(row: object) -> _DevTaskCheckpointRow:
+    return cast(_DevTaskCheckpointRow, row)
 
 
 def _json_value(value: object) -> JsonValue:
@@ -273,8 +292,51 @@ class SandboxCommandService:
                 backend = self._backend_for_name(str(row.backend))
                 task = await backend.get_task(task_id)
                 artifacts = await backend.list_artifacts(task_id)
-                events = self._build_runtime_events(row=row, task=task, artifacts=artifacts)
+                checkpoints = await list_dev_task_checkpoints(
+                    session,
+                    project_id=str(row.project_id),
+                    task_id=task_id,
+                )
+                events = self._build_runtime_events(
+                    row=row,
+                    task=task,
+                    artifacts=artifacts,
+                    checkpoints=checkpoints,
+                )
                 return [event for event in events if event.sequence_no > after_sequence]
+
+    async def record_checkpoint(
+        self,
+        task_id: str,
+        *,
+        phase: str,
+        phase_label: str,
+        progress_percent: int | None = None,
+        payload: Mapping[str, object] | None = None,
+    ) -> RuntimeEvent | None:
+        """Persist one durable progress checkpoint for a running sandbox task."""
+        async with self._trace_scope(
+            operation="sandbox.task.record_checkpoint",
+            task_id=task_id,
+            phase=phase,
+            progress_percent=progress_percent,
+        ):
+            async with self._session_factory() as session:
+                row = await get_sandbox_run(session, task_id=task_id)
+                if row is None:
+                    return None
+                checkpoint = await create_dev_task_checkpoint(
+                    session,
+                    task_id=task_id,
+                    project_id=str(row.project_id),
+                    phase=phase,
+                    phase_label=phase_label,
+                    progress_percent=progress_percent,
+                    payload=dict(payload or {}),
+                )
+                await session.commit()
+                events = self._checkpoint_events(row=row, checkpoints=[checkpoint], updated_at=utc_now())
+                return events[0] if events else None
 
     async def cancel_task(self, task_id: str) -> None:
         async with self._trace_scope(operation="sandbox.task.cancel", task_id=task_id):
@@ -553,7 +615,13 @@ class SandboxCommandService:
         return f"/sandbox/tasks/{task_id}/logs/command.cancelled"
 
     @staticmethod
-    def _build_runtime_events(*, row, task, artifacts: list[ArtifactRef]) -> list[RuntimeEvent]:
+    def _build_runtime_events(
+        *,
+        row,
+        task,
+        artifacts: list[ArtifactRef],
+        checkpoints: list[object] | None = None,
+    ) -> list[RuntimeEvent]:
         row_data = _as_sandbox_run_row(row)
         created_at = task.created_at
         updated_at = task.updated_at
@@ -605,6 +673,14 @@ class SandboxCommandService:
                 )
             )
 
+        events.extend(
+            SandboxCommandService._checkpoint_events(
+                row=row,
+                checkpoints=checkpoints or [],
+                updated_at=updated_at,
+            )
+        )
+
         stdout_path = Path(str(row_data.log_root or "")) / "command.stdout.log"
         stderr_path = Path(str(row_data.log_root or "")) / "command.stderr.log"
         events.extend(
@@ -654,6 +730,34 @@ class SandboxCommandService:
                         "error": task.error,
                         "terminal": True,
                     },
+                )
+            )
+        return events
+
+    @staticmethod
+    def _checkpoint_events(*, row, checkpoints: list[object], updated_at: datetime) -> list[RuntimeEvent]:
+        row_data = _as_sandbox_run_row(row)
+        events: list[RuntimeEvent] = []
+        for checkpoint in checkpoints:
+            checkpoint_data = _as_dev_task_checkpoint_row(checkpoint)
+            payload = _json_map(checkpoint_data.payload or {})
+            payload.update(
+                {
+                    "status": str(row_data.status),
+                    "backend": str(row_data.backend),
+                    "phase": str(checkpoint_data.phase),
+                    "phase_label": str(checkpoint_data.phase_label),
+                    "progress_percent": checkpoint_data.progress_percent,
+                    "checkpoint_sequence_no": int(checkpoint_data.sequence_no),
+                    "durable": True,
+                }
+            )
+            events.append(
+                RuntimeEvent(
+                    sequence_no=100 + int(checkpoint_data.sequence_no),
+                    event_kind="lifecycle",
+                    created_at=checkpoint_data.created_at or updated_at,
+                    payload=payload,
                 )
             )
         return events

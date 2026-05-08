@@ -9,10 +9,12 @@ import pytest
 
 from hive.db.queries import (
     create_dev_task,
+    create_dev_task_checkpoint,
     create_dev_task_event,
     create_sandbox_run,
     get_dev_task,
     get_sandbox_run,
+    list_dev_task_checkpoints,
     list_dev_task_events,
     update_sandbox_run,
 )
@@ -56,10 +58,30 @@ def _event_row(**overrides):
     return row
 
 
+def _checkpoint_row(**overrides):
+    row = MagicMock()
+    row.id = overrides.get("id", 1)
+    row.task_id = overrides.get("task_id", "task_1")
+    row.project_id = overrides.get("project_id", "proj_1")
+    row.sequence_no = overrides.get("sequence_no", 1)
+    row.phase = overrides.get("phase", "implementing")
+    row.phase_label = overrides.get("phase_label", "Implementing")
+    row.progress_percent = overrides.get("progress_percent", 45)
+    row.payload = overrides.get("payload", {"summary": "Writing code"})
+    row.created_at = overrides.get("created_at", datetime(2026, 4, 2, 9, 5, 0))
+    return row
+
+
 def _scalar_result(rows: list[object]) -> MagicMock:
     result = MagicMock()
     result.scalars.return_value.all.return_value = rows
     result.scalars.return_value.first.return_value = rows[0] if rows else None
+    return result
+
+
+def _scalar_one_result(value: object) -> MagicMock:
+    result = MagicMock()
+    result.scalar_one.return_value = value
     return result
 
 
@@ -110,6 +132,50 @@ async def test_create_dev_task_event_defaults_payload_to_empty_dict():
 
 
 @pytest.mark.asyncio
+async def test_create_dev_task_checkpoint_assigns_next_sequence():
+    db = _make_session()
+    db.execute.return_value = _scalar_one_result(2)
+
+    checkpoint = await create_dev_task_checkpoint(
+        db,
+        task_id="task_1",
+        project_id="proj_1",
+        phase="validating",
+        phase_label="Validating",
+        progress_percent=70,
+        payload={"summary": "Running tests"},
+    )
+
+    assert checkpoint.task_id == "task_1"
+    assert checkpoint.project_id == "proj_1"
+    assert checkpoint.sequence_no == 3
+    assert checkpoint.phase == "validating"
+    assert checkpoint.phase_label == "Validating"
+    assert checkpoint.progress_percent == 70
+    assert checkpoint.payload == {"summary": "Running tests"}
+    db.add.assert_called_once_with(checkpoint)
+    db.flush.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_create_dev_task_checkpoint_rejects_invalid_progress():
+    db = _make_session()
+
+    with pytest.raises(ValueError, match="progress_percent"):
+        await create_dev_task_checkpoint(
+            db,
+            task_id="task_1",
+            project_id="proj_1",
+            phase="invalid",
+            phase_label="Invalid",
+            progress_percent=120,
+        )
+
+    db.add.assert_not_called()
+    db.flush.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_get_dev_task_returns_project_scoped_row():
     db = _make_session()
     db.execute.return_value = _scalar_result([_task_row()])
@@ -128,6 +194,18 @@ async def test_list_dev_task_events_returns_ordered_rows():
     rows = await list_dev_task_events(db, project_id="proj_1", task_id="task_1")
 
     assert [row.id for row in rows] == [1, 2]
+
+
+@pytest.mark.asyncio
+async def test_list_dev_task_checkpoints_returns_ordered_rows():
+    db = _make_session()
+    db.execute.return_value = _scalar_result(
+        [_checkpoint_row(sequence_no=1), _checkpoint_row(id=2, sequence_no=2, phase="validating")]
+    )
+
+    rows = await list_dev_task_checkpoints(db, project_id="proj_1", task_id="task_1")
+
+    assert [row.sequence_no for row in rows] == [1, 2]
 
 
 @pytest.mark.asyncio

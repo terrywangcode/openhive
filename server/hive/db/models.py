@@ -1015,6 +1015,26 @@ class DevTaskEvent(Base):
     )
 
 
+class DevTaskCheckpoint(Base):
+    __tablename__ = "dev_task_checkpoints"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    task_id = Column(String(64), ForeignKey("dev_tasks.id"), nullable=False)
+    project_id = Column(String(64), ForeignKey("projects.id"), nullable=False)
+    sequence_no = Column(BigInteger, nullable=False)
+    phase = Column(String(64), nullable=False)
+    phase_label = Column(String(160), nullable=False)
+    progress_percent = Column(BigInteger, nullable=True)
+    payload = Column(JSONB, nullable=False, default=dict)
+    created_at = Column(DateTime, server_default=func.now())
+
+    __table_args__ = (
+        Index("idx_dev_task_checkpoints_task_sequence", "task_id", "sequence_no"),
+        Index("idx_dev_task_checkpoints_task_created", "task_id", "created_at"),
+        Index("idx_dev_task_checkpoints_project_created", "project_id", "created_at"),
+    )
+
+
 class SandboxRun(Base):
     __tablename__ = "sandbox_runs"
 

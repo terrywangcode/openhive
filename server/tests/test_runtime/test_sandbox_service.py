@@ -97,6 +97,7 @@ async def test_list_runtime_events_flushes_execution_spans(tmp_path: Path):
 
     with (
         patch("hive.sandbox.service.get_sandbox_run", AsyncMock(return_value=_sandbox_row(str(tmp_path)))),
+        patch("hive.sandbox.service.list_dev_task_checkpoints", AsyncMock(return_value=[])),
         patch("hive.sandbox.service.flush_spans", AsyncMock()) as flush_spans,
     ):
         events = await service.list_runtime_events("task_1", after_sequence=0)
@@ -115,6 +116,106 @@ async def test_list_runtime_events_flushes_execution_spans(tmp_path: Path):
     assert spans[0].run_id == "task_1"
     assert spans[0].trace_id == "trace_runtime_events"
     assert spans[0].attributes["after_sequence"] == 0
+
+
+@pytest.mark.asyncio
+async def test_list_runtime_events_surfaces_durable_checkpoints(tmp_path: Path):
+    backend = AsyncMock()
+    backend.get_task = AsyncMock(
+        return_value=SandboxTask(
+            task_id="task_1",
+            backend="local",
+            status="running",
+            created_at=datetime(2026, 4, 3, 12, 0, 0),
+            updated_at=datetime(2026, 4, 3, 12, 0, 5),
+        )
+    )
+    backend.list_artifacts = AsyncMock(return_value=[])
+
+    checkpoint = MagicMock()
+    checkpoint.sequence_no = 2
+    checkpoint.phase = "validating"
+    checkpoint.phase_label = "Validating"
+    checkpoint.progress_percent = 70
+    checkpoint.payload = {"summary": "Running tests", "detail": {"command": "pytest"}}
+    checkpoint.created_at = datetime(2026, 4, 3, 12, 0, 3)
+
+    session = AsyncMock()
+    service = SandboxCommandService(
+        session_factory=_session_factory(session),
+        backends={"codex": backend},
+    )
+
+    with (
+        patch("hive.sandbox.service.get_sandbox_run", AsyncMock(return_value=_sandbox_row(str(tmp_path)))),
+        patch("hive.sandbox.service.list_dev_task_checkpoints", AsyncMock(return_value=[checkpoint])),
+        patch("hive.sandbox.service.flush_spans", AsyncMock()),
+    ):
+        events = await service.list_runtime_events("task_1", after_sequence=20)
+
+    assert [event.sequence_no for event in events] == [102]
+    assert events[0].event_kind == "lifecycle"
+    assert events[0].created_at == datetime(2026, 4, 3, 12, 0, 3)
+    assert events[0].payload == {
+        "summary": "Running tests",
+        "detail": {"command": "pytest"},
+        "status": "running",
+        "backend": "codex",
+        "phase": "validating",
+        "phase_label": "Validating",
+        "progress_percent": 70,
+        "checkpoint_sequence_no": 2,
+        "durable": True,
+    }
+
+
+@pytest.mark.asyncio
+async def test_record_checkpoint_persists_and_returns_runtime_event(tmp_path: Path):
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    checkpoint = MagicMock()
+    checkpoint.sequence_no = 3
+    checkpoint.phase = "implementing"
+    checkpoint.phase_label = "Implementing"
+    checkpoint.progress_percent = 55
+    checkpoint.payload = {"summary": "Editing files"}
+    checkpoint.created_at = datetime(2026, 4, 3, 12, 0, 4)
+
+    service = SandboxCommandService(
+        session_factory=_session_factory(session),
+        backends={"codex": AsyncMock()},
+    )
+
+    with (
+        patch("hive.sandbox.service.get_sandbox_run", AsyncMock(return_value=_sandbox_row(str(tmp_path)))),
+        patch(
+            "hive.sandbox.service.create_dev_task_checkpoint",
+            AsyncMock(return_value=checkpoint),
+        ) as create_checkpoint,
+        patch("hive.sandbox.service.flush_spans", AsyncMock()),
+    ):
+        event = await service.record_checkpoint(
+            "task_1",
+            phase="implementing",
+            phase_label="Implementing",
+            progress_percent=55,
+            payload={"summary": "Editing files"},
+        )
+
+    create_checkpoint.assert_awaited_once_with(
+        session,
+        task_id="task_1",
+        project_id="proj_1",
+        phase="implementing",
+        phase_label="Implementing",
+        progress_percent=55,
+        payload={"summary": "Editing files"},
+    )
+    session.commit.assert_awaited_once()
+    assert event is not None
+    assert event.sequence_no == 103
+    assert event.payload["durable"] is True
+    assert event.payload["summary"] == "Editing files"
 
 
 @pytest.mark.asyncio
