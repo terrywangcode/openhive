@@ -65,6 +65,9 @@ For clarity:
   sandbox API and persist runtime attempts separately from the logical task id;
   this lets the operator resume a stale or failed Work Run in place instead of
   treating timeout extension as the long-term scaling mechanism
+- checkpoint runtime events expose a typed `checkpoint_sequence_no`, `durable`
+  marker, and `checkpoint_payload` so dashboards can show friendly progress and
+  recovery context without relying on untyped lifecycle-event extras
 - in-place Work Run resume is a new sandbox attempt under the same logical task:
   it keeps the task id, current workspace, artifacts/log visibility, and latest
   checkpoint context, while `requeue` remains the fallback that creates a new
