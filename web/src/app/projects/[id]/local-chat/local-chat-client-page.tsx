@@ -29,7 +29,7 @@ import {
 const TEXTAREA_CLASS =
   "w-full rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3.5 py-3 text-sm text-[var(--text-primary)] transition outline-none hover:border-[var(--border-strong)] focus:border-[var(--border-strong)] focus:bg-[#fbfbf9] focus:shadow-[0_0_0_3px_rgba(17,23,20,0.04)]";
 const CHAT_PANEL_CLASS =
-  "mt-1 flex min-h-[24rem] flex-1 flex-col overflow-hidden rounded-[1.25rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] xl:min-h-0 xl:max-h-[calc(100vh-24rem)]";
+  "mt-1 flex min-h-[34rem] flex-1 flex-col overflow-hidden rounded-[1.25rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] xl:min-h-[34rem] xl:max-h-[calc(100vh-12rem)]";
 const CHAT_PANEL_HEADER_CLASS =
   "flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3";
 const CHAT_PANEL_BODY_CLASS = "relative min-h-0 flex-1 overflow-y-auto px-4 py-4 scroll-pb-40";
