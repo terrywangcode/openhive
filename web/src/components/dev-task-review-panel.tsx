@@ -335,7 +335,7 @@ export function WorkRunReviewPanel({
                   {t("devTasks.panel.approve")}
                 </Button>
               </div>
-            ) : (selectedTask.status === "queued" || selectedTask.status === "running") && onCancel ? (
+            ) : (selectedTask.status === "queued" || selectedTask.status === "running" || selectedTask.status === "stale") && onCancel ? (
               <div className="flex flex-wrap items-center gap-3">
                 <StatusBadge label={formatStatusLabel(selectedTask.status, t)} tone={statusTone(selectedTask.status)} />
                 <Button type="button" variant="secondary" disabled={busy} onClick={() => setDecisionDialog("cancel")}>

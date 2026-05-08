@@ -2322,8 +2322,8 @@ async function resolveE2eMock<T>(
     if (!task) {
       return reject(404, "Work Run not found");
     }
-    if (task.status !== "queued" && task.status !== "running" && task.status !== "cancelled") {
-      return reject(409, "Only queued or running Work Runs can be cancelled");
+    if (task.status !== "queued" && task.status !== "running" && task.status !== "stale" && task.status !== "cancelled") {
+      return reject(409, "Only queued, running, or stale Work Runs can be cancelled");
     }
     const now = new Date().toISOString();
     task.status = "cancelled";

@@ -1273,8 +1273,8 @@ async def cancel_dev_task(
     if task.status == "cancelled":
         sandbox_run = await get_sandbox_run(session, task_id=task_id)
         return _serialize_task(task, latest_event, runtime=sandbox_run)
-    if task.status not in {"queued", "running"}:
-        raise HTTPException(status_code=409, detail="Only queued or running dev tasks can be cancelled")
+    if task.status not in {"queued", "running", "stale"}:
+        raise HTTPException(status_code=409, detail="Only queued, running, or stale dev tasks can be cancelled")
 
     await task_runtime.cancel_task(task_id)
     cancelled_at = _naive_utc_now()

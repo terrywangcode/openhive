@@ -491,6 +491,36 @@ describe("ProjectDevTasksPage", () => {
       expect(projectsApi.cancelWorkRun).toHaveBeenCalledWith("proj-123", "task-1");
     });
   });
+
+  it("offers cancellation for a stale Work Run", async () => {
+    const user = userEvent.setup();
+    const staleTask: WorkRunInfo = {
+      ...runningTask,
+      status: "stale",
+      review_status: "stale",
+      result_summary: "No heartbeat received from the sandbox worker.",
+      runtime: {
+        ...runningTask.runtime!,
+        status: "stale",
+      },
+    };
+    projectsApi.listWorkRuns.mockResolvedValue([staleTask]);
+    projectsApi.getWorkRun.mockResolvedValue(staleTask);
+    projectsApi.listWorkRunArtifacts.mockResolvedValue([]);
+    projectsApi.getWorkRunArtifactContent.mockRejectedValue(new Error("no artifact"));
+    projectsApi.listWorkRunRuntimeEvents.mockResolvedValue({ items: [], next_after: 0 });
+
+    renderWithClient(<ProjectDevTasksPage />);
+
+    await screen.findByText("Work Run review");
+    await user.click(screen.getByRole("button", { name: "Cancel run" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Cancel run" }));
+
+    await waitFor(() => {
+      expect(projectsApi.cancelWorkRun).toHaveBeenCalledWith("proj-123", "task-1");
+    });
+  });
 });
 
 function renderWithClient(ui: ReactNode) {
