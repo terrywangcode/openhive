@@ -138,6 +138,10 @@ const runningTask: WorkRunInfo = {
   target_paths: ["docs/runtime/sandbox.md"],
   prompt: "Summarize the remaining sandbox product gaps.",
   acceptance_criteria: ["Document the missing dashboard surface"],
+  execution_intent: {
+    runtime_budget_seconds: 3600,
+    checkpoint_interval_seconds: 300,
+  },
   result_summary: "Collecting evidence.",
   artifact_manifest: {},
   created_at: "2026-04-16T09:50:00Z",
@@ -482,6 +486,9 @@ describe("ProjectDevTasksPage", () => {
     expect(await screen.findByText("Sandbox workspace prepared.")).toBeInTheDocument();
     expect(screen.getByText("Workspace prepared")).toBeInTheDocument();
     expect(screen.getByText("15%")).toBeInTheDocument();
+    expect(screen.getByText("Long-running plan")).toBeInTheDocument();
+    expect(screen.getByText("Budget: 1h")).toBeInTheDocument();
+    expect(screen.getByText("Checkpoint: every 5m")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Cancel run" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Existing logs, progress events, and partial artifacts remain visible for diagnosis.")).toBeInTheDocument();

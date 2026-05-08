@@ -77,6 +77,8 @@ export function WorkRunReviewPanel({
   const preflightReason = getString(selectedTask.latest_event?.payload, "preflight_reason");
   const preflightChoices = getStringList(selectedTask.latest_event?.payload, "required_user_choices");
   const testSummary = getString(selectedTask.test_summary, "summary");
+  const runtimeBudgetSeconds = getPositiveNumber(selectedTask.execution_intent, "runtime_budget_seconds");
+  const checkpointIntervalSeconds = getPositiveNumber(selectedTask.execution_intent, "checkpoint_interval_seconds");
 
   return (
     <div className="grid gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
@@ -182,6 +184,33 @@ export function WorkRunReviewPanel({
               tone="neutral"
             />
           </div>
+
+          {runtimeBudgetSeconds > 0 || checkpointIntervalSeconds > 0 ? (
+            <div className="border-t border-[var(--border-subtle)] px-6 py-5">
+              <Surface tone="muted" padding="compact" className="flex flex-wrap items-center justify-between gap-3 shadow-none">
+                <div>
+                  <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+                    {t("devTasks.panel.longRunningPlan")}
+                  </div>
+                  <p className="mt-2 text-sm leading-6 text-[var(--text-secondary)]">
+                    {t("devTasks.panel.longRunningPlanHint")}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {runtimeBudgetSeconds > 0 ? (
+                    <Chip tone="warning">
+                      {t("devTasks.panel.runtimeBudget", { duration: formatDuration(runtimeBudgetSeconds) })}
+                    </Chip>
+                  ) : null}
+                  {checkpointIntervalSeconds > 0 ? (
+                    <Chip tone="info">
+                      {t("devTasks.panel.checkpointInterval", { duration: formatDuration(checkpointIntervalSeconds) })}
+                    </Chip>
+                  ) : null}
+                </div>
+              </Surface>
+            </div>
+          ) : null}
 
           {preflightReason ? (
             <div className="border-t border-[var(--border-subtle)] px-6 py-5">
@@ -713,6 +742,27 @@ function getNumber(value: Record<string, unknown> | JsonMap | undefined | null, 
   }
   const item = value[key];
   return typeof item === "number" ? item : 0;
+}
+
+function getPositiveNumber(value: Record<string, unknown> | JsonMap | undefined | null, key: string): number {
+  const item = getNumber(value, key);
+  return item > 0 ? item : 0;
+}
+
+function formatDuration(totalSeconds: number): string {
+  const seconds = Math.max(1, Math.round(totalSeconds));
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  if (hours > 0 && minutes > 0) {
+    return `${hours}h ${minutes}m`;
+  }
+  if (hours > 0) {
+    return `${hours}h`;
+  }
+  if (minutes > 0) {
+    return `${minutes}m`;
+  }
+  return `${seconds}s`;
 }
 
 function getStringList(value: Record<string, unknown> | JsonMap | undefined | null, key: string): string[] {
