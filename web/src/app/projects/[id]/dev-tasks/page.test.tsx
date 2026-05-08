@@ -345,6 +345,48 @@ describe("ProjectDevTasksPage", () => {
     expect(screen.queryByText(/diff --git/)).not.toBeInTheDocument();
   });
 
+  it("renders a friendly preflight blocker for research work runs", async () => {
+    const blockedTask: WorkRunInfo = {
+      ...runningTask,
+      work_run_id: "blocked-research",
+      run_kind: "build_presentation",
+      status: "failed",
+      review_status: "failed",
+      recipe_id: "recipe.presentation_authoring",
+      execution_intent: {
+        requires_research: true,
+        artifact_kind: "presentation",
+      },
+      prompt: "Research OpenClaw thoroughly and create a professional PowerPoint.",
+      result_summary: "This Work Run needs research, but no source files or governed research capability are available.",
+      latest_event: {
+        id: 9,
+        event_type: "failed",
+        payload: {
+          status: "failed",
+          summary: "This Work Run needs research, but no source files or governed research capability are available.",
+          preflight_decision: "needs_input",
+          preflight_reason: "missing_research_source",
+          required_user_choices: ["provide_sources", "enable_governed_research", "use_model_background_only"],
+        },
+        created_at: "2026-04-16T10:03:00Z",
+      },
+    };
+    projectsApi.listWorkRuns.mockResolvedValue([blockedTask]);
+    projectsApi.getWorkRun.mockResolvedValue(blockedTask);
+    projectsApi.listWorkRunArtifacts.mockResolvedValue([]);
+    projectsApi.getWorkRunArtifactContent.mockRejectedValue(new Error("no artifact"));
+    projectsApi.listWorkRunRuntimeEvents.mockResolvedValue({ items: [], next_after: 0 });
+
+    renderWithClient(<ProjectDevTasksPage />);
+
+    expect(await screen.findByText("Needs input before running")).toBeInTheDocument();
+    expect(screen.getAllByText(/This Work Run needs research/).length).toBeGreaterThan(0);
+    expect(screen.getByText("Provide sources")).toBeInTheDocument();
+    expect(screen.getByText("Enable governed research")).toBeInTheDocument();
+    expect(screen.getByText("Use model background")).toBeInTheDocument();
+  });
+
   it("explains how to recover when the sandbox API is unavailable", async () => {
     projectsApi.listWorkRuns.mockRejectedValue(new MockApiError(503, "Sandbox unavailable: All connection attempts failed"));
 

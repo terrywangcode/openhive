@@ -130,6 +130,42 @@ async def test_local_sandbox_backend_reports_noop_success_without_reviewable_pat
 
 
 @pytest.mark.asyncio
+async def test_local_sandbox_backend_reports_missing_target_artifact(tmp_path: Path):
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    backend = LocalSandboxBackend(
+        workspace_manager=DevTaskWorkspaceManager(tasks_root=tmp_path / "tasks"),
+    )
+
+    await backend.create_task(
+        project_id="proj_1",
+        profile=SandboxProfile(backend="codex", network_mode="restricted"),
+        command=CommandSpec(
+            task_id="task_missing_target",
+            command=["/bin/sh", "-lc", "echo done"],
+            cwd=str(repo),
+            target_paths=["presentations/openclaw_research.pptx"],
+            timeout_seconds=30,
+        ),
+    )
+
+    for _ in range(60):
+        task = await backend.get_task("task_missing_target")
+        if task.status != "running":
+            break
+        await asyncio.sleep(0.05)
+    else:
+        raise AssertionError("Missing target task never reached a terminal state.")
+
+    artifacts = await backend.list_artifacts("task_missing_target")
+    summary_artifact = next(item for item in artifacts if item.kind == "summary")
+
+    assert summary_artifact.summary == (
+        "Command completed without generating target artifacts: presentations/openclaw_research.pptx"
+    )
+
+
+@pytest.mark.asyncio
 async def test_local_sandbox_backend_reports_reviewable_patch_before_failure(tmp_path: Path):
     repo = tmp_path / "repo"
     _init_repo(repo)

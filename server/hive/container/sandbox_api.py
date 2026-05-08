@@ -840,7 +840,8 @@ async def _finalize_runtime_status(
         return "awaiting_approval", task.result_summary, runtime_status.error
     if runtime_status.state == "completed":
         task.status = "failed"
-        task.result_summary = "Command completed without generating a reviewable patch."
+        if not task.result_summary:
+            task.result_summary = "Command completed without generating a reviewable patch."
         return "failed", task.result_summary, task.result_summary
     return runtime_status.state, task.result_summary, runtime_status.error
 

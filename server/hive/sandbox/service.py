@@ -561,6 +561,31 @@ class SandboxCommandService:
                 },
             )
         ]
+        events.append(
+            RuntimeEvent(
+                sequence_no=20,
+                event_kind="lifecycle",
+                created_at=created_at,
+                payload={
+                    "status": "running",
+                    "backend": str(row_data.backend),
+                    "summary": "Sandbox workspace prepared.",
+                },
+            )
+        )
+        if str(getattr(row_data, "command_argv", "") or "").find("hive.sandbox.relay_helper") >= 0:
+            events.append(
+                RuntimeEvent(
+                    sequence_no=30,
+                    event_kind="lifecycle",
+                    created_at=created_at,
+                    payload={
+                        "status": "running",
+                        "backend": str(row_data.backend),
+                        "summary": "LLM relay request started.",
+                    },
+                )
+            )
 
         stdout_path = Path(str(row_data.log_root or "")) / "command.stdout.log"
         stderr_path = Path(str(row_data.log_root or "")) / "command.stderr.log"

@@ -357,20 +357,28 @@ class LocalSandboxBackend:
                     result_payload = {}
             exit_code = result_payload.get("exit_code")
             self._wait_for_command_exit(layout.command_pid_file)
-            changed_files, patch_text = self._git_diff_outputs(
-                layout.repo,
-                layout=layout,
-                target_paths=layout.meta_file.exists()
+            target_paths = (
+                layout.meta_file.exists()
                 and json.loads(layout.meta_file.read_text(encoding="utf-8")).get(
                     "target_paths",
                     [],
                 )
-                or [],
+                or []
+            )
+            changed_files, patch_text = self._git_diff_outputs(
+                layout.repo,
+                layout=layout,
+                target_paths=target_paths,
             )
             stderr = layout.command_stderr_file.read_text(encoding="utf-8") if layout.command_stderr_file.exists() else ""
             relay_error = _parse_relay_error(stderr)
+            missing_targets = [str(item) for item in target_paths if not (layout.repo / str(item)).exists()]
             if relay_error is not None:
                 summary_text = _friendly_relay_summary(relay_error)
+            elif exit_code == 0 and missing_targets and not changed_files.strip() and not patch_text.strip():
+                summary_text = "Command completed without generating target artifacts: " + ", ".join(
+                    missing_targets
+                )
             elif exit_code == 0 and not changed_files.strip() and not patch_text.strip():
                 summary_text = "Command completed without generating a reviewable patch."
             elif exit_code != 0 and (changed_files.strip() or patch_text.strip()):

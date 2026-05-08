@@ -72,6 +72,8 @@ export function WorkRunReviewPanel({
     getString(selectedTask.latest_event?.payload, "summary") ??
     getString(selectedTask.latest_event?.payload, "result_summary") ??
     selectedTask.result_summary;
+  const preflightReason = getString(selectedTask.latest_event?.payload, "preflight_reason");
+  const preflightChoices = getStringList(selectedTask.latest_event?.payload, "required_user_choices");
   const testSummary = getString(selectedTask.test_summary, "summary");
 
   return (
@@ -178,6 +180,26 @@ export function WorkRunReviewPanel({
               tone="neutral"
             />
           </div>
+
+          {preflightReason ? (
+            <div className="border-t border-[var(--border-subtle)] px-6 py-5">
+              <Surface tone="muted" padding="compact" className="border border-[var(--warning-border)] bg-[var(--warning-surface)] shadow-none">
+                <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--warning-text)]">
+                  {t("devTasks.panel.preflightBlocked")}
+                </div>
+                <p className="mt-2 text-sm leading-6 text-[var(--text-secondary)]">
+                  {latestSummary ?? t("devTasks.panel.preflightBlockedFallback")}
+                </p>
+                {preflightChoices.length > 0 ? (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {preflightChoices.map((choice) => (
+                      <Chip key={choice} tone="warning">{formatPreflightChoice(choice, t)}</Chip>
+                    ))}
+                  </div>
+                ) : null}
+              </Surface>
+            </div>
+          ) : null}
 
           <div className="grid gap-4 px-6 pb-6 xl:grid-cols-2">
             <DetailListCard
@@ -595,6 +617,19 @@ function formatStatusLabel(status: string, t: ReturnType<typeof useDashboardLang
     return t("devTasks.status.cancelled");
   }
   return status.replaceAll("_", " ");
+}
+
+function formatPreflightChoice(choice: string, t: ReturnType<typeof useDashboardLanguage>["t"]): string {
+  if (choice === "provide_sources") {
+    return t("devTasks.panel.preflightChoice.provideSources");
+  }
+  if (choice === "enable_governed_research") {
+    return t("devTasks.panel.preflightChoice.enableResearch");
+  }
+  if (choice === "use_model_background_only") {
+    return t("devTasks.panel.preflightChoice.modelBackground");
+  }
+  return choice.replaceAll("_", " ");
 }
 
 function formatDateTime(language: string, value: string): string {
