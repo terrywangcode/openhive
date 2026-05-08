@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RunDetailPanel } from "@/components/run-detail";
 import { ActionLink } from "@/components/ui/action-link";
 import { Button } from "@/components/ui/button";
+import { CheckboxCard } from "@/components/ui/checkbox-card";
 import { Chip } from "@/components/ui/chip";
 import { DataCellText, DataTable, type DataTableColumn } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -26,7 +27,7 @@ import {
   buildProfileOptionsWithTranslator,
   summarizeProfileWithTranslator,
 } from "@/lib/ai-settings";
-import { adminApi, ApiError, projectsApi } from "@/lib/api";
+import { adminApi, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { formatDashboardDate, formatDashboardDateTime, formatDashboardNumber, formatDashboardRelativeTargetTime } from "@/lib/dashboard-format";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
@@ -44,13 +45,15 @@ import type {
   OrphanedProjectInfo,
   AuthorizedUser,
   InviteCodeInfo,
+  PlatformSkillCatalogItem,
+  PlatformSkillGrantInfo,
+  PlatformSkillUserGrantMatrix,
+  PlatformSkillUserPolicyUpdateRequest,
   PlatformAISettings,
   QueenMonitorStatus,
   ReissueActivationResponse,
   UpdateUserStatusRequest,
-  ProjectSummary,
 } from "@/types/api";
-import { ProjectSkillGovernanceSection } from "@/app/projects/[id]/settings/project-skill-governance-section";
 
 const EMPTY_RUNS: AgentRunListItem[] = [];
 const USERS_PAGE_SIZE = 10;
@@ -400,21 +403,63 @@ export function AdminAiPage() {
 
 export function AdminSkillGovernancePage() {
   const { t } = useDashboardLanguage();
-  const [selectedProjectId, setSelectedProjectId] = useState<string>("");
+  const queryClient = useQueryClient();
+  const [selectedUsername, setSelectedUsername] = useState<string>("");
+  const [draftPolicy, setDraftPolicy] = useState<{
+    username: string;
+    installGrants: PlatformSkillUserGrantMatrix;
+  } | null>(null);
 
-  const projectsQuery = useQuery({
-    queryKey: ["admin", "skill-governance", "projects"],
-    queryFn: () => projectsApi.list({ statuses: ["active", "paused"] }),
+  const usersQuery = useQuery({
+    queryKey: ["admin", "skill-governance", "users"],
+    queryFn: () => adminApi.listUsers(),
   });
-  const projects = projectsQuery.data ?? [];
-  const effectiveProjectId = selectedProjectId || projects[0]?.project_id || "";
-  const selectedProjectSummary = projects.find((project) => project.project_id === effectiveProjectId) ?? projects[0] ?? null;
+  const pmUsers = (usersQuery.data ?? []).filter((user) => user.role === "pm");
+  const effectiveUsername = selectedUsername || pmUsers[0]?.username || "";
+  const selectedUser = pmUsers.find((user) => user.username === effectiveUsername) ?? pmUsers[0] ?? null;
 
-  const projectQuery = useQuery({
-    queryKey: ["admin", "skill-governance", "project", effectiveProjectId],
-    queryFn: () => projectsApi.get(effectiveProjectId),
-    enabled: effectiveProjectId.length > 0,
+  const policyQuery = useQuery({
+    queryKey: ["admin", "skill-governance", "user", effectiveUsername],
+    queryFn: () => adminApi.getSkillUserPolicy(effectiveUsername),
+    enabled: effectiveUsername.length > 0,
   });
+
+  const basePolicy = policyQuery.data?.install_grants ?? null;
+  const activePolicy = draftPolicy?.username === effectiveUsername
+    ? draftPolicy.installGrants
+    : basePolicy;
+  const isDirty = activePolicy !== null
+    && basePolicy !== null
+    && JSON.stringify(activePolicy) !== JSON.stringify(basePolicy);
+
+  const saveMutation = useMutation({
+    mutationFn: (payload: PlatformSkillUserPolicyUpdateRequest) =>
+      adminApi.updateSkillUserPolicy(effectiveUsername, payload),
+    onSuccess: async (data) => {
+      setDraftPolicy({ username: data.operator_user_id, installGrants: data.install_grants });
+      await queryClient.invalidateQueries({ queryKey: ["admin", "skill-governance", "user", data.operator_user_id] });
+    },
+  });
+
+  const updateGrant = (
+    targetRole: "keeper" | "scout",
+    updater: (grant: PlatformSkillGrantInfo) => PlatformSkillGrantInfo,
+  ) => {
+    if (!basePolicy) {
+      return;
+    }
+    setDraftPolicy((current) => {
+      const next = clonePlatformSkillUserGrantMatrix(
+        current?.username === effectiveUsername ? current.installGrants : basePolicy,
+      );
+      next[targetRole] = normalizePlatformSkillGrant(updater(next[targetRole]));
+      return { username: effectiveUsername, installGrants: next };
+    });
+  };
+
+  const catalog = policyQuery.data?.catalog ?? {};
+  const keeperCatalog = catalog.keeper ?? [];
+  const scoutCatalog = catalog.scout ?? [];
 
   return (
     <AdminPageFrame
@@ -439,13 +484,13 @@ export function AdminSkillGovernancePage() {
           <Chip tone="warning">{t("projectSettings.skills.auditLogged")}</Chip>
         </div>
 
-        {projectsQuery.isPending ? (
-          <div className="py-8 text-sm text-[var(--text-secondary)]">{t("admin.skillGovernance.loadingProjects")}</div>
-        ) : projectsQuery.error ? (
+        {usersQuery.isPending ? (
+          <div className="py-8 text-sm text-[var(--text-secondary)]">{t("admin.skillGovernance.loadingUsers")}</div>
+        ) : usersQuery.error ? (
           <Notice tone="danger">
-            {projectsQuery.error instanceof ApiError ? projectsQuery.error.message : t("admin.skillGovernance.loadProjectsFailed")}
+            {usersQuery.error instanceof ApiError ? usersQuery.error.message : t("admin.skillGovernance.loadUsersFailed")}
           </Notice>
-        ) : projects.length === 0 ? (
+        ) : pmUsers.length === 0 ? (
           <EmptyState
             title={t("admin.skillGovernance.emptyTitle")}
             description={t("admin.skillGovernance.emptyDescription")}
@@ -453,47 +498,258 @@ export function AdminSkillGovernancePage() {
         ) : (
           <div className="grid gap-3 md:grid-cols-[minmax(16rem,1fr)_auto] md:items-end">
             <SelectField
-              label={t("admin.skillGovernance.project")}
-              value={effectiveProjectId}
-              onChange={(event) => setSelectedProjectId(event.target.value)}
-              options={projects.map((project: ProjectSummary) => ({
-                value: project.project_id,
-                label: `${project.project_name} · ${project.pm_user_id}`,
+              label={t("admin.skillGovernance.pmUser")}
+              value={effectiveUsername}
+              onChange={(event) => {
+                setSelectedUsername(event.target.value);
+                setDraftPolicy(null);
+              }}
+              options={pmUsers.map((user: AuthorizedUser) => ({
+                value: user.username,
+                label: `${user.username} · ${user.status}`,
               }))}
-              helperText={selectedProjectSummary
-                ? t("admin.skillGovernance.projectHelper", { projectId: selectedProjectSummary.project_id })
+              helperText={selectedUser
+                ? t("admin.skillGovernance.pmUserHelper", { username: selectedUser.username })
                 : undefined}
             />
-            {selectedProjectSummary ? (
-              <ActionLink href={`/projects/${selectedProjectSummary.project_id}/settings#project-skill-assignments`} variant="subtle" className="px-3">
-                {t("admin.skillGovernance.openAssignments")}
-              </ActionLink>
+            {activePolicy ? (
+              <Button
+                variant={isDirty ? "primary" : "secondary"}
+                disabled={!isDirty || saveMutation.isPending}
+                onClick={() => saveMutation.mutate({ install_grants: activePolicy })}
+              >
+                {saveMutation.isPending ? t("projectSettings.skills.saving") : t("projectSettings.skills.save")}
+              </Button>
             ) : null}
           </div>
         )}
       </Surface>
 
-      {effectiveProjectId.length > 0 ? (
-        projectQuery.isPending ? (
+      {saveMutation.error instanceof ApiError ? (
+        <Notice tone="danger">{saveMutation.error.message}</Notice>
+      ) : null}
+
+      {effectiveUsername.length > 0 ? (
+        policyQuery.isPending ? (
           <Surface className="py-10 text-center text-sm text-[var(--text-secondary)]">
             {t("admin.skillGovernance.loadingPolicy")}
           </Surface>
-        ) : projectQuery.error ? (
+        ) : policyQuery.error ? (
           <EmptyState
             title={t("admin.skillGovernance.loadPolicyFailedTitle")}
-            description={projectQuery.error instanceof ApiError ? projectQuery.error.message : t("admin.skillGovernance.loadPolicyFailedDescription")}
+            description={policyQuery.error instanceof ApiError ? policyQuery.error.message : t("admin.skillGovernance.loadPolicyFailedDescription")}
             tone="danger"
           />
-        ) : projectQuery.data ? (
-          <ProjectSkillGovernanceSection
-            projectId={effectiveProjectId}
-            project={projectQuery.data}
-            surfaceId="admin-skill-governance-policy"
-          />
+        ) : activePolicy ? (
+          <Surface id="admin-skill-governance-policy" className="space-y-5">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <h2 className="text-lg font-semibold text-[var(--text-primary)]">
+                  {t("admin.skillGovernance.policyTitle")}
+                </h2>
+                <p className="mt-1 text-sm text-[var(--text-secondary)]">
+                  {t("admin.skillGovernance.policyDescription", { username: effectiveUsername })}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Chip tone={isDirty ? "warning" : "neutral"}>
+                  {isDirty ? t("admin.skillGovernance.unsaved") : t("admin.skillGovernance.saved")}
+                </Chip>
+                <ActionLink href="/projects" variant="subtle" className="px-3">
+                  {t("admin.skillGovernance.openProjects")}
+                </ActionLink>
+              </div>
+            </div>
+
+            <div className="grid gap-4 xl:grid-cols-2">
+              <AdminSkillGrantCard
+                targetRole="keeper"
+                grant={activePolicy.keeper}
+                options={keeperCatalog}
+                onToggleAllowAny={(checked) =>
+                  updateGrant("keeper", (grant) => ({ ...grant, allow_any: checked }))
+                }
+                onToggleAllowOverride={(checked) =>
+                  updateGrant("keeper", (grant) => ({ ...grant, allow_override: checked }))
+                }
+                onToggleSkill={(skillName) =>
+                  updateGrant("keeper", (grant) => togglePlatformSkillGrantSkill(grant, skillName))
+                }
+              />
+              <AdminSkillGrantCard
+                targetRole="scout"
+                grant={activePolicy.scout}
+                options={scoutCatalog}
+                onToggleAllowAny={(checked) =>
+                  updateGrant("scout", (grant) => ({ ...grant, allow_any: checked }))
+                }
+                onToggleAllowOverride={(checked) =>
+                  updateGrant("scout", (grant) => ({ ...grant, allow_override: checked }))
+                }
+                onToggleSkill={(skillName) =>
+                  updateGrant("scout", (grant) => togglePlatformSkillGrantSkill(grant, skillName))
+                }
+              />
+            </div>
+          </Surface>
         ) : null
       ) : null}
     </AdminPageFrame>
   );
+}
+
+function AdminSkillGrantCard({
+  targetRole,
+  grant,
+  options,
+  onToggleAllowAny,
+  onToggleAllowOverride,
+  onToggleSkill,
+}: {
+  targetRole: "keeper" | "scout";
+  grant: PlatformSkillGrantInfo;
+  options: PlatformSkillCatalogItem[];
+  onToggleAllowAny: (checked: boolean) => void;
+  onToggleAllowOverride: (checked: boolean) => void;
+  onToggleSkill: (skillName: string) => void;
+}) {
+  const { t } = useDashboardLanguage();
+  const allowedSkills = grant.allowed_skills ?? [];
+  const optionNames = new Set(options.map((item) => item.skill_name));
+  const unlistedAllowedSkills = allowedSkills.filter((skillName) => !optionNames.has(skillName));
+
+  return (
+    <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] p-4">
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <h3 className="text-base font-semibold text-[var(--text-primary)]">
+            {t(`projectSettings.skills.target.${targetRole}` as const)}
+          </h3>
+          <p className="mt-1 text-sm text-[var(--text-secondary)]">
+            {t("admin.skillGovernance.targetDescription", { target: t(`projectSettings.skills.target.${targetRole}` as const) })}
+          </p>
+        </div>
+        <Chip tone={grant.allow_any ? "accent" : allowedSkills.length > 0 ? "neutral" : "warning"}>
+          {grant.allow_any
+            ? t("projectSettings.skills.anyCompatible")
+            : t("projectSettings.skills.catalogCount", { count: allowedSkills.length })}
+        </Chip>
+      </div>
+
+      <div className="mt-4 space-y-3">
+        <CheckboxCard
+          checked={grant.allow_any}
+          onChange={(event) => onToggleAllowAny(event.target.checked)}
+          className="rounded-[0.9rem] px-3 py-2.5"
+        >
+          <>
+            <div className="text-sm font-medium text-[var(--text-primary)]">{t("projectSettings.skills.allowAny")}</div>
+            <div className="mt-1 text-xs leading-5 text-[var(--text-tertiary)]">
+              {t("projectSettings.skills.allowAnyHelper", { target: t(`projectSettings.skills.target.${targetRole}` as const) })}
+            </div>
+          </>
+        </CheckboxCard>
+
+        <CheckboxCard
+          checked={grant.allow_override}
+          onChange={(event) => onToggleAllowOverride(event.target.checked)}
+          className="rounded-[0.9rem] px-3 py-2.5"
+        >
+          <>
+            <div className="text-sm font-medium text-[var(--text-primary)]">{t("projectSettings.skills.allowOverride")}</div>
+            <div className="mt-1 text-xs leading-5 text-[var(--text-tertiary)]">
+              {t("projectSettings.skills.allowOverrideHelper")}
+            </div>
+          </>
+        </CheckboxCard>
+
+        {grant.allow_any ? (
+          <p className="rounded-[0.9rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2 text-xs leading-5 text-[var(--text-secondary)]">
+            {t("projectSettings.skills.anyCompatibleDetail", { target: t(`projectSettings.skills.target.${targetRole}` as const) })}
+          </p>
+        ) : options.length > 0 ? (
+          <div className="space-y-2">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+              {t("projectSettings.skills.allowedSkills")}
+            </div>
+            {options.map((item) => {
+              const checked = allowedSkills.includes(item.skill_name);
+              return (
+                <CheckboxCard
+                  key={`${targetRole}-${item.skill_name}`}
+                  checked={checked}
+                  onChange={() => onToggleSkill(item.skill_name)}
+                  className="rounded-[0.9rem] px-3 py-2.5"
+                >
+                  <>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-medium text-[var(--text-primary)]">{item.skill_name}</span>
+                      <Chip tone="neutral">{item.version}</Chip>
+                    </div>
+                    <div className="mt-1 text-xs leading-5 text-[var(--text-tertiary)]">{item.description}</div>
+                  </>
+                </CheckboxCard>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="rounded-[0.9rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2 text-xs leading-5 text-[var(--text-secondary)]">
+            {t("projectSettings.skills.catalogEmpty")}
+          </p>
+        )}
+
+        {unlistedAllowedSkills.length > 0 ? (
+          <div className="rounded-[0.9rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2">
+            <div className="text-xs font-semibold text-[var(--text-secondary)]">
+              {t("admin.skillGovernance.unlistedAllowed")}
+            </div>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {unlistedAllowedSkills.map((skillName) => (
+                <Chip key={`${targetRole}-${skillName}`} tone="warning">{skillName}</Chip>
+              ))}
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+function clonePlatformSkillUserGrantMatrix(matrix: PlatformSkillUserGrantMatrix): PlatformSkillUserGrantMatrix {
+  return {
+    keeper: normalizePlatformSkillGrant(matrix.keeper),
+    scout: normalizePlatformSkillGrant(matrix.scout),
+  };
+}
+
+function normalizePlatformSkillGrant(grant: PlatformSkillGrantInfo): PlatformSkillGrantInfo {
+  const seen = new Set<string>();
+  const allowedSkills = (grant.allowed_skills ?? []).filter((item) => {
+    const trimmed = item.trim();
+    if (!trimmed || seen.has(trimmed)) {
+      return false;
+    }
+    seen.add(trimmed);
+    return true;
+  });
+  return {
+    allow_any: grant.allow_any,
+    allow_override: grant.allow_override,
+    allowed_skills: allowedSkills,
+  };
+}
+
+function togglePlatformSkillGrantSkill(
+  grant: PlatformSkillGrantInfo,
+  skillName: string,
+): PlatformSkillGrantInfo {
+  const allowedSkills = grant.allowed_skills ?? [];
+  return {
+    ...grant,
+    allowed_skills: allowedSkills.includes(skillName)
+      ? allowedSkills.filter((item) => item !== skillName)
+      : [...allowedSkills, skillName],
+  };
 }
 
 function OrphanedProjectsSection() {

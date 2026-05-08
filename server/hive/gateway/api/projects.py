@@ -194,6 +194,7 @@ from hive.db.models import (
     Group,
     PlatformExtensionEntitlement,
     PlatformExtensionGovernance,
+    PlatformSkillUserGrant,
     Project,
     ProjectChannel,
     PromptTestResult,
@@ -4704,6 +4705,115 @@ def _build_skill_policy_response(project_config: dict) -> ProjectSkillPolicyInfo
     )
 
 
+def _skill_grant_from_platform_row(row: PlatformSkillUserGrant | None) -> ProjectSkillInstallGrantInfo:
+    if row is None:
+        return ProjectSkillInstallGrantInfo(allow_any=False, allow_override=False, allowed_skills=[])
+    row_allowed_skills = getattr(row, "allowed_skills", [])
+    allowed_skills = [item for item in row_allowed_skills if isinstance(item, str) and item.strip()]
+    return ProjectSkillInstallGrantInfo(
+        allow_any=bool(row.allow_any),
+        allow_override=bool(row.allow_override),
+        allowed_skills=_normalize_allowed_skill_names(allowed_skills),
+    )
+
+
+async def _resolve_platform_skill_user_grant(
+    *,
+    session: AsyncSession,
+    operator_user_id: str,
+    target_agent_role: Literal["keeper", "scout"],
+) -> ProjectSkillInstallGrantInfo:
+    result = await session.execute(
+        select(PlatformSkillUserGrant).where(
+            PlatformSkillUserGrant.operator_user_id == operator_user_id,
+            PlatformSkillUserGrant.target_agent_role == target_agent_role,
+        )
+    )
+    return _skill_grant_from_platform_row(result.scalars().first())
+
+
+async def _resolve_current_user_skill_grant(
+    *,
+    session: AsyncSession,
+    current_user: Mapping[str, object],
+    target_agent_role: Literal["keeper", "scout"],
+) -> ProjectSkillInstallGrantInfo:
+    actor_role = current_user.get("role")
+    if actor_role in {"admin", "system"}:
+        return ProjectSkillInstallGrantInfo(allow_any=True, allow_override=True, allowed_skills=[])
+    operator_user_id = str(current_user.get("user_id") or "")
+    return await _resolve_platform_skill_user_grant(
+        session=session,
+        operator_user_id=operator_user_id,
+        target_agent_role=target_agent_role,
+    )
+
+
+def _filter_installable_skill_names(
+    *,
+    grant: ProjectSkillInstallGrantInfo,
+    available_skill_names: list[str],
+) -> list[str]:
+    unique_names = list(dict.fromkeys(available_skill_names))
+    if grant.allow_any:
+        return unique_names
+    allowed = set(grant.allowed_skills)
+    return [name for name in unique_names if name in allowed]
+
+
+def _skill_assignment_policy_error_from_grant(
+    *,
+    grant: ProjectSkillInstallGrantInfo,
+    operator_user_id: str,
+    target_agent_role: Literal["keeper", "scout"],
+    skill_name: str,
+    mode: Literal["catalog", "override"],
+    override_reason: str | None,
+) -> str | None:
+    if mode == "override":
+        if not grant.allow_override:
+            return (
+                f"Policy denied: PM '{operator_user_id}' may not use override installs for {target_agent_role}."
+            )
+        if not isinstance(override_reason, str) or not override_reason.strip():
+            return "Policy denied: override installs require a non-empty override_reason."
+        return None
+    if grant.allow_any or skill_name in grant.allowed_skills:
+        return None
+    allowlist = ", ".join(grant.allowed_skills) or "(none)"
+    return (
+        f"Policy denied: PM '{operator_user_id}' may not assign skill '{skill_name}' to {target_agent_role}. "
+        f"Allowed skills: {allowlist}."
+    )
+
+
+async def _enforce_pm_skill_assignment_policy(
+    *,
+    session: AsyncSession,
+    current_user: Mapping[str, object],
+    target_agent_role: Literal["keeper", "scout"],
+    skill_name: str,
+    mode: Literal["catalog", "override"],
+    override_reason: str | None,
+) -> str | None:
+    if current_user.get("role") != "pm":
+        return None
+    operator_user_id = str(current_user.get("user_id") or "")
+    grant = await _resolve_platform_skill_user_grant(
+        session=session,
+        operator_user_id=operator_user_id,
+        target_agent_role=target_agent_role,
+    )
+    return _skill_assignment_policy_error_from_grant(
+        grant=grant,
+        operator_user_id=operator_user_id,
+        target_agent_role=target_agent_role,
+        skill_name=skill_name,
+        mode=mode,
+        override_reason=override_reason,
+    )
+
+
 def _operational_action_config(project_config: Mapping[str, object]) -> Mapping[str, object]:
     value = project_config.get("operational_actions")
     return value if isinstance(value, Mapping) else {}
@@ -8458,19 +8568,10 @@ async def list_project_skill_catalog(
     workspace: Path = Depends(get_workspace),
 ):
     """Return the compatibility skill catalog for the session actor and target agent role."""
-    from hive.skills.assignment_policy import list_installable_skills
     from hive.skills.registry import SkillRegistry
 
-    project = await _get_project_for_user(project_id, current_user, session)
+    await _get_project_for_user(project_id, current_user, session)
     actor_role = cast(Literal["pm", "admin", "system"], current_user.get("role") or "pm")
-    try:
-        project_config = _load_project_config_or_defaults(
-            project_id,
-            workspace=workspace,
-            project=project,
-        )
-    except ConfigError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
     project_root = workspace / project_id
     registry = SkillRegistry.for_project(project_root)
 
@@ -8482,12 +8583,18 @@ async def list_project_skill_catalog(
             continue
         available_names.append(skill_name)
 
-    allowed_names = list_installable_skills(
-        project_config,
-        actor_role=actor_role,
-        target_agent_role=target_agent_role,
-        available_skill_names=available_names,
-    )
+    if actor_role == "pm":
+        grant = await _resolve_current_user_skill_grant(
+            session=session,
+            current_user=current_user,
+            target_agent_role=target_agent_role,
+        )
+        allowed_names = _filter_installable_skill_names(
+            grant=grant,
+            available_skill_names=available_names,
+        )
+    else:
+        allowed_names = available_names
 
     items = []
     for skill_name in allowed_names:
@@ -8783,6 +8890,36 @@ async def install_project_skill(
         legacy_target_agent_role=request.target_agent_role,
         legacy_group_id=request.group_id,
     )
+    policy_error = await _enforce_pm_skill_assignment_policy(
+        session=session,
+        current_user=current_user,
+        target_agent_role=target.role,
+        skill_name=request.skill_name,
+        mode=request.install_mode,
+        override_reason=request.override_reason,
+    )
+    if policy_error is not None:
+        _write_project_skill_assignment_audit_event(
+            session=session,
+            current_user=current_user,
+            project=project,
+            action="install",
+            target_agent_id=target.agent_id,
+            target_agent_role=target.role,
+            group_id=target.group_id,
+            skill_name=request.runtime_name or request.skill_name,
+            template_name=request.skill_name,
+            requested_version=request.version,
+            version=request.version,
+            source=request.source,
+            install_mode=request.install_mode,
+            override_reason=request.override_reason,
+            outcome="rejected",
+            message=policy_error,
+        )
+        await session.commit()
+        raise HTTPException(status_code=403, detail=policy_error)
+    tool_actor_role = "admin" if actor_role == "pm" else actor_role
     runtime_name = request.runtime_name or request.skill_name
     before = _read_installed_skill_assignment(
         project_id=project_id,
@@ -8820,7 +8957,7 @@ async def install_project_skill(
             runtime_name=runtime_name,
             version=request.version,
             source=request.source,
-            actor_role=actor_role,
+            actor_role=tool_actor_role,
             install_mode=request.install_mode,
             override_reason=request.override_reason,
         )
@@ -8833,7 +8970,7 @@ async def install_project_skill(
             target_agent_id=target.agent_id,
             version=request.version,
             source=request.source,
-            actor_role=actor_role,
+            actor_role=tool_actor_role,
             install_mode=request.install_mode,
             override_reason=request.override_reason,
         )
@@ -8938,6 +9075,36 @@ async def upgrade_project_skill(
         legacy_target_agent_role=request.target_agent_role,
         legacy_group_id=request.group_id,
     )
+    policy_error = await _enforce_pm_skill_assignment_policy(
+        session=session,
+        current_user=current_user,
+        target_agent_role=target.role,
+        skill_name=request.skill_name,
+        mode=request.install_mode,
+        override_reason=request.override_reason,
+    )
+    if policy_error is not None:
+        _write_project_skill_assignment_audit_event(
+            session=session,
+            current_user=current_user,
+            project=project,
+            action="upgrade",
+            target_agent_id=target.agent_id,
+            target_agent_role=target.role,
+            group_id=target.group_id,
+            skill_name=request.skill_name,
+            template_name=request.skill_name,
+            requested_version=request.target_version,
+            version=None,
+            source=None,
+            install_mode=request.install_mode,
+            override_reason=request.override_reason,
+            outcome="rejected",
+            message=policy_error,
+        )
+        await session.commit()
+        raise HTTPException(status_code=403, detail=policy_error)
+    tool_actor_role = "admin" if actor_role == "pm" else actor_role
     before = _read_installed_skill_assignment(
         project_id=project_id,
         workspace=workspace,
@@ -8971,7 +9138,7 @@ async def upgrade_project_skill(
         message = await tool.execute(
             skill_name=request.skill_name,
             target_version=request.target_version,
-            actor_role=actor_role,
+            actor_role=tool_actor_role,
             install_mode=request.install_mode,
             override_reason=request.override_reason,
         )
@@ -8982,7 +9149,7 @@ async def upgrade_project_skill(
             target_version=request.target_version,
             group_id=target.group_id,
             target_agent_id=target.agent_id,
-            actor_role=actor_role,
+            actor_role=tool_actor_role,
             install_mode=request.install_mode,
             override_reason=request.override_reason,
         )
@@ -9121,6 +9288,36 @@ async def remove_project_skill(
         legacy_target_agent_role=request.target_agent_role,
         legacy_group_id=request.group_id,
     )
+    policy_error = await _enforce_pm_skill_assignment_policy(
+        session=session,
+        current_user=current_user,
+        target_agent_role=target.role,
+        skill_name=request.skill_name,
+        mode=request.install_mode,
+        override_reason=request.override_reason,
+    )
+    if policy_error is not None:
+        _write_project_skill_assignment_audit_event(
+            session=session,
+            current_user=current_user,
+            project=project,
+            action="remove",
+            target_agent_id=target.agent_id,
+            target_agent_role=target.role,
+            group_id=target.group_id,
+            skill_name=request.skill_name,
+            template_name=request.skill_name,
+            requested_version=None,
+            version=None,
+            source=None,
+            install_mode=request.install_mode,
+            override_reason=request.override_reason,
+            outcome="rejected",
+            message=policy_error,
+        )
+        await session.commit()
+        raise HTTPException(status_code=403, detail=policy_error)
+    tool_actor_role = "admin" if actor_role == "pm" else actor_role
     before = _read_installed_skill_assignment(
         project_id=project_id,
         workspace=workspace,
@@ -9134,7 +9331,7 @@ async def remove_project_skill(
         tool = RemoveKeeperSkillTool(scope=scope, workspace=workspace)
         message = await tool.execute(
             skill_name=request.skill_name,
-            actor_role=actor_role,
+            actor_role=tool_actor_role,
             install_mode=request.install_mode,
             override_reason=request.override_reason,
         )
@@ -9144,7 +9341,7 @@ async def remove_project_skill(
             group_id=target.group_id,
             target_agent_id=target.agent_id,
             skill_name=request.skill_name,
-            actor_role=actor_role,
+            actor_role=tool_actor_role,
             install_mode=request.install_mode,
             override_reason=request.override_reason,
         )

@@ -25,6 +25,7 @@ import type {
   PlatformAISettings,
   PlatformExtensionEntitlementRecord,
   PlatformExtensionGovernanceRecord,
+  PlatformSkillUserPolicyInfo,
   ProjectDetail,
   ProjectAISettingsResponse,
   ProjectOperationalActionSettingsInfo,
@@ -510,6 +511,46 @@ export const mockProjectSkillPolicy: ProjectSkillPolicyInfo = {
         allow_override: true,
         allowed_skills: [],
       },
+    },
+  },
+};
+
+export const mockPlatformSkillUserPolicy: PlatformSkillUserPolicyInfo = {
+  operator_user_id: "viewer",
+  catalog: {
+    keeper: [
+      {
+        skill_name: "project-planner",
+        version: "2.1.0",
+        description: "Plan project work and maintain execution context.",
+        source: "builtin",
+      },
+    ],
+    scout: [
+      {
+        skill_name: "intent-classifier",
+        version: "1.3.0",
+        description: "Classify inbound messages for Scout routing.",
+        source: "builtin",
+      },
+      {
+        skill_name: "signal-detector",
+        version: "1.2.0",
+        description: "Detect useful project signals in channel traffic.",
+        source: "builtin",
+      },
+    ],
+  },
+  install_grants: {
+    keeper: {
+      allow_any: false,
+      allow_override: false,
+      allowed_skills: ["project-planner"],
+    },
+    scout: {
+      allow_any: false,
+      allow_override: false,
+      allowed_skills: ["intent-classifier", "signal-detector"],
     },
   },
 };

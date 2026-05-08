@@ -17,6 +17,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase
@@ -737,6 +738,29 @@ class PlatformAuthorizedUser(Base):
             name="uq_auth_users_external_identity",
         ),
         Index("idx_auth_users_activation_token", "activation_token"),
+    )
+
+
+class PlatformSkillUserGrant(Base):
+    __tablename__ = "platform_skill_user_grants"
+
+    id = Column(BigInteger, primary_key=True, autoincrement=True)
+    operator_user_id = Column(String(128), nullable=False)
+    target_agent_role = Column(String(20), nullable=False)
+    allow_any = Column(Boolean, nullable=False, default=False)
+    allow_override = Column(Boolean, nullable=False, default=False)
+    allowed_skills = Column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
+    created_at = Column(DateTime, server_default=func.now())
+    updated_at = Column(DateTime, server_default=func.now())
+    updated_by = Column(String(128), nullable=False, default="")
+
+    __table_args__ = (
+        UniqueConstraint(
+            "operator_user_id",
+            "target_agent_role",
+            name="uq_platform_skill_user_grants_operator_target",
+        ),
+        Index("idx_platform_skill_user_grants_operator", "operator_user_id"),
     )
 
 

@@ -23,6 +23,7 @@ import type {
   MetricsData,
   OrphanedProjectInfo,
   PlatformAISettings,
+  PlatformSkillUserPolicyInfo,
   ProjectDetail,
   ProjectAISettingsResponse,
   ProjectOperationalActionSettingsInfo,
@@ -68,6 +69,7 @@ export type E2eMocks = {
   mockAiModels: AIModelCatalogEntry[];
   mockAiProviders: AIProviderEntry[];
   mockPlatformAiSettings: PlatformAISettings;
+  mockPlatformSkillUserPolicy: PlatformSkillUserPolicyInfo;
   mockProjectAiSettings: ProjectAISettingsResponse;
   mockProjectOperationalActionSettings: ProjectOperationalActionSettingsInfo;
   mockProjectSkillPolicy: ProjectSkillPolicyInfo;
@@ -1208,6 +1210,45 @@ json.dump({"result": {"reply": "intent classifier ready"}, "error": None}, sys.s
           allow_override: true,
           allowed_skills: [],
         },
+      },
+    },
+  },
+  mockPlatformSkillUserPolicy: {
+    operator_user_id: "pm-alice",
+    catalog: {
+      keeper: [
+        {
+          skill_name: "project-planner",
+          version: "2.1.0",
+          description: "Plan project work and maintain execution context.",
+          source: "builtin",
+        },
+      ],
+      scout: [
+        {
+          skill_name: "intent-classifier",
+          version: "1.3.0",
+          description: "Classify inbound messages for Scout routing.",
+          source: "builtin",
+        },
+        {
+          skill_name: "signal-detector",
+          version: "1.2.0",
+          description: "Detect useful project signals in channel traffic.",
+          source: "builtin",
+        },
+      ],
+    },
+    install_grants: {
+      keeper: {
+        allow_any: false,
+        allow_override: false,
+        allowed_skills: ["project-planner"],
+      },
+      scout: {
+        allow_any: false,
+        allow_override: false,
+        allowed_skills: ["intent-classifier", "signal-detector"],
       },
     },
   },

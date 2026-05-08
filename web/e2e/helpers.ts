@@ -37,6 +37,7 @@ import {
   mockPlatformAiSettings,
   mockPlatformExtensionEntitlements,
   mockPlatformExtensionGovernance,
+  mockPlatformSkillUserPolicy,
   mockProjectDetail,
   mockProjectAiSettings,
   mockProjectOperationalActionSettings,
@@ -96,6 +97,7 @@ export async function mockApi(
     mockAiModels,
     mockAiProviders,
     mockPlatformAiSettings,
+    mockPlatformSkillUserPolicy: overrides?.mockPlatformSkillUserPolicy ?? mockPlatformSkillUserPolicy,
     mockProjectAiSettings,
     mockProjectOperationalActionSettings: overrides?.mockProjectOperationalActionSettings ?? mockProjectOperationalActionSettings,
     mockProjectSkillPolicy,
@@ -377,6 +379,24 @@ export async function mockApi(
 
     if (path.endsWith("/traces")) {
       await fulfillJson([]);
+      return;
+    }
+
+    if (path.match(/^\/api\/admin\/skill-governance\/users\/[^/]+$/)) {
+      const username = decodeURIComponent(path.split("/")[5] ?? mockPayload.mockPlatformSkillUserPolicy.operator_user_id);
+      if (method === "PUT") {
+        const body = request.postDataJSON() as { install_grants?: unknown } | null;
+        await fulfillJson({
+          ...mockPayload.mockPlatformSkillUserPolicy,
+          operator_user_id: username,
+          install_grants: body?.install_grants ?? mockPayload.mockPlatformSkillUserPolicy.install_grants,
+        });
+        return;
+      }
+      await fulfillJson({
+        ...mockPayload.mockPlatformSkillUserPolicy,
+        operator_user_id: username,
+      });
       return;
     }
 

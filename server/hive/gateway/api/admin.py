@@ -5,6 +5,7 @@ Platform management endpoints - only accessible to admin users.
 
 from __future__ import annotations
 
+import json
 import secrets
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
@@ -49,6 +50,7 @@ from packages.shared.api_types import (
     UpdateUserStatusRequest,
     UpdateUserStatusResponse,
 )
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 
 from hive.agent.ai_settings import (
@@ -71,6 +73,7 @@ from hive.db.models import (
     InviteCode,
     LLMProviderCatalog,
     PlatformAuthorizedUser,
+    PlatformSkillUserGrant,
     Project,
 )
 from hive.db.queries import (
@@ -82,12 +85,13 @@ from hive.db.queries import (
     list_agent_run_events,
     list_agent_runs,
 )
-from hive.errors import ConfigError
+from hive.errors import ConfigError, NotFoundError
 from hive.gateway.api.projects import _extract_change_links
 from hive.gateway.crypto import encrypt_secret
 from hive.gateway.password import hash_password
 from hive.gateway.provider_secrets import apply_live_provider_binding_state, provider_requires_secret
 from hive.runtime_workspace import default_projects_root, resolve_runtime_path
+from hive.skills.registry import SkillRegistry
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -101,6 +105,40 @@ type _AuthorizedUserStatus = Literal["pending_activation", "active", "disabled"]
 type _QueenStatus = Literal["healthy", "running", "delayed", "failed", "never_run"]
 type _ProposalRiskLevel = Literal["low", "medium", "high"]
 type _InviteCodeStatus = Literal["active", "used", "expired"]
+type _TargetAgentRole = Literal["keeper", "scout"]
+
+
+class PlatformSkillGrantInfo(BaseModel):
+    allow_any: bool = False
+    allow_override: bool = False
+    allowed_skills: list[str] = Field(default_factory=list)
+
+
+class PlatformSkillCatalogItem(BaseModel):
+    skill_name: str
+    version: str
+    description: str
+    source: Literal["builtin", "project-local"] = "builtin"
+
+
+class PlatformSkillGrantCatalog(BaseModel):
+    keeper: list[PlatformSkillCatalogItem] = Field(default_factory=list)
+    scout: list[PlatformSkillCatalogItem] = Field(default_factory=list)
+
+
+class PlatformSkillUserGrantMatrix(BaseModel):
+    keeper: PlatformSkillGrantInfo
+    scout: PlatformSkillGrantInfo
+
+
+class PlatformSkillUserPolicyInfo(BaseModel):
+    operator_user_id: str
+    install_grants: PlatformSkillUserGrantMatrix
+    catalog: PlatformSkillGrantCatalog = Field(default_factory=PlatformSkillGrantCatalog)
+
+
+class PlatformSkillUserPolicyUpdateRequest(BaseModel):
+    install_grants: PlatformSkillUserGrantMatrix
 
 
 class _AuthorizedUserRow(Protocol):
@@ -277,6 +315,154 @@ def _serialize_authorized_user(user: PlatformAuthorizedUser) -> AuthorizedUser:
         invited_by=user_row.invited_by,
         created_at=user_row.created_at,
     )
+
+
+def _normalize_allowed_skill_names(names: list[str]) -> list[str]:
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for name in names:
+        item = name.strip()
+        if not item or item in seen:
+            continue
+        seen.add(item)
+        normalized.append(item)
+    return normalized
+
+
+def _skill_grant_from_row(row: PlatformSkillUserGrant | None) -> PlatformSkillGrantInfo:
+    if row is None:
+        return PlatformSkillGrantInfo()
+    allowed_skills = row.allowed_skills if isinstance(row.allowed_skills, list) else []
+    return PlatformSkillGrantInfo(
+        allow_any=bool(row.allow_any),
+        allow_override=bool(row.allow_override),
+        allowed_skills=_normalize_allowed_skill_names([item for item in allowed_skills if isinstance(item, str)]),
+    )
+
+
+def _normalize_skill_user_grant_matrix(matrix: PlatformSkillUserGrantMatrix) -> PlatformSkillUserGrantMatrix:
+    return PlatformSkillUserGrantMatrix(
+        keeper=PlatformSkillGrantInfo(
+            allow_any=matrix.keeper.allow_any,
+            allow_override=matrix.keeper.allow_override,
+            allowed_skills=_normalize_allowed_skill_names(matrix.keeper.allowed_skills),
+        ),
+        scout=PlatformSkillGrantInfo(
+            allow_any=matrix.scout.allow_any,
+            allow_override=matrix.scout.allow_override,
+            allowed_skills=_normalize_allowed_skill_names(matrix.scout.allowed_skills),
+        ),
+    )
+
+
+def _build_platform_skill_catalog() -> PlatformSkillGrantCatalog:
+    registry = SkillRegistry()
+    names = registry.list_names()
+    catalog: dict[_TargetAgentRole, list[PlatformSkillCatalogItem]] = {"keeper": [], "scout": []}
+    for target_role in ("keeper", "scout"):
+        for skill_name in names:
+            try:
+                meta = registry.get_for_agent_role(skill_name, agent_role=target_role)
+            except NotFoundError:
+                continue
+            catalog[target_role].append(
+                PlatformSkillCatalogItem(
+                    skill_name=meta.name,
+                    version=meta.version,
+                    description=meta.description,
+                    source=cast(Literal["builtin", "project-local"], meta.provenance),
+                )
+            )
+        catalog[target_role].sort(key=lambda item: item.skill_name)
+    return PlatformSkillGrantCatalog(keeper=catalog["keeper"], scout=catalog["scout"])
+
+
+async def _get_pm_skill_grant_user(session: AsyncSession, *, username: str) -> PlatformAuthorizedUser:
+    result = await session.execute(select(PlatformAuthorizedUser).where(PlatformAuthorizedUser.username == username))
+    user = result.scalars().first()
+    if user is None:
+        raise HTTPException(status_code=404, detail=f"PM user not found: {username}")
+    if user.role != "pm":
+        raise HTTPException(status_code=400, detail="Skill governance grants can only target PM users")
+    return user
+
+
+def _serialize_skill_user_policy_diff(
+    policy: PlatformSkillUserPolicyInfo,
+    *,
+    updated_by: str,
+) -> str:
+    payload = {
+        "scope": "platform_skill_user_grants",
+        "operator_user_id": policy.operator_user_id,
+        "install_grants": policy.install_grants.model_dump(mode="json"),
+        "updated_by": updated_by,
+    }
+    return json.dumps(payload, sort_keys=True)
+
+
+async def _get_skill_user_grant(
+    session: AsyncSession,
+    *,
+    operator_user_id: str,
+    target_agent_role: _TargetAgentRole,
+) -> PlatformSkillUserGrant | None:
+    result = await session.execute(
+        select(PlatformSkillUserGrant).where(
+            PlatformSkillUserGrant.operator_user_id == operator_user_id,
+            PlatformSkillUserGrant.target_agent_role == target_agent_role,
+        )
+    )
+    return result.scalars().first()
+
+
+async def _build_skill_user_policy(
+    session: AsyncSession,
+    *,
+    operator_user_id: str,
+) -> PlatformSkillUserPolicyInfo:
+    keeper = await _get_skill_user_grant(session, operator_user_id=operator_user_id, target_agent_role="keeper")
+    scout = await _get_skill_user_grant(session, operator_user_id=operator_user_id, target_agent_role="scout")
+    return PlatformSkillUserPolicyInfo(
+        operator_user_id=operator_user_id,
+        install_grants=PlatformSkillUserGrantMatrix(
+            keeper=_skill_grant_from_row(keeper),
+            scout=_skill_grant_from_row(scout),
+        ),
+        catalog=_build_platform_skill_catalog(),
+    )
+
+
+async def _upsert_skill_user_grant(
+    session: AsyncSession,
+    *,
+    operator_user_id: str,
+    target_agent_role: _TargetAgentRole,
+    grant: PlatformSkillGrantInfo,
+    updated_by: str,
+) -> None:
+    row = await _get_skill_user_grant(
+        session,
+        operator_user_id=operator_user_id,
+        target_agent_role=target_agent_role,
+    )
+    if row is None:
+        session.add(
+            PlatformSkillUserGrant(
+                operator_user_id=operator_user_id,
+                target_agent_role=target_agent_role,
+                allow_any=grant.allow_any,
+                allow_override=grant.allow_override,
+                allowed_skills=_normalize_allowed_skill_names(grant.allowed_skills),
+                updated_by=updated_by,
+            )
+        )
+        return
+    row.allow_any = grant.allow_any
+    row.allow_override = grant.allow_override
+    row.allowed_skills = _normalize_allowed_skill_names(grant.allowed_skills)
+    row.updated_at = datetime.now(UTC).replace(tzinfo=None, microsecond=0)
+    row.updated_by = updated_by
 
 
 # Dependency injection placeholders (will be set by app.py)
@@ -855,6 +1041,59 @@ async def list_users(
     users = result.scalars().all()
 
     return [_serialize_authorized_user(user) for user in users]
+
+
+@router.get("/skill-governance/users/{username}", response_model=PlatformSkillUserPolicyInfo)
+async def get_skill_user_policy(
+    username: str,
+    _admin: dict = Depends(require_admin),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Return platform skill grants for one PM user account."""
+    normalized_username = username.strip()
+    await _get_pm_skill_grant_user(session, username=normalized_username)
+    return await _build_skill_user_policy(session, operator_user_id=normalized_username)
+
+
+@router.put("/skill-governance/users/{username}", response_model=PlatformSkillUserPolicyInfo)
+async def update_skill_user_policy(
+    username: str,
+    request: PlatformSkillUserPolicyUpdateRequest,
+    admin: dict = Depends(require_admin),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Replace platform skill grants for one PM user account."""
+    normalized_username = username.strip()
+    await _get_pm_skill_grant_user(session, username=normalized_username)
+    normalized_grants = _normalize_skill_user_grant_matrix(request.install_grants)
+    for target_role in ("keeper", "scout"):
+        await _upsert_skill_user_grant(
+            session,
+            operator_user_id=normalized_username,
+            target_agent_role=target_role,
+            grant=getattr(normalized_grants, target_role),
+            updated_by=admin["user_id"],
+        )
+
+    policy = PlatformSkillUserPolicyInfo(
+        operator_user_id=normalized_username,
+        install_grants=normalized_grants,
+        catalog=_build_platform_skill_catalog(),
+    )
+    session.add(
+        AgentChange(
+            project_id=None,
+            agent_id="gateway:admin-skill-governance",
+            change_type="config_update",
+            description=f"Updated skill governance grants for PM user {normalized_username}",
+            diff_content=_serialize_skill_user_policy_diff(policy, updated_by=admin["user_id"]),
+            triggered_by="system",
+            approved_by=admin["user_id"],
+            status="applied",
+        )
+    )
+    await session.commit()
+    return policy
 
 
 @router.post("/users", response_model=AddUserResponse)

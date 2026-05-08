@@ -190,6 +190,23 @@ def _make_group(id: str = "gc_group1", name: str = "Group 1", group_type: str = 
     return g
 
 
+def _make_platform_skill_user_grant(
+    *,
+    operator_user_id: str = "ou_pm1",
+    target_agent_role: str = "keeper",
+    allow_any: bool = False,
+    allow_override: bool = False,
+    allowed_skills: list[str] | None = None,
+):
+    row = MagicMock()
+    row.operator_user_id = operator_user_id
+    row.target_agent_role = target_agent_role
+    row.allow_any = allow_any
+    row.allow_override = allow_override
+    row.allowed_skills = allowed_skills or []
+    return row
+
+
 def _make_change(
     id: int = 1,
     project_id: str = "proj1",
@@ -3139,22 +3156,7 @@ async def test_list_project_skill_catalog_applies_actor_grants_and_role_compatib
     project = _make_project(pm_user_id="ou_pm1")
     project_dir = tmp_path / "proj1"
     project_dir.mkdir(parents=True)
-    (project_dir / "config.yaml").write_text(
-        """
-project:
-  id: proj1
-skill_policy:
-  install_grants:
-    pm:
-      keeper:
-        allow_any: false
-        allow_override: false
-        allowed_skills:
-          - keeper-planner
-""".strip()
-        + "\n",
-        encoding="utf-8",
-    )
+    (project_dir / "config.yaml").write_text("project:\n  id: proj1\n", encoding="utf-8")
 
     keeper_skill = project_dir / "skills" / "promoted" / "keeper-planner"
     (keeper_skill / "scripts").mkdir(parents=True)
@@ -3184,7 +3186,13 @@ skill_policy:
     (admin_only_keeper_skill / "scripts" / "run.py").write_text("print('ok')\n", encoding="utf-8")
 
     session = AsyncMock()
-    session.execute.return_value = _scalar_result([project])
+    session.execute.return_value = _scalar_result([
+        _make_platform_skill_user_grant(
+            operator_user_id="ou_pm1",
+            target_agent_role="keeper",
+            allowed_skills=["keeper-planner"],
+        )
+    ])
 
     app = FastAPI()
     app.include_router(router)
@@ -3193,8 +3201,16 @@ skill_policy:
     app.dependency_overrides[get_db_session] = _async_gen(session)
     app.dependency_overrides[get_workspace] = lambda: tmp_path
 
-    client = TestClient(app)
-    resp = client.get("/api/projects/proj1/skills/catalog", params={"actor_role": "pm", "target_agent_role": "keeper"})
+    with patch.object(projects_api, "_get_project_for_user", AsyncMock(return_value=project)):
+        client = TestClient(app)
+        resp = client.get(
+            "/api/projects/proj1/skills/catalog",
+            params={"actor_role": "pm", "target_agent_role": "keeper"},
+        )
+        spoof_resp = client.get(
+            "/api/projects/proj1/skills/catalog",
+            params={"actor_role": "admin", "target_agent_role": "keeper"},
+        )
 
     assert resp.status_code == 200
     body = resp.json()
@@ -3203,10 +3219,6 @@ skill_policy:
     assert body["items"][0]["skill_name"] == "keeper-planner"
     assert body["items"][0]["source"] == "project-local"
 
-    spoof_resp = client.get(
-        "/api/projects/proj1/skills/catalog",
-        params={"actor_role": "admin", "target_agent_role": "keeper"},
-    )
     assert spoof_resp.status_code == 200
     spoof_body = spoof_resp.json()
     assert spoof_body["actor_role"] == "pm"
@@ -3368,6 +3380,7 @@ def test_update_project_skill_policy_requires_admin(tmp_path: Path):
     session = AsyncMock()
     session.add = MagicMock()
     session.commit = AsyncMock()
+    session.execute.return_value = _scalar_result([])
 
     app = FastAPI()
     app.include_router(router)
@@ -3401,6 +3414,7 @@ def test_update_project_skill_policy_writes_config_and_audits(tmp_path: Path):
     session = AsyncMock()
     session.add = MagicMock()
     session.commit = AsyncMock()
+    session.execute.return_value = _scalar_result([])
 
     app = FastAPI()
     app.include_router(router)
@@ -3455,6 +3469,7 @@ def test_install_project_skill_installs_keeper_assignment(tmp_path: Path):
     session = AsyncMock()
     session.add = MagicMock()
     session.commit = AsyncMock()
+    session.execute.return_value = _scalar_result([])
 
     app = FastAPI()
     app.include_router(router)
@@ -3503,29 +3518,13 @@ def test_install_project_skill_installs_keeper_assignment(tmp_path: Path):
     assert audit_row.triggered_by == "admin"
 
 
-def test_pm_installs_keeper_skill_when_admin_policy_grants_access(tmp_path: Path):
+def test_pm_installs_keeper_skill_when_admin_user_grant_allows_access(tmp_path: Path):
     import yaml
 
     project_dir = tmp_path / "proj1"
     project_dir.mkdir(parents=True)
     (project_dir / "config.yaml").write_text(
-        yaml.dump(
-            {
-                "project": {"id": "proj1", "name": "Project 1"},
-                "skill_policy": {
-                    "install_grants": {
-                        "pm": {
-                            "keeper": {
-                                "allow_any": False,
-                                "allow_override": False,
-                                "allowed_skills": ["project-planner"],
-                            }
-                        }
-                    }
-                },
-            },
-            sort_keys=False,
-        ),
+        yaml.dump({"project": {"id": "proj1", "name": "Project 1"}}, sort_keys=False),
         encoding="utf-8",
     )
     _write_skill(
@@ -3540,6 +3539,13 @@ def test_pm_installs_keeper_skill_when_admin_policy_grants_access(tmp_path: Path
     session = AsyncMock()
     session.add = MagicMock()
     session.commit = AsyncMock()
+    session.execute.return_value = _scalar_result([
+        _make_platform_skill_user_grant(
+            operator_user_id="ou_pm1",
+            target_agent_role="keeper",
+            allowed_skills=["project-planner"],
+        )
+    ])
 
     app = FastAPI()
     app.include_router(router)
@@ -3719,6 +3725,7 @@ def test_pm_direct_skill_install_route_requires_extension_flow(tmp_path: Path):
     session = AsyncMock()
     session.add = MagicMock()
     session.commit = AsyncMock()
+    session.execute.return_value = _scalar_result([])
 
     app = FastAPI()
     app.include_router(router)
@@ -3843,6 +3850,7 @@ def test_pm_direct_skill_upgrade_route_requires_extension_flow(tmp_path: Path):
     session = AsyncMock()
     session.add = MagicMock()
     session.commit = AsyncMock()
+    session.execute.return_value = _scalar_result([])
 
     app = FastAPI()
     app.include_router(router)
@@ -4048,6 +4056,7 @@ def test_pm_direct_skill_remove_route_requires_extension_flow(tmp_path: Path):
     session = AsyncMock()
     session.add = MagicMock()
     session.commit = AsyncMock()
+    session.execute.return_value = _scalar_result([])
 
     app = FastAPI()
     app.include_router(router)

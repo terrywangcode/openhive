@@ -1386,6 +1386,39 @@ export interface ProjectSkillInstallGrantInfo {
   allowed_skills?: string[];
 }
 
+export interface PlatformSkillGrantInfo {
+  allow_any: boolean;
+  allow_override: boolean;
+  allowed_skills?: string[];
+}
+
+export interface PlatformSkillCatalogItem {
+  description: string;
+  skill_name: string;
+  source: "builtin" | "project-local";
+  version: string;
+}
+
+export interface PlatformSkillGrantCatalog {
+  keeper?: PlatformSkillCatalogItem[];
+  scout?: PlatformSkillCatalogItem[];
+}
+
+export interface PlatformSkillUserGrantMatrix {
+  keeper: PlatformSkillGrantInfo;
+  scout: PlatformSkillGrantInfo;
+}
+
+export interface PlatformSkillUserPolicyInfo {
+  catalog?: PlatformSkillGrantCatalog;
+  install_grants: PlatformSkillUserGrantMatrix;
+  operator_user_id: string;
+}
+
+export interface PlatformSkillUserPolicyUpdateRequest {
+  install_grants: PlatformSkillUserGrantMatrix;
+}
+
 export interface ProjectSkillInstallGrantMatrix {
   admin: ProjectSkillActorGrantInfo;
   pm: ProjectSkillActorGrantInfo;
@@ -2375,6 +2408,12 @@ export interface components {
     PlatformExtensionGovernanceRecord: PlatformExtensionGovernanceRecord;
     PlatformExtensionVisibility: PlatformExtensionVisibility;
     PlatformHealth: PlatformHealth;
+    PlatformSkillCatalogItem: PlatformSkillCatalogItem;
+    PlatformSkillGrantCatalog: PlatformSkillGrantCatalog;
+    PlatformSkillGrantInfo: PlatformSkillGrantInfo;
+    PlatformSkillUserGrantMatrix: PlatformSkillUserGrantMatrix;
+    PlatformSkillUserPolicyInfo: PlatformSkillUserPolicyInfo;
+    PlatformSkillUserPolicyUpdateRequest: PlatformSkillUserPolicyUpdateRequest;
     PostLocalChatRoomMessageRequest: PostLocalChatRoomMessageRequest;
     PostRunReviewCandidate: PostRunReviewCandidate;
     PostRunReviewCandidateDetailPayload: PostRunReviewCandidateDetailPayload;
@@ -2548,6 +2587,10 @@ export interface paths {
   };
   "/api/admin/platform/queen/status": {
     get: { responses: { 200: { content: { "application/json": QueenMonitorStatus } } } };
+  };
+  "/api/admin/skill-governance/users/{username}": {
+    get: { parameters: { path: { username: string } }; responses: { 200: { content: { "application/json": PlatformSkillUserPolicyInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+    put: { parameters: { path: { username: string } }; requestBody: { content: { "application/json": PlatformSkillUserPolicyUpdateRequest } }; responses: { 200: { content: { "application/json": PlatformSkillUserPolicyInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/api/admin/users": {
     get: { responses: { 200: { content: { "application/json": AuthorizedUser[] } } } };

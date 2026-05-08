@@ -40,6 +40,8 @@ import type {
   ProjectSkillUpgradeResponse,
   ProjectSkillPolicyInfo,
   ProjectSkillPolicyUpdateRequest,
+  PlatformSkillUserPolicyInfo,
+  PlatformSkillUserPolicyUpdateRequest,
   AddUserRequest,
   AddUserResponse,
   ActivateAccountRequest,
@@ -2499,6 +2501,24 @@ async function resolveE2eMock<T>(
     return cloneMock(mocks.mockSessionTokenUsage) as T;
   }
 
+  if (path.match(/^\/api\/admin\/skill-governance\/users\/[^/]+$/)) {
+    const username = decodeURIComponent(path.split("/")[5] ?? mocks.mockPlatformSkillUserPolicy.operator_user_id);
+    if (method === "PUT") {
+      const body = options?.body && typeof options.body === "string"
+        ? JSON.parse(options.body) as PlatformSkillUserPolicyUpdateRequest
+        : { install_grants: mocks.mockPlatformSkillUserPolicy.install_grants };
+      mocks.mockPlatformSkillUserPolicy = {
+        ...mocks.mockPlatformSkillUserPolicy,
+        operator_user_id: username,
+        install_grants: body.install_grants,
+      };
+    }
+    return {
+      ...mocks.mockPlatformSkillUserPolicy,
+      operator_user_id: username,
+    } as T;
+  }
+
   if (path === "/api/admin/users") {
     if (method === "GET") {
       return mocks.mockAdminUsers as T;
@@ -4059,6 +4079,20 @@ export const adminApi = {
 
   listUsers: (): Promise<AuthorizedUser[]> =>
     apiClient.GET("/api/admin/users"),
+
+  getSkillUserPolicy: (username: string): Promise<PlatformSkillUserPolicyInfo> =>
+    apiClient.GET("/api/admin/skill-governance/users/{username}", {
+      params: { path: { username } },
+    }),
+
+  updateSkillUserPolicy: (
+    username: string,
+    data: PlatformSkillUserPolicyUpdateRequest,
+  ): Promise<PlatformSkillUserPolicyInfo> =>
+    apiClient.PUT("/api/admin/skill-governance/users/{username}", {
+      params: { path: { username } },
+      body: data,
+    }),
 
   addUser: (data: AddUserRequest): Promise<AddUserResponse> =>
     apiClient.POST("/api/admin/users", { body: data }),

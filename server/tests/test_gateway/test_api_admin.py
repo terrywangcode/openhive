@@ -42,6 +42,25 @@ def _make_user(username: str = "ou_pm1", role: str = "pm"):
     return u
 
 
+def _make_skill_user_grant(
+    *,
+    operator_user_id: str = "ou_pm1",
+    target_agent_role: str = "keeper",
+    allow_any: bool = False,
+    allow_override: bool = False,
+    allowed_skills: list[str] | None = None,
+):
+    row = MagicMock()
+    row.operator_user_id = operator_user_id
+    row.target_agent_role = target_agent_role
+    row.allow_any = allow_any
+    row.allow_override = allow_override
+    row.allowed_skills = allowed_skills or []
+    row.updated_by = "ou_admin"
+    row.updated_at = datetime(2026, 1, 1)
+    return row
+
+
 def _make_invite_code(
     code: str = "TESTCODE1234",
     created_by: str = "ou_admin",
@@ -257,6 +276,92 @@ def test_add_user_rejects_non_admin():
         json={"username": "ou_new", "password": "secret123", "role": "pm"},
     )
     assert resp.status_code == 403
+
+
+def test_get_skill_user_policy_returns_pm_user_grants():
+    app, session = _build_app(role="admin")
+    session.execute.side_effect = [
+        _scalar_result([_make_user(username="ou_pm1", role="pm")]),
+        _scalar_result([
+            _make_skill_user_grant(
+                operator_user_id="ou_pm1",
+                target_agent_role="keeper",
+                allowed_skills=["project-planner"],
+            )
+        ]),
+        _scalar_result([
+            _make_skill_user_grant(
+                operator_user_id="ou_pm1",
+                target_agent_role="scout",
+                allow_any=True,
+                allow_override=True,
+            )
+        ]),
+    ]
+
+    client = TestClient(app)
+    resp = client.get("/api/admin/skill-governance/users/ou_pm1")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["operator_user_id"] == "ou_pm1"
+    assert data["install_grants"]["keeper"]["allowed_skills"] == ["project-planner"]
+    assert data["install_grants"]["scout"]["allow_any"] is True
+    assert "catalog" in data
+
+
+def test_get_skill_user_policy_rejects_admin_target_user():
+    app, session = _build_app(role="admin")
+    session.execute.return_value = _scalar_result([_make_user(username="ou_admin2", role="admin")])
+
+    client = TestClient(app)
+    resp = client.get("/api/admin/skill-governance/users/ou_admin2")
+
+    assert resp.status_code == 400
+    assert "PM users" in resp.json()["detail"]
+
+
+def test_update_skill_user_policy_upserts_grants_and_audits():
+    app, session = _build_app(role="admin")
+    session.add = MagicMock()
+    session.commit = AsyncMock()
+    session.execute.side_effect = [
+        _scalar_result([_make_user(username="ou_pm1", role="pm")]),
+        _scalar_result([]),
+        _scalar_result([]),
+    ]
+
+    client = TestClient(app)
+    resp = client.put(
+        "/api/admin/skill-governance/users/ou_pm1",
+        json={
+            "install_grants": {
+                "keeper": {
+                    "allow_any": False,
+                    "allow_override": False,
+                    "allowed_skills": [" project-planner ", "project-planner"],
+                },
+                "scout": {
+                    "allow_any": True,
+                    "allow_override": True,
+                    "allowed_skills": [],
+                },
+            }
+        },
+    )
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["install_grants"]["keeper"]["allowed_skills"] == ["project-planner"]
+    assert data["install_grants"]["scout"]["allow_any"] is True
+    session.commit.assert_awaited_once()
+    added_rows = [call.args[0] for call in session.add.call_args_list]
+    assert sum(1 for row in added_rows if getattr(row, "target_agent_role", None) in {"keeper", "scout"}) == 2
+    audit_row = added_rows[-1]
+    assert audit_row.agent_id == "gateway:admin-skill-governance"
+    assert audit_row.project_id is None
+    assert audit_row.status == "applied"
+    assert "platform_skill_user_grants" in audit_row.diff_content
 
 
 def test_list_ai_models_returns_catalog():
