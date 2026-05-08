@@ -1187,6 +1187,49 @@ async def update_sandbox_run(
     return row
 
 
+async def update_sandbox_run_current_metadata(
+    session: AsyncSession,
+    row: SandboxRun,
+    *,
+    backend: str,
+    backend_run_id: str,
+    status: str,
+    execution_class: str,
+    command_argv: list[str],
+    workspace_path: str | None = None,
+    scratch_path: str | None = None,
+    artifact_root: str | None = None,
+    log_root: str | None = None,
+    pid: int | None = None,
+    result_path: str | None = None,
+    pid_path: str | None = None,
+    cancel_path: str | None = None,
+    last_heartbeat: datetime | None = None,
+    started_at: datetime | None = None,
+    finished_at: datetime | None = None,
+) -> SandboxRun:
+    """Replace the current runtime mapping for a resumed logical sandbox run."""
+    run_row = _as_sandbox_run_mutable_row(row)
+    row.backend = backend
+    row.backend_run_id = backend_run_id
+    run_row.status = status
+    row.execution_class = execution_class
+    row.workspace_path = workspace_path
+    row.scratch_path = scratch_path
+    row.artifact_root = artifact_root
+    row.log_root = log_root
+    run_row.pid = pid
+    row.command_argv = command_argv
+    row.result_path = result_path
+    row.pid_path = pid_path
+    row.cancel_path = cancel_path
+    run_row.last_heartbeat = last_heartbeat
+    row.started_at = started_at
+    run_row.finished_at = finished_at
+    await session.flush()
+    return row
+
+
 async def update_sandbox_run_attempt(
     session: AsyncSession,
     row: SandboxRunAttempt,

@@ -72,11 +72,13 @@ class InMemorySandboxStore:
     tasks: dict[str, SimpleNamespace] | None = None
     events: dict[str, list[SimpleNamespace]] | None = None
     sandbox_runs: dict[str, SimpleNamespace] | None = None
+    sandbox_attempts: dict[str, list[SimpleNamespace]] | None = None
 
     def __post_init__(self) -> None:
         self.tasks = {}
         self.events = {}
         self.sandbox_runs = {}
+        self.sandbox_attempts = {}
 
     async def create_dev_task(
         self,
@@ -220,8 +222,60 @@ class InMemorySandboxStore:
         self.sandbox_runs[task_id] = row
         return row
 
+    async def create_sandbox_run_attempt(
+        self,
+        _session,
+        *,
+        task_id: str,
+        project_id: str,
+        backend: str,
+        backend_run_id: str,
+        status: str,
+        execution_class: str,
+        command_argv: list[str],
+        workspace_path: str | None = None,
+        scratch_path: str | None = None,
+        artifact_root: str | None = None,
+        log_root: str | None = None,
+        pid: int | None = None,
+        result_path: str | None = None,
+        pid_path: str | None = None,
+        cancel_path: str | None = None,
+        last_heartbeat: datetime | None = None,
+        started_at: datetime | None = None,
+    ) -> SimpleNamespace:
+        attempts = self.sandbox_attempts.setdefault(task_id, [])
+        row = SimpleNamespace(
+            task_id=task_id,
+            project_id=project_id,
+            attempt_no=len(attempts) + 1,
+            backend=backend,
+            backend_run_id=backend_run_id,
+            status=status,
+            execution_class=execution_class,
+            workspace_path=workspace_path,
+            scratch_path=scratch_path,
+            artifact_root=artifact_root,
+            log_root=log_root,
+            pid=pid,
+            command_argv=list(command_argv),
+            result_path=result_path,
+            pid_path=pid_path,
+            cancel_path=cancel_path,
+            last_heartbeat=last_heartbeat,
+            started_at=started_at,
+            finished_at=None,
+            created_at=_naive_utc_now(),
+        )
+        attempts.append(row)
+        return row
+
     async def get_sandbox_run(self, _session, *, task_id: str) -> SimpleNamespace | None:
         return self.sandbox_runs.get(task_id)
+
+    async def get_latest_sandbox_run_attempt(self, _session, *, task_id: str) -> SimpleNamespace | None:
+        attempts = self.sandbox_attempts.get(task_id) or []
+        return attempts[-1] if attempts else None
 
     async def update_sandbox_run(
         self,
@@ -241,6 +295,27 @@ class InMemorySandboxStore:
             row.last_heartbeat = last_heartbeat
         if finished_at is not None:
             row.finished_at = finished_at
+        return row
+
+    async def update_sandbox_run_current_metadata(
+        self,
+        _session,
+        row: SimpleNamespace,
+        **updates,
+    ) -> SimpleNamespace:
+        for key, value in updates.items():
+            setattr(row, key, value)
+        return row
+
+    async def update_sandbox_run_attempt(
+        self,
+        _session,
+        row: SimpleNamespace,
+        **updates,
+    ) -> SimpleNamespace:
+        for key, value in updates.items():
+            if value is not None:
+                setattr(row, key, value)
         return row
 
 
@@ -424,8 +499,16 @@ httpx.AsyncClient = _FakeAsyncClient
         )
     )
     stack.enter_context(patch("hive.sandbox.service.create_sandbox_run", store.create_sandbox_run))
+    stack.enter_context(patch("hive.sandbox.service.create_sandbox_run_attempt", store.create_sandbox_run_attempt))
     stack.enter_context(patch("hive.sandbox.service.get_sandbox_run", store.get_sandbox_run))
+    stack.enter_context(
+        patch("hive.sandbox.service.get_latest_sandbox_run_attempt", store.get_latest_sandbox_run_attempt)
+    )
     stack.enter_context(patch("hive.sandbox.service.update_sandbox_run", store.update_sandbox_run))
+    stack.enter_context(
+        patch("hive.sandbox.service.update_sandbox_run_current_metadata", store.update_sandbox_run_current_metadata)
+    )
+    stack.enter_context(patch("hive.sandbox.service.update_sandbox_run_attempt", store.update_sandbox_run_attempt))
     stack.enter_context(patch("hive.sandbox.service.flush_spans", AsyncMock()))
     if coding_backend_mode == "codex_cli":
         stack.enter_context(

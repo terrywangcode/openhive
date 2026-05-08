@@ -1667,6 +1667,106 @@ async def requeue_dev_task(
     return _serialize_task(task, event, runtime=await get_sandbox_run(session, task_id=task.id))
 
 
+@router.post("/dev-tasks/{task_id}/resume", response_model=DevTaskInfo)
+async def resume_dev_task(
+    task_id: str,
+    project_scope: str = Depends(_require_project_scope),
+    session: AsyncSession = Depends(get_db_session),
+    task_runtime: SandboxTaskRuntime = Depends(get_task_runtime),
+) -> DevTaskInfo:
+    """Resume a stale or failed dev task as a new attempt under the same task id."""
+    task = await get_dev_task(session, project_id=project_scope, task_id=task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Dev task not found")
+    task = _as_dev_task_row(task)
+    await _sync_task_status(
+        task=task,
+        project_scope=project_scope,
+        session=session,
+        task_runtime=task_runtime,
+    )
+    if task.status not in {"stale", "failed"}:
+        raise HTTPException(status_code=409, detail="Only stale or failed dev tasks can be resumed")
+    source_workspace_path = task.workspace_path if _workspace_path_exists(task.workspace_path) else None
+    if source_workspace_path is None:
+        raise HTTPException(status_code=409, detail="Current sandbox workspace is not available for resume")
+
+    execution_intent = _json_map(task.execution_intent or {})
+    execution_intent["resume_mode"] = "in_place"
+    execution_intent["resume_reason"] = str(task.status)
+    task.execution_intent = execution_intent
+    task.status = "queued"
+    task.started_at = None
+    task.finished_at = None
+    task.result_summary = "Resuming Work Run from the latest checkpoint."
+    task.patch_manifest = None
+    task.test_summary = None
+    resumed_event = await create_dev_task_event(
+        session,
+        task_id=task.id,
+        project_id=project_scope,
+        event_type="resumed",
+        payload=_build_event_payload(
+            task,
+            status="queued",
+            summary="Resuming Work Run from the latest checkpoint.",
+        ),
+    )
+    await session.commit()
+
+    task_spec = DevTaskSpec(
+        task_id=task.id,
+        project_id=task.project_id,
+        requested_by=task.requested_by,
+        requested_via_agent_id=task.requested_via_agent_id,
+        backend=task.backend,
+        task_type=task.task_type,
+        network_mode=task.network_mode,
+        workspace_path=task.workspace_path,
+        recipe_id=task.recipe_id,
+        execution_profile_id=task.execution_profile_id,
+        target_paths=list(task.target_paths),
+        prompt=task.prompt,
+        acceptance_criteria=list(task.acceptance_criteria),
+        execution_intent=execution_intent,
+        timeout_seconds=_runtime_budget_seconds_from_intent(execution_intent),
+        source_workspace_path=source_workspace_path,
+        requested_workspace_path=source_workspace_path,
+    )
+    try:
+        runtime_status = await task_runtime.resume_task(task_spec)
+    except Exception as exc:
+        task.status = "failed"
+        task.finished_at = _naive_utc_now()
+        task.result_summary = f"Failed to resume sandbox runtime: {exc}"
+        failed_event = await create_dev_task_event(
+            session,
+            task_id=task.id,
+            project_id=project_scope,
+            event_type="failed",
+            payload=_build_event_payload(task, status="failed", summary=task.result_summary, error=str(exc)),
+        )
+        await session.commit()
+        return _serialize_task(task, failed_event, runtime=await get_sandbox_run(session, task_id=task.id))
+
+    _apply_runtime_status(task, runtime_status)
+    event = await create_dev_task_event(
+        session,
+        task_id=task.id,
+        project_id=project_scope,
+        event_type=runtime_status.state,
+        payload=_build_event_payload(
+            task,
+            status=runtime_status.state,
+            backend_state=runtime_status.state,
+            summary=runtime_status.summary,
+            error=runtime_status.error,
+        ),
+    )
+    await session.commit()
+    return _serialize_task(task, event or resumed_event, runtime=await get_sandbox_run(session, task_id=task.id))
+
+
 @router.get("/dev-tasks/{task_id}/artifacts", response_model=list[DevTaskArtifactInfo])
 async def list_dev_task_artifacts(
     task_id: str,

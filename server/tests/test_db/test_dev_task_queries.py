@@ -21,6 +21,7 @@ from hive.db.queries import (
     list_sandbox_run_attempts,
     update_sandbox_run,
     update_sandbox_run_attempt,
+    update_sandbox_run_current_metadata,
 )
 
 
@@ -321,4 +322,33 @@ async def test_update_sandbox_run_attempt_metadata():
 
     assert attempt.status == "failed"
     assert attempt.pid == 456
+    db.flush.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_update_sandbox_run_current_metadata_replaces_runtime_mapping():
+    db = _make_session()
+    row = MagicMock()
+    row.status = "stale"
+    row.pid = 123
+
+    await update_sandbox_run_current_metadata(
+        db,
+        row,
+        backend="codex",
+        backend_run_id="run_resume",
+        status="running",
+        execution_class="sandbox_local",
+        command_argv=["codex", "exec"],
+        workspace_path="/sandbox/tasks/task_1/repo",
+        log_root="/sandbox/tasks/task_1/logs",
+        pid=456,
+        finished_at=None,
+    )
+
+    assert row.backend_run_id == "run_resume"
+    assert row.status == "running"
+    assert row.pid == 456
+    assert row.finished_at is None
+    assert row.command_argv == ["codex", "exec"]
     db.flush.assert_awaited_once()

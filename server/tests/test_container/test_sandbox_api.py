@@ -2373,6 +2373,65 @@ def test_requeue_dev_task_starts_new_task_from_stale_workspace(tmp_path: Path):
     assert task_spec.timeout_seconds == 7200
 
 
+def test_resume_dev_task_starts_new_attempt_in_place(tmp_path: Path):
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    source_repo = tmp_path / "task_1" / "repo"
+    source_repo.mkdir(parents=True)
+    task = _task_row(
+        id="task_1",
+        status="stale",
+        workspace_path=str(source_repo),
+        execution_intent={"runtime_budget_seconds": 7200},
+        patch_manifest={"changed_files": ["old.py"]},
+        test_summary={"summary": "old"},
+    )
+    resumed_event = _event_row(id=5, task_id="task_1", event_type="resumed", payload={"status": "queued"})
+    running_event = _event_row(id=6, task_id="task_1", event_type="running", payload={"status": "running"})
+    sandbox_run = MagicMock(
+        backend_run_id="run_resume",
+        status="running",
+        execution_class="sandbox_local",
+        pid=4242,
+        workspace_path=str(source_repo),
+        artifact_root="/sandbox/tasks/task_1/artifacts",
+        log_root="/sandbox/tasks/task_1/logs",
+        last_heartbeat=datetime(2026, 4, 2, 10, 2, 0),
+        started_at=datetime(2026, 4, 2, 10, 0, 5),
+        finished_at=None,
+    )
+    task_runtime = AsyncMock()
+    task_runtime.poll_task = AsyncMock(return_value=None)
+    task_runtime.resume_task = AsyncMock(
+        return_value=BackendStatus(task_id="task_1", backend="codex", state="running", summary="Resumed.")
+    )
+
+    with (
+        patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)),
+        patch("hive.container.sandbox_api.list_dev_task_events", AsyncMock(return_value=[])),
+        patch(
+            "hive.container.sandbox_api.create_dev_task_event",
+            AsyncMock(side_effect=[resumed_event, running_event]),
+        ),
+        patch("hive.container.sandbox_api.get_sandbox_run", AsyncMock(return_value=sandbox_run)),
+    ):
+        client = _client(session, task_runtime=task_runtime)
+        resp = client.post("/dev-tasks/task_1/resume", headers={"X-Project-Id": "proj_1"})
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["id"] == "task_1"
+    assert body["status"] == "running"
+    assert body["patch_manifest"] is None
+    assert task.execution_intent["resume_mode"] == "in_place"
+    assert task.execution_intent["resume_reason"] == "stale"
+    task_spec = task_runtime.resume_task.await_args.args[0]
+    assert task_spec.task_id == "task_1"
+    assert task_spec.source_workspace_path == str(source_repo)
+    assert task_spec.timeout_seconds == 7200
+    assert session.commit.await_count == 2
+
+
 def test_cancel_dev_task_rejects_terminal_task():
     session = AsyncMock()
     session.commit = AsyncMock()

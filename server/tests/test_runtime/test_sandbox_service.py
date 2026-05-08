@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from hive.container.dev_task_backends import DevTaskSpec
 from hive.sandbox.service import SandboxCommandService, SandboxServiceConfig
 from hive.sandbox.types import ArtifactRef, CommandResult, CommandSpec, SandboxProfile, SandboxTask
 from hive.tracing import set_trace_id
@@ -343,6 +344,72 @@ async def test_start_task_flushes_execution_class_observability(tmp_path: Path):
     assert spans[0].operation == "sandbox.task.start"
     assert spans[0].attributes["execution_class"] == "sandbox_networked"
     assert spans[0].attributes["persisted_output"] is True
+
+
+@pytest.mark.asyncio
+async def test_resume_task_uses_latest_checkpoint_and_persists_new_attempt(tmp_path: Path):
+    session = AsyncMock()
+    session.add = MagicMock()
+    checkpoint = MagicMock()
+    checkpoint.sequence_no = 2
+    checkpoint.phase = "validating"
+    checkpoint.phase_label = "Validating"
+    checkpoint.progress_percent = 70
+    checkpoint.payload = {"summary": "Tests are running"}
+    checkpoint.created_at = datetime(2026, 4, 3, 12, 0, 3)
+    task = SandboxTask(
+        task_id="task_1",
+        backend="local",
+        status="running",
+        run_id="run_resume",
+        pid=456,
+        workspace_path=str(tmp_path / "repo"),
+        scratch_path=str(tmp_path / "scratch"),
+        artifact_root=str(tmp_path / "artifacts"),
+        log_root=str(tmp_path / "logs"),
+        created_at=datetime(2026, 4, 3, 12, 10, 0),
+        updated_at=datetime(2026, 4, 3, 12, 10, 5),
+    )
+    backend = AsyncMock()
+    backend.create_task = AsyncMock(return_value=task)
+    service = SandboxCommandService(
+        session_factory=_session_factory(session),
+        backends={"codex": backend},
+    )
+    task_spec = DevTaskSpec(
+        task_id="task_1",
+        project_id="proj_1",
+        requested_by="pm_user",
+        requested_via_agent_id="keeper:proj_1",
+        backend="codex",
+        task_type="modify_skill",
+        network_mode="disabled",
+        workspace_path=str(tmp_path / "repo"),
+        target_paths=["server/hive/sandbox"],
+        prompt="Finish the implementation.",
+        acceptance_criteria=["Tests pass"],
+    )
+
+    with (
+        patch("hive.sandbox.service.get_sandbox_run", AsyncMock(return_value=_sandbox_row(str(tmp_path)))),
+        patch("hive.sandbox.service.list_dev_task_checkpoints", AsyncMock(return_value=[checkpoint])),
+        patch("hive.sandbox.service.update_sandbox_run_current_metadata", AsyncMock()) as update_current,
+        patch("hive.sandbox.service.create_sandbox_run_attempt", AsyncMock()) as create_attempt,
+        patch("hive.sandbox.service.flush_spans", AsyncMock()),
+    ):
+        status = await service.resume_task(task_spec)
+
+    assert status.task_id == "task_1"
+    assert status.state == "running"
+    command = backend.create_task.await_args.kwargs["command"]
+    assert "Resume this existing Work Run in place." in command.prompt_text
+    assert "Latest durable checkpoint:" in command.prompt_text
+    assert "Tests are running" in command.prompt_text
+    update_current.assert_awaited_once()
+    assert update_current.await_args.kwargs["backend_run_id"] == "run_resume"
+    assert update_current.await_args.kwargs["finished_at"] is None
+    create_attempt.assert_awaited_once()
+    assert create_attempt.await_args.kwargs["backend_run_id"] == "run_resume"
 
 
 def test_command_for_spec_builds_relay_helper_command_when_enabled(tmp_path: Path) -> None:
@@ -753,6 +820,7 @@ async def test_poll_task_marks_stale_when_heartbeat_expires() -> None:
 
     with (
         patch("hive.sandbox.service.get_sandbox_run", AsyncMock(return_value=row)),
+        patch("hive.sandbox.service.get_latest_sandbox_run_attempt", AsyncMock(return_value=None)),
         patch("hive.sandbox.service.update_sandbox_run", AsyncMock()) as update_run,
         patch("hive.sandbox.service.utc_now", return_value=datetime(2026, 4, 3, 12, 0, 0)),
     ):
@@ -777,6 +845,7 @@ async def test_refresh_heartbeat_persists_current_timestamp() -> None:
 
     with (
         patch("hive.sandbox.service.get_sandbox_run", AsyncMock(return_value=row)),
+        patch("hive.sandbox.service.get_latest_sandbox_run_attempt", AsyncMock(return_value=None)),
         patch("hive.sandbox.service.update_sandbox_run", AsyncMock()) as update_run,
         patch("hive.sandbox.service.utc_now", return_value=now),
     ):

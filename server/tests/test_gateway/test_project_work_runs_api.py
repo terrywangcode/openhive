@@ -176,6 +176,26 @@ def test_requeue_project_work_run_proxies_to_sandbox_requeue() -> None:
     )
 
 
+def test_resume_project_work_run_proxies_to_sandbox_resume() -> None:
+    client = TestClient(_make_app(), raise_server_exceptions=True)
+    sandbox_request = AsyncMock(return_value=_JsonResponse(_dev_task_payload(id="task_1", status="running")))
+
+    with (
+        patch("hive.gateway.api.projects._get_project_for_user", AsyncMock(return_value=_project())),
+        patch("hive.gateway.api.projects._sandbox_request", sandbox_request),
+    ):
+        response = client.post("/api/projects/proj1/work-runs/task_1/resume")
+
+    assert response.status_code == 200
+    assert response.json()["work_run_id"] == "task_1"
+    assert response.json()["review_status"] == "not_ready"
+    sandbox_request.assert_awaited_once_with(
+        "POST",
+        "/dev-tasks/task_1/resume",
+        project_id="proj1",
+    )
+
+
 def test_project_work_run_artifact_aliases_are_semantic() -> None:
     client = TestClient(_make_app(), raise_server_exceptions=True)
     sandbox_request = AsyncMock(

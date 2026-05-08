@@ -7,7 +7,7 @@ import os
 import sys
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal, Protocol, cast
@@ -20,9 +20,12 @@ from hive.db.queries import (
     create_dev_task_checkpoint,
     create_sandbox_run,
     create_sandbox_run_attempt,
+    get_latest_sandbox_run_attempt,
     get_sandbox_run,
     list_dev_task_checkpoints,
     update_sandbox_run,
+    update_sandbox_run_attempt,
+    update_sandbox_run_current_metadata,
 )
 from hive.sandbox.backends.base import SandboxBackend
 from hive.sandbox.backends.local import LocalSandboxBackend
@@ -220,6 +223,87 @@ class SandboxCommandService:
                 await session.commit()
             return self._status_from_task(task_spec.task_id, task_spec.backend, sandbox_task)
 
+    async def resume_task(self, task_spec: DevTaskSpec) -> BackendStatus:
+        """Start a new runtime attempt for an existing logical dev task."""
+        async with self._session_factory() as session:
+            row = await get_sandbox_run(session, task_id=task_spec.task_id)
+            if row is None:
+                raise ValueError(f"Sandbox task {task_spec.task_id!r} does not exist.")
+            checkpoints = await list_dev_task_checkpoints(
+                session,
+                project_id=str(row.project_id),
+                task_id=task_spec.task_id,
+            )
+
+        resume_spec = replace(
+            task_spec,
+            prompt=self._build_resume_prompt(task_spec=task_spec, checkpoints=checkpoints),
+        )
+        backend = self._backend_for_name(resume_spec.backend)
+        command = self._command_for_spec(resume_spec)
+        profile = self._policy_adapter.profile_for_task(resume_spec, command)
+        async with self._trace_scope(
+            operation="sandbox.task.resume",
+            task_id=resume_spec.task_id,
+            project_id=resume_spec.project_id,
+            backend=resume_spec.backend,
+            network_mode=resume_spec.network_mode,
+            execution_class=profile.execution_class,
+            persisted_output=True,
+            target_count=len(resume_spec.target_paths),
+        ):
+            sandbox_task = await backend.create_task(
+                project_id=resume_spec.project_id,
+                profile=profile,
+                command=command,
+            )
+            async with self._session_factory() as session:
+                row = await get_sandbox_run(session, task_id=resume_spec.task_id)
+                if row is None:
+                    raise ValueError(f"Sandbox task {resume_spec.task_id!r} does not exist.")
+                await update_sandbox_run_current_metadata(
+                    session,
+                    row,
+                    backend=resume_spec.backend,
+                    backend_run_id=sandbox_task.run_id or resume_spec.task_id,
+                    status=sandbox_task.status,
+                    workspace_path=sandbox_task.workspace_path,
+                    scratch_path=sandbox_task.scratch_path,
+                    artifact_root=sandbox_task.artifact_root,
+                    log_root=sandbox_task.log_root,
+                    execution_class=profile.execution_class,
+                    pid=sandbox_task.pid,
+                    command_argv=command.command,
+                    result_path=self._layout_result_path(resume_spec.task_id),
+                    pid_path=self._layout_pid_path(resume_spec.task_id),
+                    cancel_path=self._layout_cancel_path(resume_spec.task_id),
+                    last_heartbeat=sandbox_task.updated_at,
+                    started_at=sandbox_task.created_at,
+                    finished_at=None,
+                )
+                await create_sandbox_run_attempt(
+                    session,
+                    task_id=resume_spec.task_id,
+                    project_id=resume_spec.project_id,
+                    backend=resume_spec.backend,
+                    backend_run_id=sandbox_task.run_id or resume_spec.task_id,
+                    status=sandbox_task.status,
+                    workspace_path=sandbox_task.workspace_path,
+                    scratch_path=sandbox_task.scratch_path,
+                    artifact_root=sandbox_task.artifact_root,
+                    log_root=sandbox_task.log_root,
+                    execution_class=profile.execution_class,
+                    pid=sandbox_task.pid,
+                    command_argv=command.command,
+                    result_path=self._layout_result_path(resume_spec.task_id),
+                    pid_path=self._layout_pid_path(resume_spec.task_id),
+                    cancel_path=self._layout_cancel_path(resume_spec.task_id),
+                    last_heartbeat=sandbox_task.updated_at,
+                    started_at=sandbox_task.created_at,
+                )
+                await session.commit()
+            return self._status_from_task(resume_spec.task_id, resume_spec.backend, sandbox_task)
+
     async def poll_task(self, task_id: str) -> BackendStatus | None:
         async with self._trace_scope(operation="sandbox.task.poll", task_id=task_id):
             async with self._session_factory() as session:
@@ -251,6 +335,20 @@ class SandboxCommandService:
                         sandbox_task.updated_at if effective_state in {"completed", "failed", "cancelled"} else None
                     ),
                 )
+                attempt = await get_latest_sandbox_run_attempt(session, task_id=task_id)
+                if attempt is not None:
+                    await update_sandbox_run_attempt(
+                        session,
+                        attempt,
+                        status=effective_state,
+                        pid=sandbox_task.pid,
+                        last_heartbeat=sandbox_task.updated_at,
+                        finished_at=(
+                            sandbox_task.updated_at
+                            if effective_state in {"completed", "failed", "cancelled"}
+                            else None
+                        ),
+                    )
                 await session.commit()
                 return BackendStatus(
                     task_id=task_id,
@@ -374,6 +472,9 @@ class SandboxCommandService:
                 backend = self._backend_for_name(str(row.backend))
                 await backend.cancel_task(task_id)
                 await update_sandbox_run(session, row, status="cancelled", finished_at=utc_now())
+                attempt = await get_latest_sandbox_run_attempt(session, task_id=task_id)
+                if attempt is not None:
+                    await update_sandbox_run_attempt(session, attempt, status="cancelled", finished_at=utc_now())
                 await session.commit()
 
     async def refresh_heartbeat(self, task_id: str) -> None:
@@ -383,6 +484,9 @@ class SandboxCommandService:
                 if row is None:
                     return
                 await update_sandbox_run(session, row, last_heartbeat=utc_now())
+                attempt = await get_latest_sandbox_run_attempt(session, task_id=task_id)
+                if attempt is not None:
+                    await update_sandbox_run_attempt(session, attempt, last_heartbeat=utc_now())
                 await session.commit()
 
     @asynccontextmanager
@@ -593,6 +697,40 @@ class SandboxCommandService:
         exact_write_prompt = SandboxCommandService._build_exact_file_write_prompt(task_spec)
         if exact_write_prompt is not None:
             lines.extend(["", "Required action:", exact_write_prompt])
+        return "\n".join(lines)
+
+    @staticmethod
+    def _build_resume_prompt(*, task_spec: DevTaskSpec, checkpoints: list[object]) -> str:
+        lines = [
+            "Resume this existing Work Run in place.",
+            "Inspect the current workspace before editing and continue from the files already present.",
+            "Do not restart from scratch or discard previous work unless the current files are unusable.",
+        ]
+        if checkpoints:
+            latest = _as_dev_task_checkpoint_row(checkpoints[-1])
+            payload = _json_map(latest.payload or {})
+            summary = payload.get("summary")
+            lines.extend(
+                [
+                    "",
+                    "Latest durable checkpoint:",
+                    f"- phase: {latest.phase}",
+                    f"- phase_label: {latest.phase_label}",
+                ]
+            )
+            if latest.progress_percent is not None:
+                lines.append(f"- progress_percent: {latest.progress_percent}")
+            if isinstance(summary, str) and summary.strip():
+                lines.append(f"- summary: {summary.strip()}")
+        else:
+            lines.extend(
+                [
+                    "",
+                    "No durable checkpoint was published before recovery; infer the best continuation point "
+                    "from the workspace diff, logs, and artifacts.",
+                ]
+            )
+        lines.extend(["", "Original request:", str(task_spec.prompt)])
         return "\n".join(lines)
 
     @staticmethod

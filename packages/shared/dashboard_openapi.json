@@ -17756,6 +17756,58 @@
         ]
       }
     },
+    "/api/projects/{project_id}/dev-tasks/{task_id}/resume": {
+      "post": {
+        "description": "Resume one stale or failed sandbox task through the authenticated Gateway facade.",
+        "operationId": "resume_project_dev_task_api_projects__project_id__dev_tasks__task_id__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/packages__shared__api_types__DevTaskInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resume Project Dev Task",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/api/projects/{project_id}/dev-tasks/{task_id}/runtime-events": {
       "get": {
         "description": "List sandbox runtime events through the authenticated Gateway facade.",
@@ -22291,6 +22343,58 @@
         ]
       }
     },
+    "/api/projects/{project_id}/work-runs/{work_run_id}/resume": {
+      "post": {
+        "description": "Resume one stale or failed Work Run in place through the sandbox facade.",
+        "operationId": "resume_project_work_run_api_projects__project_id__work_runs__work_run_id__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "work_run_id",
+            "required": true,
+            "schema": {
+              "title": "Work Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkRunInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resume Project Work Run",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
     "/api/projects/{project_id}/work-runs/{work_run_id}/review": {
       "post": {
         "description": "Accept, reject, or request changes for one Work Run through the sandbox review facade.",
@@ -23022,6 +23126,65 @@
           }
         },
         "summary": "Requeue Dev Task",
+        "tags": [
+          "sandbox-dev-tasks"
+        ]
+      }
+    },
+    "/dev-tasks/{task_id}/resume": {
+      "post": {
+        "description": "Resume a stale or failed dev task as a new attempt under the same task id.",
+        "operationId": "resume_dev_task_dev_tasks__task_id__resume_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-project-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/hive__container__sandbox_api__DevTaskInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resume Dev Task",
         "tags": [
           "sandbox-dev-tasks"
         ]

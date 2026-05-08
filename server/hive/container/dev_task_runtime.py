@@ -18,6 +18,9 @@ class SandboxTaskRuntime:
     async def start_task(self, task_spec: DevTaskSpec) -> BackendStatus:
         return await self._service.start_task(task_spec)
 
+    async def resume_task(self, task_spec: DevTaskSpec) -> BackendStatus:
+        return await self._service.resume_task(task_spec)
+
     async def poll_task(self, task_id: str) -> BackendStatus | None:
         return await self._service.poll_task(task_id)
 

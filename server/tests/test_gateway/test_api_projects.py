@@ -706,6 +706,7 @@ def test_get_operational_action_settings_reflects_enabled_target_bindings(tmp_pa
             {"approved": True, "approved_by": "ou_pm1"},
         ),
         ("POST", "/api/projects/proj1/dev-tasks/task-1/cancel", None),
+        ("POST", "/api/projects/proj1/dev-tasks/task-1/resume", None),
         (
             "POST",
             "/api/projects/proj1/work-runs",
@@ -724,6 +725,7 @@ def test_get_operational_action_settings_reflects_enabled_target_bindings(tmp_pa
             {"action": "accept", "reviewed_by": "ou_pm1"},
         ),
         ("POST", "/api/projects/proj1/work-runs/task-1/cancel", None),
+        ("POST", "/api/projects/proj1/work-runs/task-1/resume", None),
         (
             "PUT",
             "/api/projects/proj1/ai-settings",
