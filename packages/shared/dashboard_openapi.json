@@ -3162,6 +3162,9 @@
             "title": "Backend",
             "type": "string"
           },
+          "execution_intent": {
+            "$ref": "#/components/schemas/JsonMap"
+          },
           "execution_profile_id": {
             "anyOf": [
               {
@@ -11891,6 +11894,9 @@
             "title": "Backend",
             "type": "string"
           },
+          "execution_intent": {
+            "$ref": "#/components/schemas/JsonMap"
+          },
           "execution_profile_id": {
             "anyOf": [
               {
@@ -12015,6 +12021,9 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "execution_intent": {
+            "$ref": "#/components/schemas/JsonMap"
           },
           "execution_profile_id": {
             "anyOf": [
@@ -12828,6 +12837,9 @@
             "title": "Created At",
             "type": "string"
           },
+          "execution_intent": {
+            "$ref": "#/components/schemas/JsonMap"
+          },
           "execution_profile_id": {
             "anyOf": [
               {
@@ -13198,6 +13210,9 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "execution_intent": {
+            "$ref": "#/components/schemas/JsonMap"
           },
           "execution_profile_id": {
             "anyOf": [
