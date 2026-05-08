@@ -249,6 +249,7 @@ class LocalSandboxBackend:
         self._workspace_manager.seed_repo_from_source(layout, command.source_workspace_path)
         self._workspace_manager.ensure_workspace_is_not_task_storage(layout)
         self._workspace_manager.ensure_paths_within_repo(layout, command.target_paths)
+        self._reset_attempt_artifacts(layout)
         self._snapshot_target_baseline(layout=layout, target_paths=command.target_paths)
         return layout
 
@@ -268,6 +269,14 @@ class LocalSandboxBackend:
             cancel_file=layout.command_cancel_file,
             timeout_file=layout.command_timeout_file,
         )
+
+    @staticmethod
+    def _reset_attempt_artifacts(layout: DevTaskWorkspaceLayout) -> None:
+        """Ensure a resumed attempt cannot reuse stale review artifacts."""
+        if layout.artifacts.exists():
+            shutil.rmtree(layout.artifacts)
+        layout.artifacts.mkdir(parents=True, exist_ok=True)
+        layout.manifest_file.write_text("[]\n", encoding="utf-8")
 
     @staticmethod
     def _read_pid(path: Path) -> int | None:

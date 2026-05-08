@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+from collections.abc import Callable
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -13,6 +14,7 @@ from types import SimpleNamespace
 from typing import Literal
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from hive.container.dev_task_backends import DevTaskSpec
 from hive.container.dev_task_runtime import SandboxTaskRuntime
 from hive.container.dev_task_workspace import DevTaskWorkspaceManager
 from hive.container.sandbox_api import create_app
@@ -20,6 +22,8 @@ from hive.sandbox.backends.local import LocalSandboxBackend
 from hive.sandbox.local_command_service import SandboxLocalCommandService
 from hive.sandbox.service import SandboxCommandService
 from hive.sandbox.types import CommandSpec
+
+CommandFactory = Callable[[DevTaskSpec], CommandSpec]
 
 
 def _naive_utc_now() -> datetime:
@@ -71,12 +75,14 @@ class InMemorySandboxStore:
     event_counter: int = 0
     tasks: dict[str, SimpleNamespace] | None = None
     events: dict[str, list[SimpleNamespace]] | None = None
+    checkpoints: dict[str, list[SimpleNamespace]] | None = None
     sandbox_runs: dict[str, SimpleNamespace] | None = None
     sandbox_attempts: dict[str, list[SimpleNamespace]] | None = None
 
     def __post_init__(self) -> None:
         self.tasks = {}
         self.events = {}
+        self.checkpoints = {}
         self.sandbox_runs = {}
         self.sandbox_attempts = {}
 
@@ -159,6 +165,44 @@ class InMemorySandboxStore:
         if task is None or task.project_id != project_id:
             return []
         return list(self.events.get(task_id, []))
+
+    async def create_dev_task_checkpoint(
+        self,
+        _session,
+        *,
+        task_id: str,
+        project_id: str,
+        phase: str,
+        phase_label: str,
+        progress_percent: int | None = None,
+        payload=None,
+    ) -> SimpleNamespace:
+        rows = self.checkpoints.setdefault(task_id, [])
+        checkpoint = SimpleNamespace(
+            id=len(rows) + 1,
+            task_id=task_id,
+            project_id=project_id,
+            sequence_no=len(rows) + 1,
+            phase=phase,
+            phase_label=phase_label,
+            progress_percent=progress_percent,
+            payload=dict(payload or {}),
+            created_at=_naive_utc_now(),
+        )
+        rows.append(checkpoint)
+        return checkpoint
+
+    async def list_dev_task_checkpoints(
+        self,
+        _session,
+        *,
+        project_id: str,
+        task_id: str,
+    ) -> list[SimpleNamespace]:
+        task = self.tasks.get(task_id)
+        if task is None or task.project_id != project_id:
+            return []
+        return list(self.checkpoints.get(task_id, []))
 
     async def list_dev_tasks(
         self,
@@ -319,7 +363,7 @@ class InMemorySandboxStore:
         return row
 
 
-def _command_spec_for_task(*, task_spec, updated_text: str) -> CommandSpec:
+def _command_spec_for_task(*, task_spec: DevTaskSpec, updated_text: str) -> CommandSpec:
     target_path = task_spec.target_paths[0] if task_spec.target_paths else "tracked.txt"
     script = "\n".join(
         [
@@ -367,6 +411,7 @@ def real_sandbox_harness(
     initial_text: str = "before\n",
     updated_text: str = "after\n",
     coding_backend_mode: Literal["codex_cli", "relay_helper"] = "codex_cli",
+    command_factory: CommandFactory | None = None,
 ) -> SandboxHarness:
     repo = tmp_path / "repo"
     init_git_repo(repo, tracked_file=tracked_file, content=initial_text)
@@ -486,6 +531,8 @@ httpx.AsyncClient = _FakeAsyncClient
     stack.enter_context(patch("hive.container.sandbox_api.get_dev_task", store.get_dev_task))
     stack.enter_context(patch("hive.container.sandbox_api.list_dev_tasks", store.list_dev_tasks))
     stack.enter_context(patch("hive.container.sandbox_api.list_dev_task_events", store.list_dev_task_events))
+    stack.enter_context(patch("hive.sandbox.service.create_dev_task_checkpoint", store.create_dev_task_checkpoint))
+    stack.enter_context(patch("hive.sandbox.service.list_dev_task_checkpoints", store.list_dev_task_checkpoints))
     stack.enter_context(
         patch(
             "hive.container.sandbox_api._default_workspace_repo_path",
@@ -511,10 +558,13 @@ httpx.AsyncClient = _FakeAsyncClient
     stack.enter_context(patch("hive.sandbox.service.update_sandbox_run_attempt", store.update_sandbox_run_attempt))
     stack.enter_context(patch("hive.sandbox.service.flush_spans", AsyncMock()))
     if coding_backend_mode == "codex_cli":
+        factory = command_factory or (
+            lambda task_spec: _command_spec_for_task(task_spec=task_spec, updated_text=updated_text)
+        )
         stack.enter_context(
             patch(
                 "hive.sandbox.service.SandboxCommandService._command_for_spec",
-                new=lambda self, task_spec: _command_spec_for_task(task_spec=task_spec, updated_text=updated_text),
+                new=lambda self, task_spec: factory(task_spec),
             )
         )
     else:

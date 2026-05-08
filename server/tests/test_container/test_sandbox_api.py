@@ -15,11 +15,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 from fastapi.testclient import TestClient
 
-from hive.container.dev_task_backends import BackendArtifact, BackendStatus
+from hive.container.dev_task_backends import BackendArtifact, BackendStatus, DevTaskSpec
 from hive.container.dev_task_workspace import DevTaskWorkspaceManager
 from hive.container.sandbox_api import WorkspaceApplyRelayConfig, _apply_patch_via_workspace_relay, create_app
 from hive.db.queries import CapabilityBundleAssignmentRecord, ExtensionAssignmentRecord
-from hive.sandbox.types import ArtifactRef, RuntimeEvent, SandboxTask
+from hive.sandbox.types import ArtifactRef, CommandSpec, RuntimeEvent, SandboxTask
 from tests.sandbox_harness import real_sandbox_harness
 
 
@@ -2920,3 +2920,129 @@ def test_real_dev_task_lifecycle_reaches_awaiting_approval_and_applies_patch(tmp
         assert approved_payload["latest_event"]["event_type"] == "applied"
         assert harness.repo.joinpath("tracked.txt").read_text(encoding="utf-8") == "after\n"
         harness.session.commit.assert_awaited()
+
+
+def test_real_dev_task_resume_recovers_stale_work_run_in_place(tmp_path: Path):
+    attempt_marker = tmp_path / "attempt.txt"
+
+    def command_factory(task_spec: DevTaskSpec) -> CommandSpec:
+        target_path = task_spec.target_paths[0] if task_spec.target_paths else "tracked.txt"
+        script = "\n".join(
+            [
+                "from pathlib import Path",
+                f"marker = Path({str(attempt_marker)!r})",
+                "attempt = int(marker.read_text(encoding='utf-8')) + 1 if marker.exists() else 1",
+                "marker.write_text(str(attempt), encoding='utf-8')",
+                f"path = Path({target_path!r})",
+                "path.parent.mkdir(parents=True, exist_ok=True)",
+                "text = 'first attempt\\n' if attempt == 1 else 'second attempt\\n'",
+                "path.write_text(text, encoding='utf-8')",
+                "print(f'attempt {attempt}: wrote {path.as_posix()}')",
+            ]
+        )
+        return CommandSpec(
+            task_id=task_spec.task_id,
+            command=["python3", "-c", script],
+            cwd=str(task_spec.workspace_path),
+            target_paths=list(task_spec.target_paths),
+            timeout_seconds=30,
+            source_workspace_path=task_spec.source_workspace_path,
+            requested_workspace_path=task_spec.requested_workspace_path,
+        )
+
+    with real_sandbox_harness(tmp_path, command_factory=command_factory) as harness:
+        client = TestClient(harness.app)
+
+        created = client.post(
+            "/dev-tasks",
+            headers={"X-Project-Id": "proj_1"},
+            json={
+                "project_id": "proj_1",
+                "requested_by": "pm_user",
+                "requested_via_agent_id": "keeper:proj_1",
+                "backend": "codex",
+                "task_type": "modify_project_asset",
+                "network_mode": "disabled",
+                "workspace_path": str(harness.repo),
+                "target_paths": ["tracked.txt"],
+                "prompt": "Update tracked.txt",
+                "acceptance_criteria": ["tracked.txt is updated"],
+            },
+        )
+        assert created.status_code == 201
+        task_id = created.json()["id"]
+
+        checkpoint = client.post(
+            f"/dev-tasks/{task_id}/checkpoints",
+            headers={"X-Project-Id": "proj_1"},
+            json={
+                "phase": "implement",
+                "phase_label": "Implementing change",
+                "progress_percent": 45,
+                "summary": "First attempt made progress before the worker went stale.",
+            },
+        )
+        assert checkpoint.status_code == 200
+        assert harness.store.checkpoints[task_id][0].phase == "implement"
+
+        first_payload = created.json()
+        for _ in range(80):
+            fetched = client.get(f"/dev-tasks/{task_id}", headers={"X-Project-Id": "proj_1"})
+            assert fetched.status_code == 200
+            first_payload = fetched.json()
+            if first_payload["status"] == "awaiting_approval":
+                break
+            sleep(0.05)
+        else:
+            raise AssertionError(f"Task {task_id} never produced first-attempt review artifacts")
+
+        first_patch_path = Path(first_payload["patch_manifest"]["patch_path"])
+        assert "+first attempt" in first_patch_path.read_text(encoding="utf-8")
+
+        task = harness.store.tasks[task_id]
+        task.status = "stale"
+        task.result_summary = "Worker heartbeat expired."
+        task.finished_at = datetime(2026, 4, 2, 10, 5, 0)
+
+        resumed = client.post(f"/dev-tasks/{task_id}/resume", headers={"X-Project-Id": "proj_1"})
+        assert resumed.status_code == 200
+        resumed_payload = resumed.json()
+        assert resumed_payload["id"] == task_id
+        assert resumed_payload["status"] == "running"
+        assert resumed_payload["patch_manifest"] is None
+        assert resumed_payload["latest_event"]["event_type"] == "running"
+
+        attempts = harness.store.sandbox_attempts[task_id]
+        assert [attempt.attempt_no for attempt in attempts] == [1, 2]
+        assert harness.store.sandbox_runs[task_id].backend_run_id == task_id
+        assert harness.store.events[task_id][-2].event_type == "resumed"
+
+        final_payload = resumed_payload
+        for _ in range(80):
+            fetched = client.get(f"/dev-tasks/{task_id}", headers={"X-Project-Id": "proj_1"})
+            assert fetched.status_code == 200
+            final_payload = fetched.json()
+            if final_payload["status"] == "awaiting_approval":
+                break
+            sleep(0.05)
+        else:
+            raise AssertionError(f"Task {task_id} never produced resumed-attempt review artifacts")
+
+        assert final_payload["id"] == task_id
+        assert final_payload["patch_manifest"]["changed_files"] == ["tracked.txt"]
+        resumed_patch_path = Path(final_payload["patch_manifest"]["patch_path"])
+        resumed_patch = resumed_patch_path.read_text(encoding="utf-8")
+        assert "+second attempt" in resumed_patch
+
+        runtime_events = client.get(
+            f"/dev-tasks/{task_id}/runtime-events",
+            headers={"X-Project-Id": "proj_1"},
+        )
+        assert runtime_events.status_code == 200
+        lifecycle_payloads = [
+            item["payload"]
+            for item in runtime_events.json()["items"]
+            if item["event_kind"] == "lifecycle"
+        ]
+        assert any(payload.get("phase") == "implement" for payload in lifecycle_payloads)
+        assert attempt_marker.read_text(encoding="utf-8") == "2"
