@@ -388,6 +388,29 @@ def test_command_for_spec_builds_relay_helper_command_when_enabled(tmp_path: Pat
     assert str(Path(__file__).resolve().parents[2]) in command.env["PYTHONPATH"]
 
 
+def test_direct_cli_prompt_includes_governed_research_policy() -> None:
+    task_spec = MagicMock(
+        target_paths=["deliverables/openclaw.pptx"],
+        acceptance_criteria=["Cite sources in speaker notes"],
+        prompt="Research OpenClaw and create a deck.",
+        execution_intent={
+            "requires_research": True,
+            "research_policy": {
+                "mode": "governed_web_research",
+                "allowed_domains": ["docs.openclaw.ai"],
+                "citation_required": True,
+            },
+        },
+    )
+
+    prompt = SandboxCommandService._build_direct_cli_prompt(task_spec)
+
+    assert "Research governance:" in prompt
+    assert "Fresh external research is allowed only through governed sandbox networking." in prompt
+    assert "Allowed research domains: docs.openclaw.ai." in prompt
+    assert "Cite the sources used in the generated artifact or review notes." in prompt
+
+
 def test_command_for_spec_uses_configured_codex_model_for_direct_cli(tmp_path: Path) -> None:
     task_spec = MagicMock(
         task_id="task_model_override",

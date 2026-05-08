@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal, Protocol, cast
+from urllib.parse import urlparse
 
 import httpx
 import structlog
@@ -63,6 +64,7 @@ from hive.sandbox.workspace_files import (
     WorkspaceSearchHit,
     WorkspaceWriteResult,
 )
+from hive.security.dev_task_network import load_allowlisted_domains
 
 logger = structlog.get_logger("hive.container.sandbox_api")
 
@@ -1062,20 +1064,162 @@ class _PreflightBlock:
     required_user_choices: list[str]
 
 
-def _preflight_dev_task(
-    request: DevTaskCreateRequest,
+def _normalize_domain_list(raw_value: object) -> list[str]:
+    raw_items = raw_value if isinstance(raw_value, list) else [raw_value]
+    domains: list[str] = []
+    seen: set[str] = set()
+    for raw_item in raw_items:
+        if not isinstance(raw_item, str):
+            continue
+        candidate = raw_item.strip().lower()
+        if not candidate:
+            continue
+        parsed = urlparse(candidate if "://" in candidate else f"https://{candidate}")
+        hostname = (parsed.hostname or "").strip().lower().rstrip(".")
+        if not hostname or hostname in seen:
+            continue
+        seen.add(hostname)
+        domains.append(hostname)
+    return domains
+
+
+def _domain_is_allowlisted(domain: str, allowlisted_domains: list[str]) -> bool:
+    return any(domain == allowed or domain.endswith(f".{allowed}") for allowed in allowlisted_domains)
+
+
+def _requested_research_domains(execution_intent: JsonMap) -> list[str]:
+    policy = execution_intent.get("research_policy")
+    candidates: list[str] = []
+    if isinstance(policy, Mapping):
+        candidates.extend(_normalize_domain_list(policy.get("allowed_domains")))
+        candidates.extend(_normalize_domain_list(policy.get("allowed_research_domains")))
+    candidates.extend(_normalize_domain_list(execution_intent.get("allowed_research_domains")))
+    deduped: list[str] = []
+    seen: set[str] = set()
+    for domain in candidates:
+        if domain not in seen:
+            seen.add(domain)
+            deduped.append(domain)
+    return deduped
+
+
+def _normalize_research_policy(
+    execution_intent: JsonMap,
     *,
+    network_mode: str,
     source_workspace_path: str | None,
+    workspace_archive_b64: str | None,
+    platform_allowlisted_domains: tuple[str, ...],
+) -> JsonMap | None:
+    if execution_intent.get("requires_research") is not True:
+        return None
+
+    has_source_material = bool(source_workspace_path or workspace_archive_b64)
+    platform_domains = _normalize_domain_list(list(platform_allowlisted_domains))
+    requested_domains = _requested_research_domains(execution_intent)
+    disallowed_domains = [
+        domain for domain in requested_domains if not _domain_is_allowlisted(domain, platform_domains)
+    ]
+    base_policy: JsonMap = {
+        "source_material_available": has_source_material,
+        "fresh_external_data_required": execution_intent.get("requires_fresh_external_data") is True,
+    }
+
+    if str(execution_intent.get("user_confirmed_fallback") or "") == "model_background_only":
+        return {
+            **base_policy,
+            "mode": "model_background_only",
+            "allowed_domains": [],
+            "citation_required": False,
+        }
+
+    if network_mode == "allowlisted":
+        if disallowed_domains:
+            return {
+                **base_policy,
+                "mode": "needs_input",
+                "block_reason": "research_domains_not_allowlisted",
+                "requested_domains": requested_domains,
+                "disallowed_domains": disallowed_domains,
+                "platform_allowlisted_domains": platform_domains,
+                "allowed_domains": [],
+                "citation_required": True,
+            }
+        allowed_domains = requested_domains or platform_domains
+        if allowed_domains:
+            return {
+                **base_policy,
+                "mode": "governed_web_research",
+                "allowed_domains": allowed_domains,
+                "citation_required": True,
+            }
+        return {
+            **base_policy,
+            "mode": "needs_input",
+            "block_reason": "missing_research_allowlist",
+            "allowed_domains": [],
+            "citation_required": True,
+        }
+
+    if has_source_material:
+        return {
+            **base_policy,
+            "mode": "provided_sources",
+            "allowed_domains": [],
+            "citation_required": True,
+        }
+
+    return {
+        **base_policy,
+        "mode": "needs_input",
+        "block_reason": "missing_research_source",
+        "allowed_domains": [],
+        "citation_required": True,
+    }
+
+
+def _preflight_dev_task(
+    execution_intent: JsonMap,
 ) -> _PreflightBlock | None:
-    execution_intent = _json_map(request.execution_intent)
     if execution_intent.get("requires_research") is not True:
         return None
     if str(execution_intent.get("user_confirmed_fallback") or "") == "model_background_only":
         return None
-    has_source_material = bool(source_workspace_path or request.workspace_archive_b64)
-    has_governed_research = request.network_mode == "allowlisted"
-    if has_source_material or has_governed_research:
+    research_policy = execution_intent.get("research_policy")
+    if not isinstance(research_policy, Mapping):
         return None
+    policy_mode = str(research_policy.get("mode") or "")
+    if policy_mode in {"provided_sources", "governed_web_research", "model_background_only"}:
+        return None
+    block_reason = str(research_policy.get("block_reason") or "missing_research_source")
+    if block_reason == "missing_research_allowlist":
+        return _PreflightBlock(
+            reason="missing_research_allowlist",
+            message=(
+                "This Work Run needs governed research, but no outbound research domains are allowlisted. "
+                "Provide source material, configure a sandbox research allowlist, or ask the agent to continue "
+                "with model-background knowledge only."
+            ),
+            required_user_choices=[
+                "provide_sources",
+                "configure_research_allowlist",
+                "use_model_background_only",
+            ],
+        )
+    if block_reason == "research_domains_not_allowlisted":
+        return _PreflightBlock(
+            reason="research_domains_not_allowlisted",
+            message=(
+                "This Work Run requested external research domains that are not in the sandbox allowlist. "
+                "Provide source material, request an allowlist update, or ask the agent to continue with "
+                "model-background knowledge only."
+            ),
+            required_user_choices=[
+                "provide_sources",
+                "request_allowlist_update",
+                "use_model_background_only",
+            ],
+        )
     return _PreflightBlock(
         reason="missing_research_source",
         message=(
@@ -1129,13 +1273,31 @@ def _normalize_phase_plan(raw_value: object) -> list[JsonMap]:
     return phases
 
 
-def _normalize_execution_intent_contract(execution_intent: Mapping[str, object] | JsonMap | None) -> JsonMap:
+def _normalize_execution_intent_contract(
+    execution_intent: Mapping[str, object] | JsonMap | None,
+    *,
+    network_mode: str,
+    source_workspace_path: str | None,
+    workspace_archive_b64: str | None,
+    platform_allowlisted_domains: tuple[str, ...],
+) -> JsonMap:
     normalized = _json_map(execution_intent)
     phase_plan = _normalize_phase_plan(normalized.get("phase_plan"))
     if phase_plan:
         normalized["phase_plan"] = phase_plan
     elif "phase_plan" in normalized:
         normalized.pop("phase_plan")
+    research_policy = _normalize_research_policy(
+        normalized,
+        network_mode=network_mode,
+        source_workspace_path=source_workspace_path,
+        workspace_archive_b64=workspace_archive_b64,
+        platform_allowlisted_domains=platform_allowlisted_domains,
+    )
+    if research_policy is not None:
+        normalized["research_policy"] = research_policy
+    elif "research_policy" in normalized:
+        normalized.pop("research_policy")
     return normalized
 
 
@@ -1154,7 +1316,6 @@ async def post_dev_task(
     """Create a queued dev task and its initial lifecycle event."""
     if request.project_id != project_scope:
         raise HTTPException(status_code=403, detail="Project scope mismatch")
-    execution_intent = _normalize_execution_intent_contract(request.execution_intent)
     source_workspace_path = request.workspace_path if _workspace_path_exists(request.workspace_path) else None
     if request.workspace_path and source_workspace_path is None and request.workspace_archive_b64 is None:
         raise HTTPException(
@@ -1164,6 +1325,13 @@ async def post_dev_task(
                 "Provide workspace_archive_b64 or use a sandbox-visible path."
             ),
         )
+    execution_intent = _normalize_execution_intent_contract(
+        request.execution_intent,
+        network_mode=request.network_mode,
+        source_workspace_path=source_workspace_path,
+        workspace_archive_b64=request.workspace_archive_b64,
+        platform_allowlisted_domains=load_allowlisted_domains(),
+    )
     recipe_selection = _resolve_recipe_selection(request)
 
     task = await create_dev_task(
@@ -1218,7 +1386,7 @@ async def post_dev_task(
         event_type="created",
         payload=_build_event_payload(task, status="queued"),
     )
-    preflight_block = _preflight_dev_task(request, source_workspace_path=source_workspace_path)
+    preflight_block = _preflight_dev_task(execution_intent)
     if preflight_block is not None:
         task.status = "failed"
         task.result_summary = preflight_block.message
@@ -1406,6 +1574,13 @@ async def requeue_dev_task(
     execution_intent = _json_map(source_task.execution_intent or {})
     execution_intent["requeued_from_task_id"] = source_task.id
     execution_intent["requeue_reason"] = str(source_task.status)
+    execution_intent = _normalize_execution_intent_contract(
+        execution_intent,
+        network_mode=source_task.network_mode,
+        source_workspace_path=source_workspace_path,
+        workspace_archive_b64=None,
+        platform_allowlisted_domains=load_allowlisted_domains(),
+    )
     task = await create_dev_task(
         session,
         project_id=source_task.project_id,

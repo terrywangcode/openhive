@@ -208,6 +208,11 @@ async def test_start_dev_task_declares_research_intent_for_research_presentation
         "governed_web_research",
         "model_background_only",
     ]
+    assert payload["execution_intent"]["research_policy"] == {
+        "mode": "auto",
+        "allowed_domains": [],
+        "citation_required": True,
+    }
 
 
 @pytest.mark.asyncio

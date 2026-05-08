@@ -541,6 +541,9 @@ class SandboxCommandService:
         if acceptance_criteria:
             lines.append("Acceptance criteria:")
             lines.extend(f"- {criterion}" for criterion in acceptance_criteria)
+        research_lines = SandboxCommandService._research_governance_prompt_lines(task_spec)
+        if research_lines:
+            lines.extend(["", "Research governance:", *research_lines])
         lines.extend(
             [
                 "",
@@ -552,6 +555,48 @@ class SandboxCommandService:
         if exact_write_prompt is not None:
             lines.extend(["", "Required action:", exact_write_prompt])
         return "\n".join(lines)
+
+    @staticmethod
+    def _research_governance_prompt_lines(task_spec: DevTaskSpec) -> list[str]:
+        execution_intent = getattr(task_spec, "execution_intent", {})
+        if not isinstance(execution_intent, Mapping):
+            return []
+        research_policy = execution_intent.get("research_policy")
+        if not isinstance(research_policy, Mapping):
+            return []
+        mode = str(research_policy.get("mode") or "").strip()
+        raw_domains = research_policy.get("allowed_domains")
+        allowed_domains: list[str] = []
+        if isinstance(raw_domains, list):
+            allowed_domains = [
+                str(domain).strip().lower()
+                for domain in raw_domains
+                if isinstance(domain, str) and domain.strip()
+            ]
+        if mode == "governed_web_research":
+            lines = [
+                "Fresh external research is allowed only through governed sandbox networking.",
+                "Do not call model vendor APIs directly; use the task's configured LLM path only.",
+                "Cite the sources used in the generated artifact or review notes.",
+            ]
+            if allowed_domains:
+                lines.append(f"Allowed research domains: {', '.join(allowed_domains)}.")
+            else:
+                lines.append("No research domains are available; stop and report the policy gap.")
+            return lines
+        if mode == "provided_sources":
+            return [
+                "Use the source material available in the workspace as the research basis.",
+                "Do not claim fresh external facts that are not supported by provided sources.",
+                "Cite local source files or notes in the generated artifact or review notes.",
+            ]
+        if mode == "model_background_only":
+            return [
+                "The user accepted model-background knowledge only.",
+                "Do not present claims as freshly researched or current unless they are "
+                "supported by workspace sources.",
+            ]
+        return []
 
     @staticmethod
     def _build_exact_file_write_prompt(task_spec: DevTaskSpec) -> str | None:

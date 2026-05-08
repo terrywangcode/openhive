@@ -480,8 +480,21 @@ describe("ProjectDevTasksPage", () => {
 
   it("cancels a running Work Run through the Work Run API", async () => {
     const user = userEvent.setup();
-    projectsApi.listWorkRuns.mockResolvedValue([runningTask]);
-    projectsApi.getWorkRun.mockResolvedValue(runningTask);
+    const governedRunningTask: WorkRunInfo = {
+      ...runningTask,
+      network_mode: "allowlisted",
+      execution_intent: {
+        ...runningTask.execution_intent,
+        research_policy: {
+          mode: "governed_web_research",
+          allowed_domains: ["docs.openclaw.ai"],
+          source_material_available: false,
+          citation_required: true,
+        },
+      },
+    };
+    projectsApi.listWorkRuns.mockResolvedValue([governedRunningTask]);
+    projectsApi.getWorkRun.mockResolvedValue(governedRunningTask);
     projectsApi.listWorkRunArtifacts.mockResolvedValue([]);
     projectsApi.getWorkRunArtifactContent.mockRejectedValue(new Error("no artifact"));
     projectsApi.listWorkRunRuntimeEvents.mockResolvedValue({
@@ -514,6 +527,10 @@ describe("ProjectDevTasksPage", () => {
     expect(screen.getByText("Planned phases")).toBeInTheDocument();
     expect(screen.getByText("Plan deck structure")).toBeInTheDocument();
     expect(screen.getByText("Validate deliverable")).toBeInTheDocument();
+    expect(screen.getByText("Research governance")).toBeInTheDocument();
+    expect(screen.getByText("Governed web research")).toBeInTheDocument();
+    expect(screen.getByText("docs.openclaw.ai")).toBeInTheDocument();
+    expect(screen.getByText("Citations required")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Cancel run" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Existing logs, progress events, and partial artifacts remain visible for diagnosis.")).toBeInTheDocument();

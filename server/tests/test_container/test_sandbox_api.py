@@ -363,6 +363,131 @@ def test_post_dev_task_blocks_declared_research_without_source_or_research_capab
     assert session.commit.await_count == 1
 
 
+def test_post_dev_task_normalizes_governed_research_policy_for_allowlisted_domains():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    task = _task_row(
+        task_type="build_presentation",
+        target_paths=["presentations/openclaw_research.pptx"],
+        execution_intent={"requires_research": True, "artifact_kind": "presentation"},
+    )
+    event = _event_row()
+    task_runtime = AsyncMock()
+    task_runtime.start_task = AsyncMock(
+        return_value=BackendStatus(task_id="task_1", backend="codex", state="running", summary="Codex started.")
+    )
+    task_runtime.poll_task = AsyncMock(return_value=None)
+    task_runtime.collect_artifacts = AsyncMock(return_value=[])
+
+    with (
+        patch("hive.container.sandbox_api.load_allowlisted_domains", return_value=("openclaw.ai", "docs.openclaw.ai")),
+        patch("hive.container.sandbox_api.create_dev_task", AsyncMock(return_value=task)) as create_task,
+        patch(
+            "hive.container.sandbox_api.create_dev_task_event",
+            AsyncMock(
+                side_effect=[
+                    event,
+                    _event_row(id=2, event_type="running", payload={"status": "running"}),
+                ]
+            ),
+        ),
+    ):
+        client = _client(session, task_runtime=task_runtime)
+        resp = client.post(
+            "/dev-tasks",
+            headers={"X-Project-Id": "proj_1"},
+            json={
+                "project_id": "proj_1",
+                "requested_by": "pm_user",
+                "requested_via_agent_id": "keeper:proj_1",
+                "backend": "codex",
+                "task_type": "build_presentation",
+                "network_mode": "allowlisted",
+                "recipe_id": "recipe.presentation_authoring",
+                "target_paths": ["presentations/openclaw_research.pptx"],
+                "prompt": "Research OpenClaw thoroughly and create a PowerPoint.",
+                "execution_intent": {
+                    "requires_research": True,
+                    "requires_fresh_external_data": True,
+                    "allowed_research_domains": ["https://docs.openclaw.ai/reference"],
+                },
+            },
+        )
+
+    assert resp.status_code == 201
+    research_policy = create_task.await_args.kwargs["execution_intent"]["research_policy"]
+    assert research_policy == {
+        "source_material_available": False,
+        "fresh_external_data_required": True,
+        "mode": "governed_web_research",
+        "allowed_domains": ["docs.openclaw.ai"],
+        "citation_required": True,
+    }
+    task_spec = task_runtime.start_task.await_args.args[0]
+    assert task_spec.execution_intent["research_policy"] == research_policy
+
+
+def test_post_dev_task_blocks_research_domains_outside_platform_allowlist():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    task = _task_row(
+        task_type="build_presentation",
+        target_paths=["presentations/openclaw_research.pptx"],
+        execution_intent={"requires_research": True, "artifact_kind": "presentation"},
+    )
+    event = _event_row()
+    failed_event = _event_row(
+        id=2,
+        event_type="failed",
+        payload={
+            "status": "failed",
+            "preflight_decision": "needs_input",
+            "preflight_reason": "research_domains_not_allowlisted",
+        },
+    )
+    task_runtime = AsyncMock()
+    task_runtime.start_task = AsyncMock()
+
+    with (
+        patch("hive.container.sandbox_api.load_allowlisted_domains", return_value=("openclaw.ai",)),
+        patch("hive.container.sandbox_api.create_dev_task", AsyncMock(return_value=task)) as create_task,
+        patch(
+            "hive.container.sandbox_api.create_dev_task_event",
+            AsyncMock(side_effect=[event, failed_event]),
+        ),
+    ):
+        client = _client(session, task_runtime=task_runtime)
+        resp = client.post(
+            "/dev-tasks",
+            headers={"X-Project-Id": "proj_1"},
+            json={
+                "project_id": "proj_1",
+                "requested_by": "pm_user",
+                "requested_via_agent_id": "keeper:proj_1",
+                "backend": "codex",
+                "task_type": "build_presentation",
+                "network_mode": "allowlisted",
+                "recipe_id": "recipe.presentation_authoring",
+                "target_paths": ["presentations/openclaw_research.pptx"],
+                "prompt": "Research OpenClaw thoroughly and create a PowerPoint.",
+                "execution_intent": {
+                    "requires_research": True,
+                    "requires_fresh_external_data": True,
+                    "research_policy": {"allowed_domains": ["competitor.example"]},
+                },
+            },
+        )
+
+    assert resp.status_code == 201
+    body = resp.json()
+    assert body["status"] == "failed"
+    assert body["latest_event"]["payload"]["preflight_reason"] == "research_domains_not_allowlisted"
+    assert create_task.await_args.kwargs["execution_intent"]["research_policy"]["disallowed_domains"] == [
+        "competitor.example"
+    ]
+    task_runtime.start_task.assert_not_called()
+
+
 def test_post_dev_task_uses_workspace_archive_when_workspace_path_is_unavailable(tmp_path: Path):
     session = AsyncMock()
     session.commit = AsyncMock()

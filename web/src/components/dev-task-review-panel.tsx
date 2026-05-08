@@ -41,6 +41,13 @@ type PhasePlanItem = {
   summary: string | null;
 };
 
+type ResearchPolicyInfo = {
+  mode: string;
+  allowedDomains: string[];
+  sourceMaterialAvailable: boolean;
+  citationRequired: boolean;
+};
+
 export function WorkRunReviewPanel({
   tasks,
   selectedTaskId,
@@ -89,6 +96,7 @@ export function WorkRunReviewPanel({
   const runtimeBudgetSeconds = getPositiveNumber(selectedTask.execution_intent, "runtime_budget_seconds");
   const checkpointIntervalSeconds = getPositiveNumber(selectedTask.execution_intent, "checkpoint_interval_seconds");
   const phasePlan = getPhasePlan(selectedTask.execution_intent);
+  const researchPolicy = getResearchPolicy(selectedTask.execution_intent);
 
   return (
     <div className="grid gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
@@ -195,7 +203,7 @@ export function WorkRunReviewPanel({
             />
           </div>
 
-          {runtimeBudgetSeconds > 0 || checkpointIntervalSeconds > 0 || phasePlan.length > 0 ? (
+          {runtimeBudgetSeconds > 0 || checkpointIntervalSeconds > 0 || phasePlan.length > 0 || researchPolicy ? (
             <div className="border-t border-[var(--border-subtle)] px-6 py-5">
               <Surface tone="muted" padding="compact" className="space-y-4 shadow-none">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -243,6 +251,34 @@ export function WorkRunReviewPanel({
                     </div>
                   </div>
                   ) : null}
+                {researchPolicy ? (
+                  <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
+                          {t("devTasks.panel.researchPolicy")}
+                        </div>
+                        <p className="mt-2 text-xs leading-5 text-[var(--text-secondary)]">
+                          {t("devTasks.panel.researchPolicyHint")}
+                        </p>
+                      </div>
+                      <Chip tone={researchPolicy.mode === "governed_web_research" ? "info" : "neutral"}>
+                        {formatResearchMode(researchPolicy.mode, t)}
+                      </Chip>
+                    </div>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {researchPolicy.sourceMaterialAvailable ? (
+                        <Chip tone="neutral">{t("devTasks.panel.sourceMaterialAvailable")}</Chip>
+                      ) : null}
+                      {researchPolicy.citationRequired ? (
+                        <Chip tone="warning">{t("devTasks.panel.citationsRequired")}</Chip>
+                      ) : null}
+                      {researchPolicy.allowedDomains.map((domain) => (
+                        <Chip key={domain} tone="info">{domain}</Chip>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
               </Surface>
             </div>
           ) : null}
@@ -763,7 +799,29 @@ function formatPreflightChoice(choice: string, t: ReturnType<typeof useDashboard
   if (choice === "use_model_background_only") {
     return t("devTasks.panel.preflightChoice.modelBackground");
   }
+  if (choice === "configure_research_allowlist") {
+    return t("devTasks.panel.preflightChoice.configureAllowlist");
+  }
+  if (choice === "request_allowlist_update") {
+    return t("devTasks.panel.preflightChoice.requestAllowlist");
+  }
   return choice.replaceAll("_", " ");
+}
+
+function formatResearchMode(mode: string, t: ReturnType<typeof useDashboardLanguage>["t"]): string {
+  if (mode === "governed_web_research") {
+    return t("devTasks.panel.researchMode.governed");
+  }
+  if (mode === "provided_sources") {
+    return t("devTasks.panel.researchMode.sources");
+  }
+  if (mode === "model_background_only") {
+    return t("devTasks.panel.researchMode.modelBackground");
+  }
+  if (mode === "needs_input") {
+    return t("devTasks.panel.researchMode.needsInput");
+  }
+  return mode.replaceAll("_", " ");
 }
 
 function formatDateTime(language: string, value: string): string {
@@ -843,6 +901,26 @@ function getPhasePlan(value: Record<string, unknown> | JsonMap | undefined | nul
     const summary = typeof record.summary === "string" && record.summary.length > 0 ? record.summary : null;
     return [{ phase, phaseLabel, progressPercent, summary }];
   });
+}
+
+function getResearchPolicy(value: Record<string, unknown> | JsonMap | undefined | null): ResearchPolicyInfo | null {
+  if (!value || !value.research_policy || typeof value.research_policy !== "object" || Array.isArray(value.research_policy)) {
+    return null;
+  }
+  const policy = value.research_policy as Record<string, unknown>;
+  const mode = typeof policy.mode === "string" && policy.mode.length > 0 ? policy.mode : "";
+  if (!mode) {
+    return null;
+  }
+  const allowedDomains = Array.isArray(policy.allowed_domains)
+    ? policy.allowed_domains.filter((entry): entry is string => typeof entry === "string" && entry.length > 0)
+    : [];
+  return {
+    mode,
+    allowedDomains,
+    sourceMaterialAvailable: policy.source_material_available === true,
+    citationRequired: policy.citation_required === true,
+  };
 }
 
 function isMonospaceReviewArtifact(artifact: DevTaskArtifactContent | null): boolean {

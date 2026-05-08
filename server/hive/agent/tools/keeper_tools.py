@@ -424,6 +424,11 @@ def _normalize_execution_intent(
         "runtime_budget_seconds": 3600,
         "checkpoint_interval_seconds": 300,
         "acceptable_fallbacks": ["provided_sources", "governed_web_research", "model_background_only"],
+        "research_policy": {
+            "mode": "auto",
+            "allowed_domains": [],
+            "citation_required": requires_research,
+        },
         "phase_plan": [dict(phase) for phase in _PRESENTATION_PHASE_PLAN],
     }
     normalized = {**defaults, **parsed_intent}
