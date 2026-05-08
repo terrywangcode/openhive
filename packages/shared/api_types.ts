@@ -534,6 +534,9 @@ export interface DevTaskLifecycleEventInfo {
 export interface DevTaskLifecycleEventPayload {
   backend: string;
   error?: string | null;
+  phase?: string | null;
+  phase_label?: string | null;
+  progress_percent?: number | null;
   status: "cancelled" | "completed" | "failed" | "queued" | "running" | "stale";
   summary?: string | null;
   terminal?: boolean;

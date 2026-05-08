@@ -9,7 +9,7 @@ import { Surface } from "@/components/ui/surface";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { useDashboardLanguage } from "@/lib/dashboard-language-provider";
 import { formatDashboardDate, formatDashboardDateTime } from "@/lib/dashboard-format";
-import { summarizeDevTaskRuntimeEvent } from "@/lib/dev-task-runtime-events";
+import { getDevTaskRuntimeEventProgress, summarizeDevTaskRuntimeEvent } from "@/lib/dev-task-runtime-events";
 import type {
   DevTaskRuntimeEventInfo,
   JsonMap,
@@ -299,19 +299,11 @@ export function WorkRunReviewPanel({
           <div className="space-y-3 p-6">
             {runtimeEvents.length > 0 ? (
               runtimeEvents.slice(-8).map((event) => (
-                <div
+                <RuntimeEventRow
                   key={`${event.event_kind}-${event.sequence_no}`}
-                  className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-4 py-3"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="text-sm font-medium text-[var(--text-primary)]">
-                      {summarizeDevTaskRuntimeEvent(event)}
-                    </div>
-                    <div className="font-mono text-[11px] text-[var(--text-tertiary)]">
-                      #{event.sequence_no} · {formatDateTime(language, event.created_at)}
-                    </div>
-                  </div>
-                </div>
+                  event={event}
+                  timestamp={formatDateTime(language, event.created_at)}
+                />
               ))
             ) : (
               <p className="text-sm text-[var(--text-secondary)]">{t("devTasks.panel.noRuntimeEvents")}</p>
@@ -389,6 +381,44 @@ export function WorkRunReviewPanel({
 }
 
 export const DevTaskReviewPanel = WorkRunReviewPanel;
+
+function RuntimeEventRow({
+  event,
+  timestamp,
+}: {
+  event: DevTaskRuntimeEventInfo;
+  timestamp: string;
+}) {
+  const progress = getDevTaskRuntimeEventProgress(event);
+  return (
+    <div className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel-muted)] px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="text-sm font-medium text-[var(--text-primary)]">
+          {summarizeDevTaskRuntimeEvent(event)}
+        </div>
+        <div className="font-mono text-[11px] text-[var(--text-tertiary)]">
+          #{event.sequence_no} · {timestamp}
+        </div>
+      </div>
+      {progress ? (
+        <div className="mt-3 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--text-tertiary)]">
+            <span>{progress.label}</span>
+            {progress.percent !== null ? <span>{progress.percent}%</span> : null}
+          </div>
+          {progress.percent !== null ? (
+            <div className="h-1.5 overflow-hidden rounded-full bg-[var(--surface-panel)]">
+              <div
+                className="h-full rounded-full bg-[var(--accent)]"
+                style={{ width: `${progress.percent}%` }}
+              />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 type WorkRunDecision = "approve" | "reject" | "request_changes" | "cancel";
 

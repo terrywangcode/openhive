@@ -556,6 +556,9 @@ class SandboxCommandService:
                 payload={
                     "status": str(row_data.status),
                     "backend": str(row_data.backend),
+                    "phase": "started",
+                    "phase_label": "Task accepted",
+                    "progress_percent": 5,
                     "summary": task.summary,
                     "error": task.error,
                 },
@@ -569,6 +572,9 @@ class SandboxCommandService:
                 payload={
                     "status": "running",
                     "backend": str(row_data.backend),
+                    "phase": "workspace_prepared",
+                    "phase_label": "Workspace prepared",
+                    "progress_percent": 15,
                     "summary": "Sandbox workspace prepared.",
                 },
             )
@@ -582,6 +588,9 @@ class SandboxCommandService:
                     payload={
                         "status": "running",
                         "backend": str(row_data.backend),
+                        "phase": "relay_request_started",
+                        "phase_label": "LLM relay request started",
+                        "progress_percent": 35,
                         "summary": "LLM relay request started.",
                     },
                 )
@@ -629,6 +638,9 @@ class SandboxCommandService:
                     payload={
                         "status": str(row_data.status),
                         "backend": str(row_data.backend),
+                        "phase": "finished",
+                        "phase_label": "Run finished",
+                        "progress_percent": 100,
                         "summary": task.summary,
                         "error": task.error,
                         "terminal": True,

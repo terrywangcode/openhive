@@ -25,6 +25,21 @@ export function summarizeDevTaskRuntimeEvent(event: DevTaskRuntimeEvent): string
   }
 }
 
+export function getDevTaskRuntimeEventProgress(event: DevTaskRuntimeEvent): { label: string; percent: number | null } | null {
+  if (event.event_kind !== "lifecycle") {
+    return null;
+  }
+  const percent = typeof event.payload.progress_percent === "number" ? event.payload.progress_percent : null;
+  const label = event.payload.phase_label ?? event.payload.phase ?? null;
+  if (!label && percent === null) {
+    return null;
+  }
+  return {
+    label: label ?? "Progress",
+    percent,
+  };
+}
+
 export function isTerminalDevTaskRuntimeEvent(event: DevTaskRuntimeEvent): boolean {
   return event.event_kind === "lifecycle" ? (event.payload.terminal ?? false) : false;
 }

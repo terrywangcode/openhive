@@ -467,6 +467,9 @@ describe("ProjectDevTasksPage", () => {
           payload: {
             status: "running",
             backend: "codex",
+            phase: "workspace_prepared",
+            phase_label: "Workspace prepared",
+            progress_percent: 15,
             summary: "Sandbox workspace prepared.",
           },
         },
@@ -477,6 +480,8 @@ describe("ProjectDevTasksPage", () => {
     renderWithClient(<ProjectDevTasksPage />);
 
     expect(await screen.findByText("Sandbox workspace prepared.")).toBeInTheDocument();
+    expect(screen.getByText("Workspace prepared")).toBeInTheDocument();
+    expect(screen.getByText("15%")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Cancel run" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Existing logs, progress events, and partial artifacts remain visible for diagnosis.")).toBeInTheDocument();

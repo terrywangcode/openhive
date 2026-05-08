@@ -2341,6 +2341,9 @@ class DevTaskLifecycleEventPayload(BaseModel):
 
     status: Literal["queued", "running", "completed", "failed", "cancelled", "stale"]
     backend: str
+    phase: str | None = Field(default=None, max_length=64)
+    phase_label: str | None = Field(default=None, max_length=160)
+    progress_percent: int | None = Field(default=None, ge=0, le=100)
     summary: str | None = None
     error: str | None = None
     terminal: bool = False
