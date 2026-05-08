@@ -370,7 +370,11 @@ class LocalSandboxBackend:
                 layout=layout,
                 target_paths=target_paths,
             )
-            stderr = layout.command_stderr_file.read_text(encoding="utf-8") if layout.command_stderr_file.exists() else ""
+            stderr = (
+                layout.command_stderr_file.read_text(encoding="utf-8")
+                if layout.command_stderr_file.exists()
+                else ""
+            )
             relay_error = _parse_relay_error(stderr)
             missing_targets = [str(item) for item in target_paths if not (layout.repo / str(item)).exists()]
             if relay_error is not None:
