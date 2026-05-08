@@ -112,6 +112,16 @@ class DevTaskRuntimeInfo(BaseModel):
     finished_at: datetime | None = None
 
 
+class DevTaskCheckpointRequest(BaseModel):
+    """Typed payload for publishing a durable Work Run progress checkpoint."""
+
+    phase: str = Field(min_length=1, max_length=64)
+    phase_label: str = Field(min_length=1, max_length=160)
+    progress_percent: int | None = Field(default=None, ge=0, le=100)
+    summary: str | None = Field(default=None, max_length=1000)
+    payload: JsonMap = Field(default_factory=dict)
+
+
 class DevTaskInfo(BaseModel):
     """Typed response model for one dev task."""
 
@@ -1742,6 +1752,42 @@ async def list_dev_task_runtime_events(
     serialized = [_serialize_runtime_event(item) for item in items]
     next_after = serialized[-1].sequence_no if serialized else after
     return DevTaskRuntimeEventPage(items=serialized, next_after=next_after)
+
+
+@router.post("/dev-tasks/{task_id}/checkpoints", response_model=DevTaskRuntimeEventInfo)
+async def record_dev_task_checkpoint(
+    task_id: str,
+    request: DevTaskCheckpointRequest,
+    project_scope: str = Depends(_require_project_scope),
+    session: AsyncSession = Depends(get_db_session),
+    task_runtime: SandboxTaskRuntime = Depends(get_task_runtime),
+) -> DevTaskRuntimeEventInfo:
+    """Persist one durable progress checkpoint for a running Work Run."""
+    task = await get_dev_task(session, project_id=project_scope, task_id=task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Dev task not found")
+    task = _as_dev_task_row(task)
+    await _sync_task_status(
+        task=task,
+        project_scope=project_scope,
+        session=session,
+        task_runtime=task_runtime,
+    )
+    if task.status in {"completed", "applied", "rejected", "cancelled", "failed"}:
+        raise HTTPException(status_code=409, detail="Only active dev tasks can record checkpoints")
+    payload = dict(request.payload)
+    if request.summary:
+        payload.setdefault("summary", request.summary)
+    event = await task_runtime.record_checkpoint(
+        task_id,
+        phase=request.phase,
+        phase_label=request.phase_label,
+        progress_percent=request.progress_percent,
+        payload=payload,
+    )
+    if event is None:
+        raise HTTPException(status_code=409, detail="Dev task runtime is not attached")
+    return _serialize_runtime_event(event)
 
 
 @router.post("/dev-tasks/{task_id}/workspace/read", response_model=WorkspaceReadResponse)

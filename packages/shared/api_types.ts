@@ -507,6 +507,14 @@ export interface DevTaskArtifactReadyPayload {
   summary?: string | null;
 }
 
+export interface DevTaskCheckpointRequest {
+  payload?: JsonMap;
+  phase: string;
+  phase_label: string;
+  progress_percent?: number | null;
+  summary?: string | null;
+}
+
 export interface DevTaskCreateRequest {
   acceptance_criteria?: string[];
   backend: "codex";
@@ -2338,6 +2346,7 @@ export interface components {
     CurrentUser: CurrentUser;
     DevTaskArtifactReadyEventInfo: DevTaskArtifactReadyEventInfo;
     DevTaskArtifactReadyPayload: DevTaskArtifactReadyPayload;
+    DevTaskCheckpointRequest: DevTaskCheckpointRequest;
     DevTaskCreateRequest: DevTaskCreateRequest;
     DevTaskLifecycleEventInfo: DevTaskLifecycleEventInfo;
     DevTaskLifecycleEventPayload: DevTaskLifecycleEventPayload;
@@ -3022,6 +3031,9 @@ export interface paths {
   };
   "/dev-tasks/{task_id}/cancel": {
     post: { parameters: { path: { task_id: string }; header?: { "x-project-id"?: string | null } }; responses: { 200: { content: { "application/json": hive__container__sandbox_api__DevTaskInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
+  };
+  "/dev-tasks/{task_id}/checkpoints": {
+    post: { parameters: { path: { task_id: string }; header?: { "x-project-id"?: string | null } }; requestBody: { content: { "application/json": DevTaskCheckpointRequest } }; responses: { 200: { content: { "application/json": DevTaskRuntimeEventInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };
   };
   "/dev-tasks/{task_id}/requeue": {
     post: { parameters: { path: { task_id: string }; header?: { "x-project-id"?: string | null } }; responses: { 201: { content: { "application/json": hive__container__sandbox_api__DevTaskInfo } }; 422: { content: { "application/json": HTTPValidationError } } } };

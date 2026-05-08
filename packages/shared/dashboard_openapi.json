@@ -3147,6 +3147,57 @@
         "title": "DevTaskArtifactReadyPayload",
         "type": "object"
       },
+      "DevTaskCheckpointRequest": {
+        "description": "Typed payload for publishing a durable Work Run progress checkpoint.",
+        "properties": {
+          "payload": {
+            "$ref": "#/components/schemas/JsonMap"
+          },
+          "phase": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Phase",
+            "type": "string"
+          },
+          "phase_label": {
+            "maxLength": 160,
+            "minLength": 1,
+            "title": "Phase Label",
+            "type": "string"
+          },
+          "progress_percent": {
+            "anyOf": [
+              {
+                "maximum": 100.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Progress Percent"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "maxLength": 1000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          }
+        },
+        "required": [
+          "phase",
+          "phase_label"
+        ],
+        "title": "DevTaskCheckpointRequest",
+        "type": "object"
+      },
       "DevTaskCreateRequest": {
         "description": "Typed payload for creating one sandbox dev task.",
         "properties": {
@@ -22843,6 +22894,75 @@
           }
         },
         "summary": "Cancel Dev Task",
+        "tags": [
+          "sandbox-dev-tasks"
+        ]
+      }
+    },
+    "/dev-tasks/{task_id}/checkpoints": {
+      "post": {
+        "description": "Persist one durable progress checkpoint for a running Work Run.",
+        "operationId": "record_dev_task_checkpoint_dev_tasks__task_id__checkpoints_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-project-id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DevTaskCheckpointRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevTaskRuntimeEventInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Record Dev Task Checkpoint",
         "tags": [
           "sandbox-dev-tasks"
         ]

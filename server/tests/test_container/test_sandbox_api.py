@@ -2441,6 +2441,79 @@ def test_list_dev_task_runtime_events_returns_incremental_event_page():
     task_runtime.list_runtime_events.assert_awaited_once_with("task_1", after_sequence=9)
 
 
+def test_record_dev_task_checkpoint_persists_progress_event():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    task = _task_row(status="running")
+    task_runtime = AsyncMock()
+    task_runtime.poll_task = AsyncMock(return_value=None)
+    task_runtime.collect_artifacts = AsyncMock(return_value=[])
+    task_runtime.record_checkpoint = AsyncMock(
+        return_value=RuntimeEvent(
+            sequence_no=101,
+            event_kind="lifecycle",
+            created_at=datetime(2026, 4, 2, 10, 0, 4),
+            payload={
+                "status": "running",
+                "backend": "codex",
+                "phase": "validate",
+                "phase_label": "Validate deliverable",
+                "progress_percent": 85,
+                "summary": "Running deck validation.",
+            },
+        )
+    )
+
+    with (
+        patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)),
+        patch("hive.container.sandbox_api.list_dev_task_events", AsyncMock(return_value=[])),
+    ):
+        client = _client(session, task_runtime=task_runtime)
+        resp = client.post(
+            "/dev-tasks/task_1/checkpoints",
+            headers={"X-Project-Id": "proj_1"},
+            json={
+                "phase": "validate",
+                "phase_label": "Validate deliverable",
+                "progress_percent": 85,
+                "summary": "Running deck validation.",
+                "payload": {"artifact": "deck"},
+            },
+        )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["event_kind"] == "lifecycle"
+    assert body["payload"]["phase_label"] == "Validate deliverable"
+    task_runtime.record_checkpoint.assert_awaited_once_with(
+        "task_1",
+        phase="validate",
+        phase_label="Validate deliverable",
+        progress_percent=85,
+        payload={"artifact": "deck", "summary": "Running deck validation."},
+    )
+
+
+def test_record_dev_task_checkpoint_rejects_terminal_task():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    task = _task_row(status="completed")
+    task_runtime = AsyncMock()
+    task_runtime.poll_task = AsyncMock(return_value=None)
+    task_runtime.record_checkpoint = AsyncMock()
+
+    with patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=task)):
+        client = _client(session, task_runtime=task_runtime)
+        resp = client.post(
+            "/dev-tasks/task_1/checkpoints",
+            headers={"X-Project-Id": "proj_1"},
+            json={"phase": "handoff", "phase_label": "Handoff", "progress_percent": 100},
+        )
+
+    assert resp.status_code == 409
+    task_runtime.record_checkpoint.assert_not_awaited()
+
+
 def test_stream_dev_task_runtime_events_emits_sse_chunks():
     session = AsyncMock()
     session.commit = AsyncMock()
