@@ -101,7 +101,8 @@ async def test_list_runtime_events_flushes_execution_spans(tmp_path: Path):
     ):
         events = await service.list_runtime_events("task_1", after_sequence=0)
 
-    assert [event.event_kind for event in events] == ["lifecycle", "stdout", "stdout"]
+    assert [event.event_kind for event in events] == ["lifecycle", "lifecycle", "stdout", "stdout"]
+    assert events[1].payload["summary"] == "Sandbox workspace prepared."
     flush_spans.assert_awaited_once()
 
     spans = flush_spans.await_args.args[0]
