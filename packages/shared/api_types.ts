@@ -1063,6 +1063,39 @@ export interface PlatformHealth {
   status: "degraded" | "ok";
 }
 
+export interface PlatformSkillCatalogItem {
+  description: string;
+  skill_name: string;
+  source?: "builtin" | "project-local";
+  version: string;
+}
+
+export interface PlatformSkillGrantCatalog {
+  keeper?: PlatformSkillCatalogItem[];
+  scout?: PlatformSkillCatalogItem[];
+}
+
+export interface PlatformSkillGrantInfo {
+  allow_any?: boolean;
+  allow_override?: boolean;
+  allowed_skills?: string[];
+}
+
+export interface PlatformSkillUserGrantMatrix {
+  keeper: PlatformSkillGrantInfo;
+  scout: PlatformSkillGrantInfo;
+}
+
+export interface PlatformSkillUserPolicyInfo {
+  catalog?: PlatformSkillGrantCatalog;
+  install_grants: PlatformSkillUserGrantMatrix;
+  operator_user_id: string;
+}
+
+export interface PlatformSkillUserPolicyUpdateRequest {
+  install_grants: PlatformSkillUserGrantMatrix;
+}
+
 export interface PostLocalChatRoomMessageRequest {
   content_text: string;
   sender_id: string;
@@ -1384,39 +1417,6 @@ export interface ProjectSkillInstallGrantInfo {
   allow_any: boolean;
   allow_override: boolean;
   allowed_skills?: string[];
-}
-
-export interface PlatformSkillGrantInfo {
-  allow_any: boolean;
-  allow_override: boolean;
-  allowed_skills?: string[];
-}
-
-export interface PlatformSkillCatalogItem {
-  description: string;
-  skill_name: string;
-  source: "builtin" | "project-local";
-  version: string;
-}
-
-export interface PlatformSkillGrantCatalog {
-  keeper?: PlatformSkillCatalogItem[];
-  scout?: PlatformSkillCatalogItem[];
-}
-
-export interface PlatformSkillUserGrantMatrix {
-  keeper: PlatformSkillGrantInfo;
-  scout: PlatformSkillGrantInfo;
-}
-
-export interface PlatformSkillUserPolicyInfo {
-  catalog?: PlatformSkillGrantCatalog;
-  install_grants: PlatformSkillUserGrantMatrix;
-  operator_user_id: string;
-}
-
-export interface PlatformSkillUserPolicyUpdateRequest {
-  install_grants: PlatformSkillUserGrantMatrix;
 }
 
 export interface ProjectSkillInstallGrantMatrix {

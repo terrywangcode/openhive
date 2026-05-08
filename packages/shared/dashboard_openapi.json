@@ -6270,6 +6270,129 @@
         "title": "PlatformHealth",
         "type": "object"
       },
+      "PlatformSkillCatalogItem": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "skill_name": {
+            "title": "Skill Name",
+            "type": "string"
+          },
+          "source": {
+            "default": "builtin",
+            "enum": [
+              "builtin",
+              "project-local"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "description",
+          "skill_name",
+          "version"
+        ],
+        "title": "PlatformSkillCatalogItem",
+        "type": "object"
+      },
+      "PlatformSkillGrantCatalog": {
+        "properties": {
+          "keeper": {
+            "items": {
+              "$ref": "#/components/schemas/PlatformSkillCatalogItem"
+            },
+            "title": "Keeper",
+            "type": "array"
+          },
+          "scout": {
+            "items": {
+              "$ref": "#/components/schemas/PlatformSkillCatalogItem"
+            },
+            "title": "Scout",
+            "type": "array"
+          }
+        },
+        "title": "PlatformSkillGrantCatalog",
+        "type": "object"
+      },
+      "PlatformSkillGrantInfo": {
+        "properties": {
+          "allow_any": {
+            "default": false,
+            "title": "Allow Any",
+            "type": "boolean"
+          },
+          "allow_override": {
+            "default": false,
+            "title": "Allow Override",
+            "type": "boolean"
+          },
+          "allowed_skills": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Allowed Skills",
+            "type": "array"
+          }
+        },
+        "title": "PlatformSkillGrantInfo",
+        "type": "object"
+      },
+      "PlatformSkillUserGrantMatrix": {
+        "properties": {
+          "keeper": {
+            "$ref": "#/components/schemas/PlatformSkillGrantInfo"
+          },
+          "scout": {
+            "$ref": "#/components/schemas/PlatformSkillGrantInfo"
+          }
+        },
+        "required": [
+          "keeper",
+          "scout"
+        ],
+        "title": "PlatformSkillUserGrantMatrix",
+        "type": "object"
+      },
+      "PlatformSkillUserPolicyInfo": {
+        "properties": {
+          "catalog": {
+            "$ref": "#/components/schemas/PlatformSkillGrantCatalog"
+          },
+          "install_grants": {
+            "$ref": "#/components/schemas/PlatformSkillUserGrantMatrix"
+          },
+          "operator_user_id": {
+            "title": "Operator User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "install_grants",
+          "operator_user_id"
+        ],
+        "title": "PlatformSkillUserPolicyInfo",
+        "type": "object"
+      },
+      "PlatformSkillUserPolicyUpdateRequest": {
+        "properties": {
+          "install_grants": {
+            "$ref": "#/components/schemas/PlatformSkillUserGrantMatrix"
+          }
+        },
+        "required": [
+          "install_grants"
+        ],
+        "title": "PlatformSkillUserPolicyUpdateRequest",
+        "type": "object"
+      },
       "PostLocalChatRoomMessageRequest": {
         "description": "Post one explicit-actor message into a Local Chat Scout room.",
         "properties": {
@@ -14026,6 +14149,100 @@
           }
         },
         "summary": "Get Queen Monitor Status",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/admin/skill-governance/users/{username}": {
+      "get": {
+        "description": "Return platform skill grants for one PM user account.",
+        "operationId": "get_skill_user_policy_api_admin_skill_governance_users__username__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "username",
+            "required": true,
+            "schema": {
+              "title": "Username",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformSkillUserPolicyInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Skill User Policy",
+        "tags": [
+          "admin"
+        ]
+      },
+      "put": {
+        "description": "Replace platform skill grants for one PM user account.",
+        "operationId": "update_skill_user_policy_api_admin_skill_governance_users__username__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "username",
+            "required": true,
+            "schema": {
+              "title": "Username",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformSkillUserPolicyUpdateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformSkillUserPolicyInfo"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Skill User Policy",
         "tags": [
           "admin"
         ]
