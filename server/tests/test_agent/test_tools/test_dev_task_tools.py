@@ -163,6 +163,14 @@ async def test_start_dev_task_infers_presentation_target_paths_from_prompt():
     assert payload["execution_intent"]["artifact_kind"] == "presentation"
     assert payload["execution_intent"]["runtime_budget_seconds"] == 3600
     assert payload["execution_intent"]["checkpoint_interval_seconds"] == 300
+    assert [phase["phase"] for phase in payload["execution_intent"]["phase_plan"]] == [
+        "plan",
+        "research",
+        "author",
+        "validate",
+        "handoff",
+    ]
+    assert payload["execution_intent"]["phase_plan"][0]["progress_percent"] == 10
 
 
 @pytest.mark.asyncio
@@ -200,6 +208,46 @@ async def test_start_dev_task_declares_research_intent_for_research_presentation
         "governed_web_research",
         "model_background_only",
     ]
+
+
+@pytest.mark.asyncio
+async def test_start_dev_task_preserves_custom_phase_plan_for_presentation():
+    tool = StartDevTaskTool(scope=_scope())
+    response = _mock_response(
+        {
+            "id": "task_1",
+            "status": "queued",
+            "backend": "codex",
+            "task_type": "build_presentation",
+            "recipe_id": "recipe.presentation_authoring",
+            "latest_event": {"event_type": "created"},
+        }
+    )
+    client = AsyncMock()
+    client.post = AsyncMock(return_value=response)
+    client.__aenter__.return_value = client
+    client.__aexit__.return_value = None
+    custom_phase_plan = [
+        {
+            "phase": "custom_outline",
+            "phase_label": "Custom outline",
+            "progress_percent": 20,
+            "summary": "Use the PM-provided outline.",
+        }
+    ]
+
+    with patch("hive.agent.tools.keeper_tools.httpx.AsyncClient", return_value=client):
+        await tool.execute(
+            requested_by="pm_user",
+            prompt="Create a PowerPoint from supplied notes.",
+            task_type="build_presentation",
+            execution_intent={"phase_plan": custom_phase_plan, "runtime_budget_seconds": 1800},
+        )
+
+    payload = client.post.await_args.kwargs["json"]
+    assert payload["execution_intent"]["phase_plan"] == custom_phase_plan
+    assert payload["execution_intent"]["runtime_budget_seconds"] == 1800
+    assert payload["execution_intent"]["requires_artifact_generation"] is True
 
 
 @pytest.mark.asyncio

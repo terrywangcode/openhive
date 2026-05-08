@@ -33,6 +33,13 @@ type WorkRunReviewPanelProps = {
   onCancel?: (taskId: string) => Promise<void> | void;
 };
 
+type PhasePlanItem = {
+  phase: string;
+  phaseLabel: string;
+  progressPercent: number | null;
+  summary: string | null;
+};
+
 export function WorkRunReviewPanel({
   tasks,
   selectedTaskId,
@@ -79,6 +86,7 @@ export function WorkRunReviewPanel({
   const testSummary = getString(selectedTask.test_summary, "summary");
   const runtimeBudgetSeconds = getPositiveNumber(selectedTask.execution_intent, "runtime_budget_seconds");
   const checkpointIntervalSeconds = getPositiveNumber(selectedTask.execution_intent, "checkpoint_interval_seconds");
+  const phasePlan = getPhasePlan(selectedTask.execution_intent);
 
   return (
     <div className="grid gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
@@ -185,29 +193,54 @@ export function WorkRunReviewPanel({
             />
           </div>
 
-          {runtimeBudgetSeconds > 0 || checkpointIntervalSeconds > 0 ? (
+          {runtimeBudgetSeconds > 0 || checkpointIntervalSeconds > 0 || phasePlan.length > 0 ? (
             <div className="border-t border-[var(--border-subtle)] px-6 py-5">
-              <Surface tone="muted" padding="compact" className="flex flex-wrap items-center justify-between gap-3 shadow-none">
-                <div>
-                  <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
-                    {t("devTasks.panel.longRunningPlan")}
+              <Surface tone="muted" padding="compact" className="space-y-4 shadow-none">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--text-tertiary)]">
+                      {t("devTasks.panel.longRunningPlan")}
+                    </div>
+                    <p className="mt-2 text-sm leading-6 text-[var(--text-secondary)]">
+                      {t("devTasks.panel.longRunningPlanHint")}
+                    </p>
                   </div>
-                  <p className="mt-2 text-sm leading-6 text-[var(--text-secondary)]">
-                    {t("devTasks.panel.longRunningPlanHint")}
-                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {runtimeBudgetSeconds > 0 ? (
+                      <Chip tone="warning">
+                        {t("devTasks.panel.runtimeBudget", { duration: formatDuration(runtimeBudgetSeconds) })}
+                      </Chip>
+                    ) : null}
+                    {checkpointIntervalSeconds > 0 ? (
+                      <Chip tone="info">
+                        {t("devTasks.panel.checkpointInterval", { duration: formatDuration(checkpointIntervalSeconds) })}
+                      </Chip>
+                    ) : null}
+                  </div>
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  {runtimeBudgetSeconds > 0 ? (
-                    <Chip tone="warning">
-                      {t("devTasks.panel.runtimeBudget", { duration: formatDuration(runtimeBudgetSeconds) })}
-                    </Chip>
+                {phasePlan.length > 0 ? (
+                  <div>
+                    <div className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--text-tertiary)]">
+                      {t("devTasks.panel.phasePlan")}
+                    </div>
+                    <div className="mt-3 grid gap-2 md:grid-cols-2">
+                      {phasePlan.map((phase) => (
+                        <div
+                          key={`${phase.phase}-${phase.progressPercent ?? "na"}`}
+                          className="rounded-[1rem] border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-3"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="text-sm font-medium text-[var(--text-primary)]">{phase.phaseLabel}</div>
+                            {phase.progressPercent !== null ? <Chip tone="neutral">{phase.progressPercent}%</Chip> : null}
+                          </div>
+                          {phase.summary ? (
+                            <p className="mt-2 text-xs leading-5 text-[var(--text-secondary)]">{phase.summary}</p>
+                          ) : null}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
                   ) : null}
-                  {checkpointIntervalSeconds > 0 ? (
-                    <Chip tone="info">
-                      {t("devTasks.panel.checkpointInterval", { duration: formatDuration(checkpointIntervalSeconds) })}
-                    </Chip>
-                  ) : null}
-                </div>
               </Surface>
             </div>
           ) : null}
@@ -774,6 +807,29 @@ function getStringList(value: Record<string, unknown> | JsonMap | undefined | nu
     return [];
   }
   return item.filter((entry): entry is string => typeof entry === "string");
+}
+
+function getPhasePlan(value: Record<string, unknown> | JsonMap | undefined | null): PhasePlanItem[] {
+  if (!value || !Array.isArray(value.phase_plan)) {
+    return [];
+  }
+  return value.phase_plan.flatMap((entry): PhasePlanItem[] => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      return [];
+    }
+    const record = entry as Record<string, unknown>;
+    const phase = typeof record.phase === "string" ? record.phase : "";
+    const phaseLabel = typeof record.phase_label === "string" ? record.phase_label : "";
+    if (!phase || !phaseLabel) {
+      return [];
+    }
+    const progressPercent =
+      typeof record.progress_percent === "number" && Number.isFinite(record.progress_percent)
+        ? Math.max(0, Math.min(100, Math.round(record.progress_percent)))
+        : null;
+    const summary = typeof record.summary === "string" && record.summary.length > 0 ? record.summary : null;
+    return [{ phase, phaseLabel, progressPercent, summary }];
+  });
 }
 
 function isMonospaceReviewArtifact(artifact: DevTaskArtifactContent | null): boolean {

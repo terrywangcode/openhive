@@ -1078,6 +1078,41 @@ def _runtime_budget_seconds_from_intent(execution_intent: JsonMap) -> int | None
     return min(max(value, 60), 86_400)
 
 
+def _normalize_phase_plan(raw_value: object) -> list[JsonMap]:
+    if not isinstance(raw_value, list):
+        return []
+    phases: list[JsonMap] = []
+    for item in raw_value[:12]:
+        if not isinstance(item, Mapping):
+            continue
+        phase = str(item.get("phase") or "").strip()[:64]
+        phase_label = str(item.get("phase_label") or item.get("label") or "").strip()[:160]
+        if not phase or not phase_label:
+            continue
+        normalized: JsonMap = {
+            "phase": phase,
+            "phase_label": phase_label,
+        }
+        raw_progress = item.get("progress_percent")
+        if not isinstance(raw_progress, bool) and isinstance(raw_progress, int | float) and 0 <= raw_progress <= 100:
+            normalized["progress_percent"] = int(raw_progress)
+        summary = str(item.get("summary") or "").strip()
+        if summary:
+            normalized["summary"] = summary[:500]
+        phases.append(normalized)
+    return phases
+
+
+def _normalize_execution_intent_contract(execution_intent: Mapping[str, object] | JsonMap | None) -> JsonMap:
+    normalized = _json_map(execution_intent)
+    phase_plan = _normalize_phase_plan(normalized.get("phase_plan"))
+    if phase_plan:
+        normalized["phase_plan"] = phase_plan
+    elif "phase_plan" in normalized:
+        normalized.pop("phase_plan")
+    return normalized
+
+
 @router.post(
     "/dev-tasks",
     response_model=DevTaskInfo,
@@ -1093,6 +1128,7 @@ async def post_dev_task(
     """Create a queued dev task and its initial lifecycle event."""
     if request.project_id != project_scope:
         raise HTTPException(status_code=403, detail="Project scope mismatch")
+    execution_intent = _normalize_execution_intent_contract(request.execution_intent)
     source_workspace_path = request.workspace_path if _workspace_path_exists(request.workspace_path) else None
     if request.workspace_path and source_workspace_path is None and request.workspace_archive_b64 is None:
         raise HTTPException(
@@ -1117,7 +1153,7 @@ async def post_dev_task(
         target_paths=request.target_paths,
         prompt=request.prompt,
         acceptance_criteria=request.acceptance_criteria,
-        execution_intent=_json_map(request.execution_intent),
+        execution_intent=execution_intent,
         workspace_path=request.workspace_path,
     )
     task = _as_dev_task_row(task)
@@ -1138,8 +1174,8 @@ async def post_dev_task(
         target_paths=request.target_paths,
         prompt=request.prompt,
         acceptance_criteria=request.acceptance_criteria,
-        execution_intent=_json_map(request.execution_intent),
-        timeout_seconds=_runtime_budget_seconds_from_intent(_json_map(request.execution_intent)),
+        execution_intent=execution_intent,
+        timeout_seconds=_runtime_budget_seconds_from_intent(execution_intent),
         source_workspace_path=source_workspace_path,
         requested_workspace_path=request.workspace_path,
     )

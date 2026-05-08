@@ -141,6 +141,20 @@ const runningTask: WorkRunInfo = {
   execution_intent: {
     runtime_budget_seconds: 3600,
     checkpoint_interval_seconds: 300,
+    phase_plan: [
+      {
+        phase: "plan",
+        phase_label: "Plan deck structure",
+        progress_percent: 10,
+        summary: "Confirm the deck outline and acceptance checks.",
+      },
+      {
+        phase: "validate",
+        phase_label: "Validate deliverable",
+        progress_percent: 85,
+        summary: "Run acceptance checks before handoff.",
+      },
+    ],
   },
   result_summary: "Collecting evidence.",
   artifact_manifest: {},
@@ -489,6 +503,9 @@ describe("ProjectDevTasksPage", () => {
     expect(screen.getByText("Long-running plan")).toBeInTheDocument();
     expect(screen.getByText("Budget: 1h")).toBeInTheDocument();
     expect(screen.getByText("Checkpoint: every 5m")).toBeInTheDocument();
+    expect(screen.getByText("Planned phases")).toBeInTheDocument();
+    expect(screen.getByText("Plan deck structure")).toBeInTheDocument();
+    expect(screen.getByText("Validate deliverable")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Cancel run" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Existing logs, progress events, and partial artifacts remain visible for diagnosis.")).toBeInTheDocument();

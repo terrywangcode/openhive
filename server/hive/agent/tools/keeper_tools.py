@@ -330,6 +330,38 @@ _RESEARCH_INTENT_PATTERN = re.compile(
     r"\b(research|current|latest|roadmap|comparison|competitor|market|thoroughly)\b",
     re.IGNORECASE,
 )
+_PRESENTATION_PHASE_PLAN: tuple[dict[str, object], ...] = (
+    {
+        "phase": "plan",
+        "phase_label": "Plan deck structure",
+        "progress_percent": 10,
+        "summary": "Confirm the deck outline, inputs, target files, and acceptance checks.",
+    },
+    {
+        "phase": "research",
+        "phase_label": "Collect source evidence",
+        "progress_percent": 30,
+        "summary": "Use provided sources or governed research before writing slide content.",
+    },
+    {
+        "phase": "author",
+        "phase_label": "Author deck",
+        "progress_percent": 65,
+        "summary": "Generate the presentation artifact and supporting notes.",
+    },
+    {
+        "phase": "validate",
+        "phase_label": "Validate deliverable",
+        "progress_percent": 85,
+        "summary": "Run acceptance checks and repair issues before handing off.",
+    },
+    {
+        "phase": "handoff",
+        "phase_label": "Package review evidence",
+        "progress_percent": 100,
+        "summary": "Publish artifacts, changed files, and review notes for the PM.",
+    },
+)
 
 
 def _normalize_dev_task_target_paths(
@@ -370,19 +402,20 @@ def _normalize_execution_intent(
     prompt: str,
     execution_intent: dict[str, object] | str | None,
 ) -> dict[str, object]:
+    parsed_intent: dict[str, object] = {}
     if isinstance(execution_intent, dict):
-        return dict(execution_intent)
-    if isinstance(execution_intent, str) and execution_intent.strip():
+        parsed_intent = dict(execution_intent)
+    elif isinstance(execution_intent, str) and execution_intent.strip():
         try:
             parsed = json.loads(execution_intent)
         except json.JSONDecodeError:
             parsed = None
         if isinstance(parsed, dict):
-            return dict(parsed)
+            parsed_intent = dict(parsed)
     if task_type != "build_presentation":
-        return {}
+        return parsed_intent
     requires_research = bool(_RESEARCH_INTENT_PATTERN.search(prompt))
-    return {
+    defaults: dict[str, object] = {
         "requires_research": requires_research,
         "requires_fresh_external_data": requires_research,
         "requires_artifact_generation": True,
@@ -391,7 +424,12 @@ def _normalize_execution_intent(
         "runtime_budget_seconds": 3600,
         "checkpoint_interval_seconds": 300,
         "acceptable_fallbacks": ["provided_sources", "governed_web_research", "model_background_only"],
+        "phase_plan": [dict(phase) for phase in _PRESENTATION_PHASE_PLAN],
     }
+    normalized = {**defaults, **parsed_intent}
+    if not isinstance(normalized.get("phase_plan"), list):
+        normalized["phase_plan"] = [dict(phase) for phase in _PRESENTATION_PHASE_PLAN]
+    return normalized
 
 
 def _normalize_string_list_argument(
