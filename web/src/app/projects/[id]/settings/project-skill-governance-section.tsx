@@ -437,7 +437,9 @@ function ProjectSkillSettingsSection({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Chip tone={isAdmin ? "accent" : "neutral"}>
-            {isAdmin ? t("projectSettings.skills.adminMode") : t("projectSettings.skills.readOnlyMode")}
+            {isGovernanceMode
+              ? (isAdmin ? t("projectSettings.skills.adminMode") : t("projectSettings.skills.readOnlyMode"))
+              : t(`projectSettings.skills.role.${actualActorRole}` as const)}
           </Chip>
           {isGovernanceMode && isAdmin && policy ? (
             <Button

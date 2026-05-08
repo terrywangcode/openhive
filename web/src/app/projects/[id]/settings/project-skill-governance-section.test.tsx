@@ -88,6 +88,7 @@ vi.mock("@/lib/auth-context", () => ({
 describe("ProjectSkillAssignmentsSection", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    useAuth.mockReturnValue({ user: { role: "admin" } });
   });
 
   it("loads and saves installed local copy content for the selected target agent", async () => {
@@ -148,6 +149,42 @@ describe("ProjectSkillAssignmentsSection", () => {
         },
       );
     });
+  });
+
+  it("keeps project assignments available to PMs without exposing governance controls", async () => {
+    useAuth.mockReturnValue({ user: { role: "pm" } });
+
+    renderWithProviders(
+      <ProjectSkillAssignmentsSection
+        projectId="proj-001"
+        project={{
+          project_id: "proj-001",
+          project_name: "Project 1",
+          status: "active",
+          pm_user_id: "pm-user",
+          created_at: "2026-04-21T00:00:00Z",
+          keeper_installed_skills: [],
+          keeper_skill_assignments: [],
+          keeper_extension_assignments: [],
+          agents: [
+            {
+              agent_id: "keeper:proj-001",
+              agent_type: "keeper",
+              status: "active",
+              last_active: null,
+              error_message: null,
+            },
+          ],
+          scouts: [],
+          recent_changes: [],
+        }}
+      />,
+    );
+
+    expect(await screen.findByRole("heading", { name: "Skill assignments" })).toBeInTheDocument();
+    expect(screen.getAllByText("PM").length).toBeGreaterThan(0);
+    expect(screen.queryByRole("link", { name: "Open skill governance" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Grant matrix")).not.toBeInTheDocument();
   });
 });
 

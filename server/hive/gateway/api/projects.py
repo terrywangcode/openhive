@@ -5324,6 +5324,10 @@ def _require_override_mode_for_direct_admin_mutation(
         )
 
 
+def _is_skill_policy_denial(message: str) -> bool:
+    return message.startswith("Policy denied:")
+
+
 async def _resolve_platform_extension_entitlement_for_user(
     *,
     session: AsyncSession,
@@ -8768,8 +8772,6 @@ async def install_project_skill(
         operation="Project skill installs",
     )
     actor_role = cast(Literal["pm", "admin", "system"], current_user.get("role") or "pm")
-    if actor_role == "pm":
-        _reject_pm_direct_skill_mutation("install")
     _require_override_mode_for_direct_admin_mutation(
         actor_role=actor_role,
         install_mode=request.install_mode,
@@ -8863,7 +8865,7 @@ async def install_project_skill(
             message=message,
         )
         await session.commit()
-        raise HTTPException(status_code=400, detail=message)
+        raise HTTPException(status_code=403 if _is_skill_policy_denial(message) else 400, detail=message)
 
     status: Literal["installed", "already_installed"] = "already_installed" if before is not None else "installed"
     _write_project_skill_assignment_audit_event(
@@ -8925,8 +8927,6 @@ async def upgrade_project_skill(
         operation="Project skill upgrades",
     )
     actor_role = cast(Literal["pm", "admin", "system"], current_user.get("role") or "pm")
-    if actor_role == "pm":
-        _reject_pm_direct_skill_mutation("upgrade")
     _require_override_mode_for_direct_admin_mutation(
         actor_role=actor_role,
         install_mode=request.install_mode,
@@ -8994,6 +8994,31 @@ async def upgrade_project_skill(
         skill_name=request.skill_name,
         group_id=target.group_id,
     )
+    if _is_skill_policy_denial(message):
+        _write_project_skill_assignment_audit_event(
+            session=session,
+            current_user=current_user,
+            project=project,
+            action="upgrade",
+            target_agent_id=target.agent_id,
+            target_agent_role=target.role,
+            group_id=target.group_id,
+            skill_name=request.skill_name,
+            template_name=(before.template_name if before is not None else None) or request.skill_name,
+            requested_version=request.target_version,
+            version=after.version if after is not None else None,
+            source=after.source if after is not None else None,
+            local_path=after.local_path if after is not None else None,
+            local_state=after.local_state if after is not None else None,
+            previous_version=before.version if before is not None else None,
+            previous_source=before.source if before is not None else None,
+            install_mode=request.install_mode,
+            override_reason=request.override_reason,
+            outcome="rejected",
+            message=message,
+        )
+        await session.commit()
+        raise HTTPException(status_code=403, detail=message)
     if before is None or after is None:
         _write_project_skill_assignment_audit_event(
             session=session,
@@ -9085,8 +9110,6 @@ async def remove_project_skill(
         operation="Project skill removal",
     )
     actor_role = cast(Literal["pm", "admin", "system"], current_user.get("role") or "pm")
-    if actor_role == "pm":
-        _reject_pm_direct_skill_mutation("remove")
     _require_override_mode_for_direct_admin_mutation(
         actor_role=actor_role,
         install_mode=request.install_mode,
@@ -9133,6 +9156,31 @@ async def remove_project_skill(
         skill_name=request.skill_name,
         group_id=target.group_id,
     )
+    if _is_skill_policy_denial(message):
+        _write_project_skill_assignment_audit_event(
+            session=session,
+            current_user=current_user,
+            project=project,
+            action="remove",
+            target_agent_id=target.agent_id,
+            target_agent_role=target.role,
+            group_id=target.group_id,
+            skill_name=request.skill_name,
+            template_name=before.template_name if before is not None else None,
+            requested_version=None,
+            version=before.version if before is not None else None,
+            source=before.source if before is not None else None,
+            local_path=before.local_path if before is not None else None,
+            local_state=before.local_state if before is not None else None,
+            previous_version=before.version if before is not None else None,
+            previous_source=before.source if before is not None else None,
+            install_mode=request.install_mode,
+            override_reason=request.override_reason,
+            outcome="rejected",
+            message=message,
+        )
+        await session.commit()
+        raise HTTPException(status_code=403, detail=message)
     if before is None:
         _write_project_skill_assignment_audit_event(
             session=session,

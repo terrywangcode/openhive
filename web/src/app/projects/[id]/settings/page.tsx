@@ -92,11 +92,12 @@ export default function ProjectSettingsPage() {
       title: isAdmin ? t("projectSettings.extensionGrants.title") : t("projectSettings.extensions.title"),
       description: isAdmin ? t("projectSettings.extensionGrants.description") : t("projectSettings.extensions.description"),
     },
-    ...(isAdmin ? [{
+    {
       id: "project-skill-assignments",
       title: t("projectSettings.skillAssignments.title"),
       description: t("projectSettings.skillAssignments.description"),
-    }, {
+    },
+    ...(isAdmin ? [{
       id: "project-operational-actions",
       title: t("projectSettings.operationalActions.title"),
       description: t("projectSettings.operationalActions.description"),
@@ -180,13 +181,6 @@ export default function ProjectSettingsPage() {
                 <ProjectExtensionEntitlementSection projectId={projectId} project={project} surfaceId={undefined} />
               </MobileCollapsedSettingsSection>
               <MobileCollapsedSettingsSection
-                id="project-skill-assignments"
-                title={t("projectSettings.skillAssignments.title")}
-                description={t("projectSettings.skillAssignments.description")}
-              >
-                <ProjectSkillAssignmentsSection projectId={projectId} project={project} surfaceId={undefined} />
-              </MobileCollapsedSettingsSection>
-              <MobileCollapsedSettingsSection
                 id="project-operational-actions"
                 title={t("projectSettings.operationalActions.title")}
                 description={t("projectSettings.operationalActions.description")}
@@ -211,6 +205,14 @@ export default function ProjectSettingsPage() {
           ) : (
             <ProjectExtensionOperationsSection projectId={projectId} project={project} />
           )}
+
+          <MobileCollapsedSettingsSection
+            id="project-skill-assignments"
+            title={t("projectSettings.skillAssignments.title")}
+            description={t("projectSettings.skillAssignments.description")}
+          >
+            <ProjectSkillAssignmentsSection projectId={projectId} project={project} surfaceId={undefined} />
+          </MobileCollapsedSettingsSection>
 
           <div className="grid gap-6 xl:grid-cols-[1.05fr_0.95fr]">
             <ChannelsSection projectId={projectId} channels={channels ?? []} scouts={scouts} />
@@ -327,15 +329,15 @@ function ArchivedSettingsReadOnlySections({
         note={t("projectSettings.page.archivedExtensionsNote")}
         actions={<ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="subtle">{t("projectSettings.page.archivedOpenAudit")}</ActionLink>}
       />
+      <ReadOnlySettingsSection
+        id="project-skill-assignments"
+        title={t("projectSettings.skillAssignments.title")}
+        description={t("projectSettings.skillAssignments.description")}
+        note={t("projectSettings.page.archivedSkillAssignmentsNote")}
+        actions={<ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="subtle">{t("projectSettings.page.archivedOpenAudit")}</ActionLink>}
+      />
       {showSkillGovernance ? (
         <>
-          <ReadOnlySettingsSection
-            id="project-skill-assignments"
-            title={t("projectSettings.skillAssignments.title")}
-            description={t("projectSettings.skillAssignments.description")}
-            note={t("projectSettings.page.archivedSkillAssignmentsNote")}
-            actions={<ActionLink href={`/audit?scope=project&projectId=${encodeURIComponent(projectId)}`} variant="subtle">{t("projectSettings.page.archivedOpenAudit")}</ActionLink>}
-          />
           <ReadOnlySettingsSection
             id="project-operational-actions"
             title={t("projectSettings.operationalActions.title")}

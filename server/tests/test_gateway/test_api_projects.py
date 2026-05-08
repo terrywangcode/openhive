@@ -3503,6 +3503,77 @@ def test_install_project_skill_installs_keeper_assignment(tmp_path: Path):
     assert audit_row.triggered_by == "admin"
 
 
+def test_pm_installs_keeper_skill_when_admin_policy_grants_access(tmp_path: Path):
+    import yaml
+
+    project_dir = tmp_path / "proj1"
+    project_dir.mkdir(parents=True)
+    (project_dir / "config.yaml").write_text(
+        yaml.dump(
+            {
+                "project": {"id": "proj1", "name": "Project 1"},
+                "skill_policy": {
+                    "install_grants": {
+                        "pm": {
+                            "keeper": {
+                                "allow_any": False,
+                                "allow_override": False,
+                                "allowed_skills": ["project-planner"],
+                            }
+                        }
+                    }
+                },
+            },
+            sort_keys=False,
+        ),
+        encoding="utf-8",
+    )
+    _write_skill(
+        project_dir / "skills" / "promoted",
+        "project-planner",
+        version="2.1.0",
+        network_access=False,
+        script_body="print('ok')\n",
+        compatible_roles=["keeper"],
+    )
+
+    session = AsyncMock()
+    session.add = MagicMock()
+    session.commit = AsyncMock()
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_current_user] = lambda: {"user_id": "ou_pm1", "role": "pm"}
+    app.dependency_overrides[get_db_session] = _async_gen(session)
+    app.dependency_overrides[get_workspace] = lambda: tmp_path
+
+    with patch.object(
+        projects_api,
+        "_get_project_for_user",
+        AsyncMock(return_value=_make_project(id="proj1", pm_user_id="ou_pm1")),
+    ):
+        with patch("hive.agent.tools.keeper_tools._git_commit", return_value="abc"):
+            client = TestClient(app)
+            resp = client.post(
+                "/api/projects/proj1/skills/install",
+                json={
+                    "target_agent_role": "keeper",
+                    "skill_name": "project-planner",
+                    "source": "project-local",
+                },
+            )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "installed"
+    saved = yaml.safe_load((project_dir / "config.yaml").read_text(encoding="utf-8"))
+    assert saved["keeper"]["installed_skills"][0]["name"] == "project-planner"
+    assert saved["keeper"]["installed_skills"][0]["install_mode"] == "catalog"
+    audit_row = session.add.call_args[0][0]
+    assert audit_row.status == "applied"
+    assert audit_row.triggered_by == "pm"
+
+
 def test_install_project_skill_installs_scout_assignment(tmp_path: Path):
     import yaml
 
@@ -3669,10 +3740,10 @@ def test_pm_direct_skill_install_route_requires_extension_flow(tmp_path: Path):
                 "skill_name": "blocked-skill",
                 "source": "project-local",
             },
-        )
+    )
 
     assert resp.status_code == 403
-    assert "direct skill install compatibility lane" in resp.json()["detail"]
+    assert "may not assign skill 'blocked-skill' to scout" in resp.json()["detail"]
 
 
 def test_upgrade_project_skill_upgrades_keeper_assignment(tmp_path: Path):
@@ -3792,10 +3863,10 @@ def test_pm_direct_skill_upgrade_route_requires_extension_flow(tmp_path: Path):
                 "skill_name": "project-planner",
                 "target_version": "2.0.0",
             },
-        )
+    )
 
     assert resp.status_code == 403
-    assert "direct skill upgrade compatibility lane" in resp.json()["detail"]
+    assert "may not assign skill 'project-planner' to keeper" in resp.json()["detail"]
 
 
 def test_upgrade_project_skill_upgrades_scout_assignment(tmp_path: Path):
@@ -3997,10 +4068,10 @@ def test_pm_direct_skill_remove_route_requires_extension_flow(tmp_path: Path):
                 "group_id": "oc_grp1",
                 "skill_name": "blocked-skill",
             },
-        )
+    )
 
     assert resp.status_code == 403
-    assert "direct skill remove compatibility lane" in resp.json()["detail"]
+    assert "may not assign skill 'blocked-skill' to scout" in resp.json()["detail"]
 
 
 @pytest.mark.asyncio
