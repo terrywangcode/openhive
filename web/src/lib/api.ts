@@ -2343,6 +2343,34 @@ async function resolveE2eMock<T>(
     return cloneMock(workRunFromDevTask(task)) as T;
   }
 
+  if (path.match(/^\/api\/projects\/[^/]+\/work-runs\/[^/]+\/resume$/) && method === "POST") {
+    const [, , , projectId, , workRunId] = path.split("/");
+    const task = mocks.mockDevTasks.find(
+      (candidate) => candidate.project_id === projectId && candidate.id === workRunId,
+    );
+    if (!task) {
+      return reject(404, "Work Run not found");
+    }
+    if (task.status !== "stale" && task.status !== "failed") {
+      return reject(409, "Only stale or failed Work Runs can be resumed");
+    }
+    const now = new Date().toISOString();
+    task.status = "running";
+    task.started_at = now;
+    task.finished_at = null;
+    task.result_summary = "Resuming Work Run from the latest checkpoint.";
+    task.latest_event = {
+      id: (task.latest_event?.id ?? 0) + 1,
+      event_type: "running",
+      payload: {
+        status: "running",
+        summary: "Resuming Work Run from the latest checkpoint.",
+      },
+      created_at: now,
+    };
+    return cloneMock(workRunFromDevTask(task)) as T;
+  }
+
   if (path.match(/^\/api\/projects\/[^/]+\/work-runs\/[^/]+\/review$/) && method === "POST") {
     const [, , , projectId, , workRunId] = path.split("/");
     const body: WorkRunReviewRequest = options?.body && typeof options.body === "string"
@@ -3685,6 +3713,14 @@ export const projectsApi = {
     workRunId: string,
   ): Promise<WorkRunInfo> =>
     apiClient.POST("/api/projects/{project_id}/work-runs/{work_run_id}/requeue", {
+      params: { path: { project_id: id, work_run_id: workRunId } },
+    }),
+
+  resumeWorkRun: (
+    id: string,
+    workRunId: string,
+  ): Promise<WorkRunInfo> =>
+    apiClient.POST("/api/projects/{project_id}/work-runs/{work_run_id}/resume", {
       params: { path: { project_id: id, work_run_id: workRunId } },
     }),
 

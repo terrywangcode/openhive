@@ -41,6 +41,7 @@ const { MockApiError, projectsApi } = vi.hoisted(() => {
       listWorkRunRuntimeEvents: vi.fn(),
       reviewWorkRun: vi.fn(),
       cancelWorkRun: vi.fn(),
+      resumeWorkRun: vi.fn(),
       requeueWorkRun: vi.fn(),
     },
   };
@@ -276,6 +277,7 @@ describe("ProjectDevTasksPage", () => {
     projectsApi.listWorkRunRuntimeEvents.mockReset();
     projectsApi.reviewWorkRun.mockReset();
     projectsApi.cancelWorkRun.mockReset();
+    projectsApi.resumeWorkRun.mockReset();
     projectsApi.requeueWorkRun.mockReset();
 
     projectsApi.get.mockResolvedValue(project);
@@ -295,6 +297,12 @@ describe("ProjectDevTasksPage", () => {
       status: "cancelled",
       review_status: "cancelled",
       result_summary: "Work Run cancelled by the operator.",
+    });
+    projectsApi.resumeWorkRun.mockResolvedValue({
+      ...runningTask,
+      status: "running",
+      review_status: "not_ready",
+      result_summary: "Resuming Work Run from the latest checkpoint.",
     });
     projectsApi.requeueWorkRun.mockResolvedValue({
       ...runningTask,
@@ -562,11 +570,41 @@ describe("ProjectDevTasksPage", () => {
     renderWithClient(<ProjectDevTasksPage />);
 
     await screen.findByText("Work Run review");
+    expect(screen.getByRole("button", { name: "Resume run" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Requeue run" }));
 
     await waitFor(() => {
       expect(projectsApi.requeueWorkRun).toHaveBeenCalledWith("proj-123", "task-1");
     });
+  });
+
+  it("resumes a stale Work Run in place", async () => {
+    const user = userEvent.setup();
+    const staleTask: WorkRunInfo = {
+      ...runningTask,
+      status: "stale",
+      review_status: "stale",
+      result_summary: "No heartbeat received from the sandbox worker.",
+      runtime: {
+        ...runningTask.runtime!,
+        status: "stale",
+      },
+    };
+    projectsApi.listWorkRuns.mockResolvedValue([staleTask]);
+    projectsApi.getWorkRun.mockResolvedValue(staleTask);
+    projectsApi.listWorkRunArtifacts.mockResolvedValue([]);
+    projectsApi.getWorkRunArtifactContent.mockRejectedValue(new Error("no artifact"));
+    projectsApi.listWorkRunRuntimeEvents.mockResolvedValue({ items: [], next_after: 0 });
+
+    renderWithClient(<ProjectDevTasksPage />);
+
+    await screen.findByText("Work Run review");
+    await user.click(screen.getByRole("button", { name: "Resume run" }));
+
+    await waitFor(() => {
+      expect(projectsApi.resumeWorkRun).toHaveBeenCalledWith("proj-123", "task-1");
+    });
+    expect(projectsApi.requeueWorkRun).not.toHaveBeenCalled();
   });
 });
 

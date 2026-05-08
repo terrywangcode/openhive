@@ -141,6 +141,17 @@ export default function ProjectDevTasksPage() {
     },
   });
 
+  const resumeMutation = useMutation({
+    mutationFn: ({ taskId }: { taskId: string }) => projectsApi.resumeWorkRun(projectId, taskId),
+    onSuccess: (resumedRun, variables) => {
+      setManualSelectedTaskId(resumedRun.work_run_id);
+      void queryClient.invalidateQueries({ queryKey: ["project-work-runs", projectId] });
+      void queryClient.invalidateQueries({ queryKey: ["project-work-run", projectId, variables.taskId] });
+      void queryClient.invalidateQueries({ queryKey: ["project-work-run-artifacts", projectId, variables.taskId] });
+      void queryClient.invalidateQueries({ queryKey: ["project-work-run-runtime-events", projectId, variables.taskId] });
+    },
+  });
+
   if (projectPending || (project?.status !== "archived" && tasksPending)) {
     return (
       <PageLoader
@@ -345,7 +356,7 @@ export default function ProjectDevTasksPage() {
             summaryArtifact={summaryArtifact ? workRunArtifactContentToDevTaskArtifactContent(summaryArtifact) : null}
             reviewArtifact={reviewArtifact ? workRunArtifactContentToDevTaskArtifactContent(reviewArtifact) : null}
             runtimeEvents={runtimeEvents?.items ?? []}
-            busy={approvalMutation.isPending || cancelMutation.isPending || requeueMutation.isPending}
+            busy={approvalMutation.isPending || cancelMutation.isPending || requeueMutation.isPending || resumeMutation.isPending}
             onApprove={async (taskId) => {
               await approvalMutation.mutateAsync({ taskId, action: "accept" });
             }}
@@ -357,6 +368,9 @@ export default function ProjectDevTasksPage() {
             }}
             onCancel={async (taskId) => {
               await cancelMutation.mutateAsync({ taskId });
+            }}
+            onResume={async (taskId) => {
+              await resumeMutation.mutateAsync({ taskId });
             }}
             onRequeue={async (taskId) => {
               await requeueMutation.mutateAsync({ taskId });

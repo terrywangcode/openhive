@@ -31,6 +31,7 @@ type WorkRunReviewPanelProps = {
   onReject: (taskId: string) => Promise<void> | void;
   onRequestChanges: (taskId: string) => Promise<void> | void;
   onCancel?: (taskId: string) => Promise<void> | void;
+  onResume?: (taskId: string) => Promise<void> | void;
   onRequeue?: (taskId: string) => Promise<void> | void;
 };
 
@@ -61,6 +62,7 @@ export function WorkRunReviewPanel({
   onReject,
   onRequestChanges,
   onCancel,
+  onResume,
   onRequeue,
 }: WorkRunReviewPanelProps) {
   const [decisionDialog, setDecisionDialog] = useState<WorkRunDecision | null>(null);
@@ -435,6 +437,18 @@ export function WorkRunReviewPanel({
                   {t("devTasks.panel.approve")}
                 </Button>
               </div>
+            ) : canResumeWorkRun(selectedTask.status) && onResume ? (
+              <div className="flex flex-wrap items-center gap-3">
+                <StatusBadge label={formatStatusLabel(selectedTask.status, t)} tone={statusTone(selectedTask.status)} />
+                <Button type="button" disabled={busy} onClick={() => onResume(selectedTask.id)}>
+                  {t("devTasks.panel.resumeRun")}
+                </Button>
+                {onRequeue ? (
+                  <Button type="button" variant="secondary" disabled={busy} onClick={() => onRequeue(selectedTask.id)}>
+                    {t("devTasks.panel.requeueRun")}
+                  </Button>
+                ) : null}
+              </div>
             ) : canRequeueWorkRun(selectedTask.status) && onRequeue ? (
               <div className="flex flex-wrap items-center gap-3">
                 <StatusBadge label={formatStatusLabel(selectedTask.status, t)} tone={statusTone(selectedTask.status)} />
@@ -759,6 +773,10 @@ function statusTone(status: string): "success" | "warning" | "danger" | "neutral
 
 function canRequeueWorkRun(status: string): boolean {
   return status === "stale" || status === "failed" || status === "cancelled";
+}
+
+function canResumeWorkRun(status: string): boolean {
+  return status === "stale" || status === "failed";
 }
 
 function formatStatusLabel(status: string, t: ReturnType<typeof useDashboardLanguage>["t"]): string {
