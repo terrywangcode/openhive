@@ -1378,6 +1378,110 @@ async def cancel_dev_task(
     return _serialize_task(task, event, runtime=sandbox_run)
 
 
+@router.post("/dev-tasks/{task_id}/requeue", response_model=DevTaskInfo, status_code=status.HTTP_201_CREATED)
+async def requeue_dev_task(
+    task_id: str,
+    project_scope: str = Depends(_require_project_scope),
+    session: AsyncSession = Depends(get_db_session),
+    task_runtime: SandboxTaskRuntime = Depends(get_task_runtime),
+    workspace_manager: DevTaskWorkspaceManager = Depends(get_workspace_manager),
+) -> DevTaskInfo:
+    """Create a new run from a stale or failed task's last sandbox workspace."""
+    source_task = await get_dev_task(session, project_id=project_scope, task_id=task_id)
+    if source_task is None:
+        raise HTTPException(status_code=404, detail="Dev task not found")
+    source_task = _as_dev_task_row(source_task)
+    await _sync_task_status(
+        task=source_task,
+        project_scope=project_scope,
+        session=session,
+        task_runtime=task_runtime,
+    )
+    if source_task.status not in {"stale", "failed", "cancelled"}:
+        raise HTTPException(status_code=409, detail="Only stale, failed, or cancelled dev tasks can be requeued")
+    source_workspace_path = source_task.workspace_path if _workspace_path_exists(source_task.workspace_path) else None
+    if source_workspace_path is None:
+        raise HTTPException(status_code=409, detail="Original sandbox workspace is not available for requeue")
+
+    execution_intent = _json_map(source_task.execution_intent or {})
+    execution_intent["requeued_from_task_id"] = source_task.id
+    execution_intent["requeue_reason"] = str(source_task.status)
+    task = await create_dev_task(
+        session,
+        project_id=source_task.project_id,
+        requested_by=source_task.requested_by,
+        requested_via_agent_id=source_task.requested_via_agent_id,
+        backend=source_task.backend,
+        task_type=source_task.task_type,
+        network_mode=source_task.network_mode,
+        recipe_id=source_task.recipe_id,
+        execution_profile_id=source_task.execution_profile_id,
+        target_paths=list(source_task.target_paths),
+        prompt=source_task.prompt,
+        acceptance_criteria=list(source_task.acceptance_criteria),
+        execution_intent=execution_intent,
+        workspace_path=source_workspace_path,
+    )
+    task = _as_dev_task_row(task)
+    task.workspace_path = str(workspace_manager.resolve_task_layout(task.id).repo)
+    task_spec = DevTaskSpec(
+        task_id=task.id,
+        project_id=task.project_id,
+        requested_by=task.requested_by,
+        requested_via_agent_id=task.requested_via_agent_id,
+        backend=task.backend,
+        task_type=task.task_type,
+        network_mode=task.network_mode,
+        workspace_path=task.workspace_path,
+        recipe_id=task.recipe_id,
+        execution_profile_id=task.execution_profile_id,
+        target_paths=list(task.target_paths),
+        prompt=task.prompt,
+        acceptance_criteria=list(task.acceptance_criteria),
+        execution_intent=execution_intent,
+        timeout_seconds=_runtime_budget_seconds_from_intent(execution_intent),
+        source_workspace_path=source_workspace_path,
+        requested_workspace_path=source_workspace_path,
+    )
+    event = await create_dev_task_event(
+        session,
+        task_id=task.id,
+        project_id=task.project_id,
+        event_type="created",
+        payload=_build_event_payload(task, status="queued", summary="Requeued from a previous Work Run."),
+    )
+    try:
+        runtime_status = await task_runtime.start_task(task_spec)
+    except RuntimeError as exc:
+        task.status = "failed"
+        task.result_summary = f"Failed to start sandbox runtime: {exc}"
+        event = await create_dev_task_event(
+            session,
+            task_id=task.id,
+            project_id=task.project_id,
+            event_type="failed",
+            payload=_build_event_payload(task, status="failed", summary=task.result_summary, error=str(exc)),
+        )
+        await session.commit()
+        return _serialize_task(task, event, runtime=await get_sandbox_run(session, task_id=task.id))
+    _apply_runtime_status(task, runtime_status)
+    event = await create_dev_task_event(
+        session,
+        task_id=task.id,
+        project_id=task.project_id,
+        event_type=runtime_status.state,
+        payload=_build_event_payload(
+            task,
+            status=runtime_status.state,
+            backend_state=runtime_status.state,
+            summary=runtime_status.summary,
+            error=runtime_status.error,
+        ),
+    )
+    await session.commit()
+    return _serialize_task(task, event, runtime=await get_sandbox_run(session, task_id=task.id))
+
+
 @router.get("/dev-tasks/{task_id}/artifacts", response_model=list[DevTaskArtifactInfo])
 async def list_dev_task_artifacts(
     task_id: str,

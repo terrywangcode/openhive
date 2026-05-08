@@ -3680,6 +3680,14 @@ export const projectsApi = {
       params: { path: { project_id: id, work_run_id: workRunId } },
     }),
 
+  requeueWorkRun: (
+    id: string,
+    workRunId: string,
+  ): Promise<WorkRunInfo> =>
+    apiClient.POST("/api/projects/{project_id}/work-runs/{work_run_id}/requeue", {
+      params: { path: { project_id: id, work_run_id: workRunId } },
+    }),
+
   listSessions: (
     id: string,
     params?: { agentId?: string; source?: string; limit?: number; offset?: number },

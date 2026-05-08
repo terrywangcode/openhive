@@ -156,6 +156,26 @@ def test_review_project_work_run_maps_accept_to_dev_task_approval() -> None:
     }
 
 
+def test_requeue_project_work_run_proxies_to_sandbox_requeue() -> None:
+    client = TestClient(_make_app(), raise_server_exceptions=True)
+    sandbox_request = AsyncMock(return_value=_JsonResponse(_dev_task_payload(id="task_2", status="running")))
+
+    with (
+        patch("hive.gateway.api.projects._get_project_for_user", AsyncMock(return_value=_project())),
+        patch("hive.gateway.api.projects._sandbox_request", sandbox_request),
+    ):
+        response = client.post("/api/projects/proj1/work-runs/task_1/requeue")
+
+    assert response.status_code == 201
+    assert response.json()["work_run_id"] == "task_2"
+    assert response.json()["review_status"] == "not_ready"
+    sandbox_request.assert_awaited_once_with(
+        "POST",
+        "/dev-tasks/task_1/requeue",
+        project_id="proj1",
+    )
+
+
 def test_project_work_run_artifact_aliases_are_semantic() -> None:
     client = TestClient(_make_app(), raise_server_exceptions=True)
     sandbox_request = AsyncMock(

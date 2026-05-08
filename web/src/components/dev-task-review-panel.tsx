@@ -31,6 +31,7 @@ type WorkRunReviewPanelProps = {
   onReject: (taskId: string) => Promise<void> | void;
   onRequestChanges: (taskId: string) => Promise<void> | void;
   onCancel?: (taskId: string) => Promise<void> | void;
+  onRequeue?: (taskId: string) => Promise<void> | void;
 };
 
 type PhasePlanItem = {
@@ -53,6 +54,7 @@ export function WorkRunReviewPanel({
   onReject,
   onRequestChanges,
   onCancel,
+  onRequeue,
 }: WorkRunReviewPanelProps) {
   const [decisionDialog, setDecisionDialog] = useState<WorkRunDecision | null>(null);
   const { language, t } = useDashboardLanguage();
@@ -397,6 +399,13 @@ export function WorkRunReviewPanel({
                   {t("devTasks.panel.approve")}
                 </Button>
               </div>
+            ) : canRequeueWorkRun(selectedTask.status) && onRequeue ? (
+              <div className="flex flex-wrap items-center gap-3">
+                <StatusBadge label={formatStatusLabel(selectedTask.status, t)} tone={statusTone(selectedTask.status)} />
+                <Button type="button" variant="secondary" disabled={busy} onClick={() => onRequeue(selectedTask.id)}>
+                  {t("devTasks.panel.requeueRun")}
+                </Button>
+              </div>
             ) : (selectedTask.status === "queued" || selectedTask.status === "running" || selectedTask.status === "stale") && onCancel ? (
               <div className="flex flex-wrap items-center gap-3">
                 <StatusBadge label={formatStatusLabel(selectedTask.status, t)} tone={statusTone(selectedTask.status)} />
@@ -710,6 +719,10 @@ function statusTone(status: string): "success" | "warning" | "danger" | "neutral
     return "danger";
   }
   return "neutral";
+}
+
+function canRequeueWorkRun(status: string): boolean {
+  return status === "stale" || status === "failed" || status === "cancelled";
 }
 
 function formatStatusLabel(status: string, t: ReturnType<typeof useDashboardLanguage>["t"]): string {

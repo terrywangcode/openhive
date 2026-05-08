@@ -2190,6 +2190,64 @@ def test_cancel_dev_task_cancels_stale_runtime():
     session.commit.assert_awaited_once()
 
 
+def test_requeue_dev_task_starts_new_task_from_stale_workspace(tmp_path: Path):
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    source_repo = tmp_path / "task_1" / "repo"
+    source_repo.mkdir(parents=True)
+    source_task = _task_row(
+        id="task_1",
+        status="stale",
+        workspace_path=str(source_repo),
+        execution_intent={"runtime_budget_seconds": 7200},
+    )
+    new_task = _task_row(id="task_2", status="queued", workspace_path=str(source_repo))
+    created_event = _event_row(id=5, task_id="task_2", event_type="created", payload={"status": "queued"})
+    running_event = _event_row(id=6, task_id="task_2", event_type="running", payload={"status": "running"})
+    sandbox_run = MagicMock(
+        backend_run_id="run_2",
+        status="running",
+        execution_class="sandbox_local",
+        pid=4242,
+        workspace_path="/sandbox/tasks/task_2/repo",
+        artifact_root="/sandbox/tasks/task_2/artifacts",
+        log_root="/sandbox/tasks/task_2/logs",
+        last_heartbeat=datetime(2026, 4, 2, 10, 2, 0),
+        started_at=datetime(2026, 4, 2, 10, 0, 5),
+        finished_at=None,
+    )
+    task_runtime = AsyncMock()
+    task_runtime.poll_task = AsyncMock(return_value=None)
+    task_runtime.start_task = AsyncMock(
+        return_value=BackendStatus(task_id="task_2", backend="codex", state="running", summary="Requeued.")
+    )
+    task_runtime.collect_artifacts = AsyncMock(return_value=[])
+
+    with (
+        patch("hive.container.sandbox_api.get_dev_task", AsyncMock(return_value=source_task)),
+        patch("hive.container.sandbox_api.list_dev_task_events", AsyncMock(return_value=[])),
+        patch("hive.container.sandbox_api.create_dev_task", AsyncMock(return_value=new_task)) as create_task,
+        patch(
+            "hive.container.sandbox_api.create_dev_task_event",
+            AsyncMock(side_effect=[created_event, running_event]),
+        ),
+        patch("hive.container.sandbox_api.get_sandbox_run", AsyncMock(return_value=sandbox_run)),
+    ):
+        client = _client(session, task_runtime=task_runtime)
+        resp = client.post("/dev-tasks/task_1/requeue", headers={"X-Project-Id": "proj_1"})
+
+    assert resp.status_code == 201
+    body = resp.json()
+    assert body["id"] == "task_2"
+    assert body["status"] == "running"
+    assert create_task.await_args.kwargs["workspace_path"] == str(source_repo)
+    assert create_task.await_args.kwargs["execution_intent"]["requeued_from_task_id"] == "task_1"
+    assert create_task.await_args.kwargs["execution_intent"]["requeue_reason"] == "stale"
+    task_spec = task_runtime.start_task.await_args.args[0]
+    assert task_spec.source_workspace_path == str(source_repo)
+    assert task_spec.timeout_seconds == 7200
+
+
 def test_cancel_dev_task_rejects_terminal_task():
     session = AsyncMock()
     session.commit = AsyncMock()

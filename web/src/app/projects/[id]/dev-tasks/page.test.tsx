@@ -41,6 +41,7 @@ const { MockApiError, projectsApi } = vi.hoisted(() => {
       listWorkRunRuntimeEvents: vi.fn(),
       reviewWorkRun: vi.fn(),
       cancelWorkRun: vi.fn(),
+      requeueWorkRun: vi.fn(),
     },
   };
 });
@@ -275,6 +276,7 @@ describe("ProjectDevTasksPage", () => {
     projectsApi.listWorkRunRuntimeEvents.mockReset();
     projectsApi.reviewWorkRun.mockReset();
     projectsApi.cancelWorkRun.mockReset();
+    projectsApi.requeueWorkRun.mockReset();
 
     projectsApi.get.mockResolvedValue(project);
     projectsApi.listWorkRuns.mockResolvedValue([awaitingTask, runningTask]);
@@ -293,6 +295,12 @@ describe("ProjectDevTasksPage", () => {
       status: "cancelled",
       review_status: "cancelled",
       result_summary: "Work Run cancelled by the operator.",
+    });
+    projectsApi.requeueWorkRun.mockResolvedValue({
+      ...runningTask,
+      work_run_id: "task-requeued",
+      status: "running",
+      review_status: "not_ready",
     });
   });
 
@@ -516,7 +524,7 @@ describe("ProjectDevTasksPage", () => {
     });
   });
 
-  it("offers cancellation for a stale Work Run", async () => {
+  it("offers requeue for a stale Work Run", async () => {
     const user = userEvent.setup();
     const staleTask: WorkRunInfo = {
       ...runningTask,
@@ -537,12 +545,10 @@ describe("ProjectDevTasksPage", () => {
     renderWithClient(<ProjectDevTasksPage />);
 
     await screen.findByText("Work Run review");
-    await user.click(screen.getByRole("button", { name: "Cancel run" }));
-    const dialog = await screen.findByRole("dialog");
-    await user.click(within(dialog).getByRole("button", { name: "Cancel run" }));
+    await user.click(screen.getByRole("button", { name: "Requeue run" }));
 
     await waitFor(() => {
-      expect(projectsApi.cancelWorkRun).toHaveBeenCalledWith("proj-123", "task-1");
+      expect(projectsApi.requeueWorkRun).toHaveBeenCalledWith("proj-123", "task-1");
     });
   });
 });
