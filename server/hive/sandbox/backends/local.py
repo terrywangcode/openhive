@@ -241,6 +241,7 @@ class LocalSandboxBackend:
                 target_paths=command.target_paths,
                 prompt=command.prompt_text or " ".join(command.command),
                 acceptance_criteria=[],
+                execution_intent={},
                 source_workspace_path=command.source_workspace_path,
                 requested_workspace_path=command.requested_workspace_path,
             )

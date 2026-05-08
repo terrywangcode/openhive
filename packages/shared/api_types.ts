@@ -510,6 +510,7 @@ export interface DevTaskArtifactReadyPayload {
 export interface DevTaskCreateRequest {
   acceptance_criteria?: string[];
   backend: "codex";
+  execution_intent?: JsonMap;
   execution_profile_id?: string | null;
   network_mode?: "allowlisted" | "disabled";
   project_id: string;
@@ -1986,6 +1987,7 @@ export interface WorkRunArtifactInfo {
 export interface WorkRunCreateRequest {
   acceptance_criteria?: string[];
   backend: "codex";
+  execution_intent?: JsonMap;
   execution_profile_id?: string | null;
   network_mode?: "allowlisted" | "disabled";
   project_id: string;
@@ -2004,6 +2006,7 @@ export interface WorkRunInfo {
   artifact_manifest?: JsonMap;
   backend: string;
   created_at: string;
+  execution_intent?: JsonMap;
   execution_profile_id?: string | null;
   finished_at?: string | null;
   latest_event?: packages__shared__api_types__DevTaskEventInfo | null;
@@ -2159,6 +2162,7 @@ export interface hive__container__sandbox_api__DevTaskInfo {
   acceptance_criteria?: string[];
   backend: string;
   created_at: string;
+  execution_intent?: JsonMap;
   execution_profile_id?: string | null;
   finished_at?: string | null;
   id: string;
@@ -2215,6 +2219,7 @@ export interface packages__shared__api_types__DevTaskInfo {
   acceptance_criteria?: string[];
   backend: string;
   created_at: string;
+  execution_intent?: JsonMap;
   execution_profile_id?: string | null;
   finished_at?: string | null;
   id: string;

@@ -960,6 +960,7 @@ class DevTask(Base):
     target_paths = Column(JSONB, nullable=False, default=list)
     prompt = Column(Text, nullable=False)
     acceptance_criteria = Column(JSONB, nullable=False, default=list)
+    execution_intent = Column(JSONB, nullable=False, default=dict)
     result_summary = Column(Text, nullable=True)
     patch_manifest = Column(JSONB, nullable=True)
     test_summary = Column(JSONB, nullable=True)

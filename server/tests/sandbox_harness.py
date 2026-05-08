@@ -93,6 +93,7 @@ class InMemorySandboxStore:
         target_paths: list[str],
         prompt: str,
         acceptance_criteria: list[str],
+        execution_intent=None,
         workspace_path: str | None = None,
     ) -> SimpleNamespace:
         self.task_counter += 1
@@ -113,6 +114,7 @@ class InMemorySandboxStore:
             target_paths=list(target_paths),
             prompt=prompt,
             acceptance_criteria=list(acceptance_criteria),
+            execution_intent=dict(execution_intent or {}),
             result_summary=None,
             patch_manifest=None,
             test_summary=None,

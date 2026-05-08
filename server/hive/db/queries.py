@@ -865,6 +865,7 @@ async def create_dev_task(
     target_paths: list[str],
     prompt: str,
     acceptance_criteria: list[str],
+    execution_intent: FlatMap | None = None,
     workspace_path: str | None = None,
 ) -> DevTask:
     """Create and flush one dev task row."""
@@ -883,6 +884,7 @@ async def create_dev_task(
         target_paths=target_paths,
         prompt=prompt,
         acceptance_criteria=acceptance_criteria,
+        execution_intent=dict(execution_intent or {}),
     )
     session.add(row)
     await session.flush()

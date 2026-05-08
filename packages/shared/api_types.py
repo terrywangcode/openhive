@@ -2244,6 +2244,7 @@ class DevTaskCreateRequest(BaseModel):
     target_paths: list[str] = Field(default_factory=list)
     prompt: str = Field(min_length=1)
     acceptance_criteria: list[str] = Field(default_factory=list)
+    execution_intent: JsonMap = Field(default_factory=dict)
     workspace_path: str | None = None
     workspace_archive_b64: str | None = None
 
@@ -2289,6 +2290,7 @@ class DevTaskInfo(BaseModel):
     target_paths: list[str] = Field(default_factory=list)
     prompt: str
     acceptance_criteria: list[str] = Field(default_factory=list)
+    execution_intent: JsonMap = Field(default_factory=dict)
     result_summary: str | None = None
     patch_manifest: JsonMap | None = None
     test_summary: JsonMap | None = None
@@ -2427,6 +2429,7 @@ class WorkRunCreateRequest(BaseModel):
     target_paths: list[str] = Field(default_factory=list)
     prompt: str = Field(min_length=1)
     acceptance_criteria: list[str] = Field(default_factory=list)
+    execution_intent: JsonMap = Field(default_factory=dict)
     workspace_path: str | None = None
     workspace_archive_b64: str | None = None
 
@@ -2460,6 +2463,7 @@ class WorkRunInfo(BaseModel):
     target_paths: list[str] = Field(default_factory=list)
     prompt: str
     acceptance_criteria: list[str] = Field(default_factory=list)
+    execution_intent: JsonMap = Field(default_factory=dict)
     result_summary: str | None = None
     artifact_manifest: JsonMap = Field(default_factory=dict)
     created_at: datetime

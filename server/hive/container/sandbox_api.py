@@ -81,6 +81,7 @@ class DevTaskCreateRequest(BaseModel):
     target_paths: list[str] = Field(default_factory=list)
     prompt: str = Field(min_length=1)
     acceptance_criteria: list[str] = Field(default_factory=list)
+    execution_intent: JsonMap = Field(default_factory=dict)
     workspace_path: str | None = None
     workspace_archive_b64: str | None = None
 
@@ -126,6 +127,7 @@ class DevTaskInfo(BaseModel):
     target_paths: list[str] = Field(default_factory=list)
     prompt: str
     acceptance_criteria: list[str] = Field(default_factory=list)
+    execution_intent: JsonMap = Field(default_factory=dict)
     result_summary: str | None = None
     patch_manifest: JsonMap | None = None
     test_summary: JsonMap | None = None
@@ -337,6 +339,7 @@ class _DevTaskRow(Protocol):
     target_paths: list[str]
     prompt: str
     acceptance_criteria: list[str]
+    execution_intent: JsonMap
     result_summary: str | None
     patch_manifest: JsonMap | None
     test_summary: JsonMap | None
@@ -472,6 +475,7 @@ def _serialize_task(row: object, latest_event: object | None, *, runtime: object
         target_paths=list(task.target_paths),
         prompt=task.prompt,
         acceptance_criteria=list(task.acceptance_criteria),
+        execution_intent=_json_map(getattr(task, "execution_intent", {}) or {}),
         result_summary=task.result_summary,
         patch_manifest=_json_map(task.patch_manifest) if task.patch_manifest is not None else None,
         test_summary=_json_map(task.test_summary) if task.test_summary is not None else None,
@@ -1024,6 +1028,38 @@ def _resolve_recipe_selection(request: DevTaskCreateRequest) -> ResolvedRecipeSe
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+@dataclass(frozen=True)
+class _PreflightBlock:
+    reason: str
+    message: str
+    required_user_choices: list[str]
+
+
+def _preflight_dev_task(
+    request: DevTaskCreateRequest,
+    *,
+    source_workspace_path: str | None,
+) -> _PreflightBlock | None:
+    execution_intent = _json_map(request.execution_intent)
+    if execution_intent.get("requires_research") is not True:
+        return None
+    if str(execution_intent.get("user_confirmed_fallback") or "") == "model_background_only":
+        return None
+    has_source_material = bool(source_workspace_path or request.workspace_archive_b64)
+    has_governed_research = request.network_mode == "allowlisted"
+    if has_source_material or has_governed_research:
+        return None
+    return _PreflightBlock(
+        reason="missing_research_source",
+        message=(
+            "This Work Run needs research, but no source files or governed research capability are available. "
+            "Provide source material, enable governed research, or ask the agent to continue with "
+            "model-background knowledge only."
+        ),
+        required_user_choices=["provide_sources", "enable_governed_research", "use_model_background_only"],
+    )
+
+
 @router.post(
     "/dev-tasks",
     response_model=DevTaskInfo,
@@ -1063,6 +1099,7 @@ async def post_dev_task(
         target_paths=request.target_paths,
         prompt=request.prompt,
         acceptance_criteria=request.acceptance_criteria,
+        execution_intent=_json_map(request.execution_intent),
         workspace_path=request.workspace_path,
     )
     task = _as_dev_task_row(task)
@@ -1083,6 +1120,7 @@ async def post_dev_task(
         target_paths=request.target_paths,
         prompt=request.prompt,
         acceptance_criteria=request.acceptance_criteria,
+        execution_intent=_json_map(request.execution_intent),
         source_workspace_path=source_workspace_path,
         requested_workspace_path=request.workspace_path,
     )
@@ -1099,6 +1137,24 @@ async def post_dev_task(
         event_type="created",
         payload=_build_event_payload(task, status="queued"),
     )
+    preflight_block = _preflight_dev_task(request, source_workspace_path=source_workspace_path)
+    if preflight_block is not None:
+        task.status = "failed"
+        task.result_summary = preflight_block.message
+        event = await create_dev_task_event(
+            session,
+            task_id=task.id,
+            project_id=request.project_id,
+            event_type="failed",
+            payload={
+                **_build_event_payload(task, status="failed", summary=preflight_block.message),
+                "preflight_decision": "needs_input",
+                "preflight_reason": preflight_block.reason,
+                "required_user_choices": list(preflight_block.required_user_choices),
+            },
+        )
+        await session.commit()
+        return _serialize_task(task, event, runtime=None)
     await session.commit()
 
     try:

@@ -42,6 +42,7 @@ class DevTaskSpec:
     target_paths: list[str]
     prompt: str
     acceptance_criteria: list[str]
+    execution_intent: JsonMap = field(default_factory=dict)
     recipe_id: str | None = None
     execution_profile_id: str | None = None
     source_workspace_path: str | None = None

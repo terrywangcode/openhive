@@ -159,6 +159,45 @@ async def test_start_dev_task_infers_presentation_target_paths_from_prompt():
         "scripts/build_launch_deck.py",
         "deliverables/launch-review.pptx",
     ]
+    assert payload["execution_intent"]["requires_artifact_generation"] is True
+    assert payload["execution_intent"]["artifact_kind"] == "presentation"
+
+
+@pytest.mark.asyncio
+async def test_start_dev_task_declares_research_intent_for_research_presentation():
+    tool = StartDevTaskTool(scope=_scope())
+    response = _mock_response(
+        {
+            "id": "task_1",
+            "status": "queued",
+            "backend": "codex",
+            "task_type": "build_presentation",
+            "recipe_id": "recipe.presentation_authoring",
+            "latest_event": {"event_type": "created"},
+        }
+    )
+    client = AsyncMock()
+    client.post = AsyncMock(return_value=response)
+    client.__aenter__.return_value = client
+    client.__aexit__.return_value = None
+
+    with patch("hive.agent.tools.keeper_tools.httpx.AsyncClient", return_value=client):
+        await tool.execute(
+            requested_by="pm_user",
+            prompt="Research OpenClaw thoroughly and create a professional PowerPoint.",
+            task_type="build_presentation",
+            recipe_id="recipe.presentation_authoring",
+            target_paths=["presentations/openclaw_research.pptx"],
+        )
+
+    payload = client.post.await_args.kwargs["json"]
+    assert payload["execution_intent"]["requires_research"] is True
+    assert payload["execution_intent"]["requires_fresh_external_data"] is True
+    assert payload["execution_intent"]["acceptable_fallbacks"] == [
+        "provided_sources",
+        "governed_web_research",
+        "model_background_only",
+    ]
 
 
 @pytest.mark.asyncio

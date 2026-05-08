@@ -55,6 +55,7 @@ def _task_row(**overrides):
     row.target_paths = overrides.get("target_paths", ["server/skills/demo"])
     row.prompt = overrides.get("prompt", "Update the skill.")
     row.acceptance_criteria = overrides.get("acceptance_criteria", ["Tests pass"])
+    row.execution_intent = overrides.get("execution_intent", {})
     row.result_summary = overrides.get("result_summary")
     row.patch_manifest = overrides.get("patch_manifest")
     row.test_summary = overrides.get("test_summary")
@@ -172,6 +173,67 @@ def test_post_dev_task_creates_task_and_event():
     assert create_event.await_count == 2
     task_runtime.start_task.assert_awaited_once()
     assert session.commit.await_count == 2
+
+
+def test_post_dev_task_blocks_declared_research_without_source_or_research_capability():
+    session = AsyncMock()
+    session.commit = AsyncMock()
+    task = _task_row(
+        task_type="build_presentation",
+        target_paths=["presentations/openclaw_research.pptx"],
+        execution_intent={"requires_research": True, "artifact_kind": "presentation"},
+    )
+    event = _event_row()
+    failed_event = _event_row(
+        id=2,
+        event_type="failed",
+        payload={
+            "status": "failed",
+            "preflight_decision": "needs_input",
+            "preflight_reason": "missing_research_source",
+        },
+    )
+    task_runtime = AsyncMock()
+    task_runtime.start_task = AsyncMock()
+
+    with (
+        patch("hive.container.sandbox_api.create_dev_task", AsyncMock(return_value=task)),
+        patch(
+            "hive.container.sandbox_api.create_dev_task_event",
+            AsyncMock(side_effect=[event, failed_event]),
+        ) as create_event,
+    ):
+        client = _client(session, task_runtime=task_runtime)
+        resp = client.post(
+            "/dev-tasks",
+            headers={"X-Project-Id": "proj_1"},
+            json={
+                "project_id": "proj_1",
+                "requested_by": "pm_user",
+                "requested_via_agent_id": "keeper:proj_1",
+                "backend": "codex",
+                "task_type": "build_presentation",
+                "network_mode": "disabled",
+                "recipe_id": "recipe.presentation_authoring",
+                "target_paths": ["presentations/openclaw_research.pptx"],
+                "prompt": "Research OpenClaw thoroughly and create a PowerPoint.",
+                "execution_intent": {
+                    "requires_research": True,
+                    "requires_artifact_generation": True,
+                    "artifact_kind": "presentation",
+                },
+            },
+        )
+
+    assert resp.status_code == 201
+    body = resp.json()
+    assert body["status"] == "failed"
+    assert body["result_summary"].startswith("This Work Run needs research")
+    assert body["execution_intent"]["requires_research"] is True
+    assert body["latest_event"]["payload"]["preflight_reason"] == "missing_research_source"
+    task_runtime.start_task.assert_not_called()
+    assert create_event.await_count == 2
+    assert session.commit.await_count == 1
 
 
 def test_post_dev_task_uses_workspace_archive_when_workspace_path_is_unavailable(tmp_path: Path):

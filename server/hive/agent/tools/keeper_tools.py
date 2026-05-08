@@ -326,6 +326,10 @@ def _format_dev_task_review(task: dict[str, Any]) -> str:
 
 
 _PRESENTATION_TARGET_PATH_PATTERN = re.compile(r"(?P<path>(?:[A-Za-z0-9_.-]+/)+[A-Za-z0-9_.-]+\.(?:py|pptx))")
+_RESEARCH_INTENT_PATTERN = re.compile(
+    r"\b(research|current|latest|roadmap|comparison|competitor|market|thoroughly)\b",
+    re.IGNORECASE,
+)
 
 
 def _normalize_dev_task_target_paths(
@@ -358,6 +362,34 @@ def _normalize_acceptance_criteria(
     acceptance_criteria: list[str] | str | None,
 ) -> list[str]:
     return _normalize_string_list_argument(acceptance_criteria, split_commas=False)
+
+
+def _normalize_execution_intent(
+    *,
+    task_type: str,
+    prompt: str,
+    execution_intent: dict[str, object] | str | None,
+) -> dict[str, object]:
+    if isinstance(execution_intent, dict):
+        return dict(execution_intent)
+    if isinstance(execution_intent, str) and execution_intent.strip():
+        try:
+            parsed = json.loads(execution_intent)
+        except json.JSONDecodeError:
+            parsed = None
+        if isinstance(parsed, dict):
+            return dict(parsed)
+    if task_type != "build_presentation":
+        return {}
+    requires_research = bool(_RESEARCH_INTENT_PATTERN.search(prompt))
+    return {
+        "requires_research": requires_research,
+        "requires_fresh_external_data": requires_research,
+        "requires_artifact_generation": True,
+        "artifact_kind": "presentation",
+        "expected_duration_class": "long",
+        "acceptable_fallbacks": ["provided_sources", "governed_web_research", "model_background_only"],
+    }
 
 
 def _normalize_string_list_argument(
@@ -522,6 +554,16 @@ class StartDevTaskTool(Tool):
                     ),
                     "default": [],
                 },
+                "execution_intent": {
+                    "type": "object",
+                    "description": (
+                        "Agent-declared execution contract inferred from the user request. "
+                        "For research decks, include requires_research=true and artifact_kind=presentation. "
+                        "If the user explicitly accepts model-background knowledge only, include "
+                        "user_confirmed_fallback=model_background_only."
+                    ),
+                    "default": {},
+                },
                 "network_mode": {
                     "type": "string",
                     "enum": ["disabled", "allowlisted"],
@@ -558,6 +600,7 @@ class StartDevTaskTool(Tool):
         task_type: str = "modify_project_asset",
         target_paths: list[str] | str | None = None,
         acceptance_criteria: list[str] | str | None = None,
+        execution_intent: dict[str, object] | str | None = None,
         network_mode: str = "disabled",
         recipe_id: str | None = None,
         execution_profile_id: str | None = None,
@@ -581,6 +624,11 @@ class StartDevTaskTool(Tool):
             "target_paths": normalized_target_paths,
             "prompt": prompt,
             "acceptance_criteria": _normalize_acceptance_criteria(acceptance_criteria),
+            "execution_intent": _normalize_execution_intent(
+                task_type=task_type,
+                prompt=prompt,
+                execution_intent=execution_intent,
+            ),
             "workspace_path": workspace_path,
         }
         try:

@@ -119,6 +119,7 @@ def test_create_project_work_run_proxies_to_sandbox_dev_task_create() -> None:
                 "target_paths": ["reports/market.md"],
                 "prompt": "Generate the market report.",
                 "acceptance_criteria": ["Report cites source refs."],
+                "execution_intent": {"requires_research": True},
             },
         )
 
@@ -127,6 +128,7 @@ def test_create_project_work_run_proxies_to_sandbox_dev_task_create() -> None:
     call = sandbox_request.await_args
     assert call.args == ("POST", "/dev-tasks")
     assert call.kwargs["json_body"]["task_type"] == "market_report"
+    assert call.kwargs["json_body"]["execution_intent"] == {"requires_research": True}
     assert "run_kind" not in call.kwargs["json_body"]
 
 

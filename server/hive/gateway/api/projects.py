@@ -5868,6 +5868,7 @@ def _dev_task_create_from_work_run(request: WorkRunCreateRequest) -> DevTaskCrea
         target_paths=list(request.target_paths),
         prompt=request.prompt,
         acceptance_criteria=list(request.acceptance_criteria),
+        execution_intent=_json_map(request.execution_intent),
         workspace_path=request.workspace_path,
         workspace_archive_b64=request.workspace_archive_b64,
     )
@@ -5927,6 +5928,7 @@ def _work_run_from_dev_task(task: DevTaskInfo) -> WorkRunInfo:
         target_paths=list(task.target_paths),
         prompt=task.prompt,
         acceptance_criteria=list(task.acceptance_criteria),
+        execution_intent=_json_map(getattr(task, "execution_intent", {}) or {}),
         result_summary=task.result_summary,
         artifact_manifest=_artifact_manifest_from_dev_task(task),
         created_at=task.created_at,
