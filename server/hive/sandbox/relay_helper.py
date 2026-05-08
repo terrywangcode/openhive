@@ -16,6 +16,7 @@ from hive.sandbox.types import SandboxRelayBootstrap
 
 _DEFAULT_MAX_TOKENS = 4096
 _DEFAULT_TEMPERATURE = 0.3
+_DEFAULT_TIMEOUT_SECONDS = 30.0
 _BOOTSTRAP_ENV_KEY = "OPENHIVE_SANDBOX_RELAY_BOOTSTRAP"
 _HEREDOC_RE = re.compile(
     r"cat\s*>\s*(?P<path>['\"]?[^'\"\s]+['\"]?)\s*<<\s*['\"]?(?P<tag>[A-Za-z0-9_-]+)['\"]?\n"
@@ -30,6 +31,7 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument("--task-file", required=True)
     parser.add_argument("--max-tokens", type=int, default=_DEFAULT_MAX_TOKENS)
     parser.add_argument("--temperature", type=float, default=_DEFAULT_TEMPERATURE)
+    parser.add_argument("--timeout-seconds", type=float, default=_DEFAULT_TIMEOUT_SECONDS)
     parser.add_argument("--target-path", action="append", default=[])
     return parser.parse_args()
 
@@ -62,26 +64,78 @@ async def _run() -> int:
         raise RuntimeError(f"Model {args.model!r} is not allowed for relay task {bootstrap.task_id!r}.")
 
     prompt = _load_prompt(Path(args.task_file))
-    async with httpx.AsyncClient(timeout=30.0) as client:
-        response = await client.post(
-            bootstrap.relay_chat_url,
-            headers={"Authorization": f"Bearer {bootstrap.token}"},
-            json={
-                "model": args.model,
-                "messages": [{"role": "user", "content": prompt}],
-                "max_tokens": args.max_tokens,
-                "temperature": args.temperature,
-                "tools": None,
-            },
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(args.timeout_seconds)) as client:
+            response = await client.post(
+                bootstrap.relay_chat_url,
+                headers={"Authorization": f"Bearer {bootstrap.token}"},
+                json={
+                    "model": args.model,
+                    "messages": [{"role": "user", "content": prompt}],
+                    "max_tokens": args.max_tokens,
+                    "temperature": args.temperature,
+                    "tools": None,
+                },
+            )
+            response.raise_for_status()
+            body = response.json()
+    except httpx.TimeoutException as exc:
+        raise RuntimeError(
+            _format_relay_error(
+                error_type="timeout",
+                summary=f"LLM relay did not return before the {args.timeout_seconds:.1f}s request deadline.",
+                retryable=True,
+            )
+        ) from exc
+    except httpx.HTTPStatusError as exc:
+        raise RuntimeError(
+            _format_relay_error(
+                error_type="http_status",
+                summary=f"LLM relay returned HTTP {exc.response.status_code}.",
+                retryable=500 <= exc.response.status_code < 600,
+            )
+        ) from exc
+    except httpx.RequestError as exc:
+        raise RuntimeError(
+            _format_relay_error(
+                error_type="request_error",
+                summary=f"LLM relay request failed: {exc.__class__.__name__}.",
+                retryable=True,
+            )
+        ) from exc
+    if not isinstance(body, dict):
+        raise RuntimeError(
+            _format_relay_error(
+                error_type="invalid_response",
+                summary="LLM relay returned a non-object response.",
+                retryable=False,
+            )
         )
-        response.raise_for_status()
-        body = response.json()
     text = str(body.get("text", ""))
+    if not text.strip():
+        raise RuntimeError(
+            _format_relay_error(
+                error_type="empty_response",
+                summary="LLM relay returned an empty text response.",
+                retryable=True,
+            )
+        )
     _materialize_allowed_file_edits(text, cwd=Path.cwd(), target_paths=args.target_path)
     sys.stdout.write(text)
     if not text.endswith("\n"):
         sys.stdout.write("\n")
     return 0
+
+
+def _format_relay_error(*, error_type: str, summary: str, retryable: bool) -> str:
+    """Return a log-friendly relay error block that artifact collection can parse."""
+    return "\n".join(
+        [
+            f"relay_error_type={error_type}",
+            f"relay_error_summary={summary}",
+            f"relay_retryable={str(retryable).lower()}",
+        ]
+    )
 
 
 def _materialize_allowed_file_edits(text: str, *, cwd: Path, target_paths: list[str]) -> list[Path]:

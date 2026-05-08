@@ -57,6 +57,34 @@ _SENSITIVE_ENV_SUFFIXES = ("_API_KEY", "_PASSWORD", "_SECRET", "_TOKEN")
 _ARTIFACT_KINDS: tuple[ArtifactKind, ...] = ("patch", "changed_files", "command_log", "test_summary", "summary")
 
 
+def _parse_relay_error(stderr: str) -> dict[str, str] | None:
+    fields: dict[str, str] = {}
+    for line in stderr.splitlines():
+        key, separator, value = line.partition("=")
+        if separator and key in {"relay_error_type", "relay_error_summary", "relay_retryable"}:
+            normalized_key = key.removeprefix("relay_error_")
+            if normalized_key == "relay_retryable":
+                normalized_key = "retryable"
+            fields[normalized_key] = value.strip()
+    if "type" not in fields or "summary" not in fields:
+        return None
+    return fields
+
+
+def _friendly_relay_summary(relay_error: dict[str, str]) -> str:
+    if relay_error.get("type") == "timeout":
+        return f"Work Run timed out while waiting for the LLM relay. {relay_error['summary']}"
+    return f"Work Run failed while calling the LLM relay. {relay_error['summary']}"
+
+
+def _relay_error_metadata(relay_error: dict[str, str]) -> dict[str, object]:
+    return {
+        "relay_error_type": relay_error.get("type", ""),
+        "relay_error_summary": relay_error.get("summary", ""),
+        "relay_retryable": relay_error.get("retryable") == "true",
+    }
+
+
 def _coerce_artifact_kind(value: object) -> ArtifactKind:
     if value not in _ARTIFACT_KINDS:
         raise ValueError(f"Unsupported sandbox artifact kind {value!r}.")
@@ -268,7 +296,11 @@ class LocalSandboxBackend:
                 error = "Timed out waiting for command completion."
             elif layout.command_stderr_file.exists():
                 stderr = layout.command_stderr_file.read_text(encoding="utf-8")
-                if stderr:
+                relay_error = _parse_relay_error(stderr)
+                if relay_error is not None:
+                    error = relay_error["summary"]
+                    summary = _friendly_relay_summary(relay_error)
+                elif stderr:
                     error = stderr.splitlines()[-1][:300]
         return SandboxTask(
             task_id=task_id,
@@ -334,7 +366,11 @@ class LocalSandboxBackend:
                 )
                 or [],
             )
-            if exit_code == 0 and not changed_files.strip() and not patch_text.strip():
+            stderr = layout.command_stderr_file.read_text(encoding="utf-8") if layout.command_stderr_file.exists() else ""
+            relay_error = _parse_relay_error(stderr)
+            if relay_error is not None:
+                summary_text = _friendly_relay_summary(relay_error)
+            elif exit_code == 0 and not changed_files.strip() and not patch_text.strip():
                 summary_text = "Command completed without generating a reviewable patch."
             elif exit_code != 0 and (changed_files.strip() or patch_text.strip()):
                 summary_text = "Reviewable patch generated, but the command exited with an error."
@@ -348,7 +384,10 @@ class LocalSandboxBackend:
                     "kind": "summary",
                     "path": str(summary_path),
                     "summary": summary_text,
-                    "metadata": {"exit_code": exit_code},
+                    "metadata": {
+                        "exit_code": exit_code,
+                        **(_relay_error_metadata(relay_error) if relay_error is not None else {}),
+                    },
                 }
             ]
             if layout.command_stdout_file.exists():

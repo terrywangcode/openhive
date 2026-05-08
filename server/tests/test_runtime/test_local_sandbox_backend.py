@@ -168,6 +168,54 @@ async def test_local_sandbox_backend_reports_reviewable_patch_before_failure(tmp
 
 
 @pytest.mark.asyncio
+async def test_local_sandbox_backend_promotes_structured_relay_timeout_summary(tmp_path: Path):
+    repo = tmp_path / "repo"
+    _init_repo(repo)
+    backend = LocalSandboxBackend(
+        workspace_manager=DevTaskWorkspaceManager(tasks_root=tmp_path / "tasks"),
+    )
+
+    await backend.create_task(
+        project_id="proj_1",
+        profile=SandboxProfile(backend="codex", network_mode="restricted"),
+        command=CommandSpec(
+            task_id="task_relay_timeout",
+            command=[
+                "/bin/sh",
+                "-lc",
+                (
+                    "printf '%s\\n' "
+                    "'relay_error_type=timeout' "
+                    "'relay_error_summary=LLM relay did not return before the 30.0s request deadline.' "
+                    "'relay_retryable=true' >&2; exit 1"
+                ),
+            ],
+            cwd=str(repo),
+            target_paths=["tracked.txt"],
+            timeout_seconds=30,
+        ),
+    )
+
+    for _ in range(60):
+        task = await backend.get_task("task_relay_timeout")
+        if task.status != "running":
+            break
+        await asyncio.sleep(0.05)
+    else:
+        raise AssertionError("Relay timeout task never reached a terminal state.")
+
+    assert task.status == "failed"
+    assert task.summary.startswith("Work Run timed out while waiting for the LLM relay.")
+    assert task.error == "LLM relay did not return before the 30.0s request deadline."
+
+    artifacts = await backend.list_artifacts("task_relay_timeout")
+    summary_artifact = next(item for item in artifacts if item.kind == "summary")
+    assert summary_artifact.summary == task.summary
+    assert summary_artifact.metadata["relay_error_type"] == "timeout"
+    assert summary_artifact.metadata["relay_retryable"] is True
+
+
+@pytest.mark.asyncio
 async def test_local_sandbox_backend_falls_back_to_target_baseline_diff_without_git_binary(tmp_path: Path):
     repo = tmp_path / "repo"
     _init_repo(repo)

@@ -139,6 +139,85 @@ httpx.AsyncClient = _FakeAsyncClient
     }
 
 
+def test_sandbox_relay_helper_reports_timeout_as_structured_error(tmp_path: Path) -> None:
+    patch_root = tmp_path / "patch"
+    patch_root.mkdir()
+    (patch_root / "sitecustomize.py").write_text(
+        """
+import httpx
+
+
+class _FakeAsyncClient:
+    def __init__(self, *args, **kwargs):
+        del args, kwargs
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        return False
+
+    async def post(self, *args, **kwargs):
+        del args, kwargs
+        raise httpx.TimeoutException("timed out")
+
+
+httpx.AsyncClient = _FakeAsyncClient
+""",
+        encoding="utf-8",
+    )
+    prompt_path = tmp_path / "prompt.txt"
+    prompt_path.write_text("Create a presentation.", encoding="utf-8")
+    bootstrap_path = tmp_path / "relay-bootstrap.json"
+    bootstrap_path.write_text(
+        json.dumps(
+            {
+                "gateway_url": "http://gateway.test",
+                "relay_chat_url": "http://gateway.test/api/internal/llm-relay/chat",
+                "token": "sandbox-token",
+                "expires_at": "2099-01-01T00:00:00",
+                "task_id": "task_timeout",
+                "project_id": "proj_1",
+                "backend": "sandbox-relay-helper",
+                "allowed_models": ["qwen3-max"],
+            },
+            ensure_ascii=True,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "hive.sandbox.relay_helper",
+            "--model",
+            "qwen3-max",
+            "--task-file",
+            str(prompt_path),
+            "--timeout-seconds",
+            "12",
+        ],
+        cwd=Path(__file__).resolve().parents[2],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": str(Path(sys.executable).parent),
+            "HOME": str(tmp_path),
+            "TMPDIR": str(tmp_path),
+            "OPENHIVE_SANDBOX_RELAY_BOOTSTRAP": str(bootstrap_path),
+            "PYTHONPATH": str(patch_root),
+        },
+    )
+
+    assert result.returncode == 1
+    assert "relay_error_type=timeout" in result.stderr
+    assert "relay_error_summary=LLM relay did not return before the 12.0s request deadline." in result.stderr
+    assert "relay_retryable=true" in result.stderr
+
+
 def test_sandbox_relay_helper_materializes_allowed_heredoc_target(tmp_path: Path) -> None:
     response_text = """```bash
 cat > business_ops_work_run_proof.md << 'EOF'
