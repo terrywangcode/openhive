@@ -365,7 +365,10 @@ export function SidebarNav({
           </button>
         </div>
 
-        <nav aria-label="Dashboard navigation" className="mt-5 flex-1 space-y-4 overflow-y-auto pb-4">
+        <nav
+          aria-label="Dashboard navigation"
+          className="dashboard-scrollbar-hidden mt-5 flex-1 space-y-4 overflow-y-auto pb-4"
+        >
           {sections.map((section) => (
             <div key={section.id} className="space-y-2">
               <p className={sectionLabelClass}>{section.label}</p>

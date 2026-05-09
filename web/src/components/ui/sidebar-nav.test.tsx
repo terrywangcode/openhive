@@ -64,6 +64,14 @@ describe("SidebarNav", () => {
     expect(within(sidebar).getByRole("button", { name: "Collapse sidebar" })).toHaveClass("lg:grid");
   });
 
+  it("hides the desktop navigation scrollbar without disabling vertical scroll", () => {
+    renderSidebar();
+
+    const nav = screen.getByLabelText("Dashboard navigation");
+    expect(nav).toHaveClass("overflow-y-auto");
+    expect(nav).toHaveClass("dashboard-scrollbar-hidden");
+  });
+
   it("wraps mobile navigation chips instead of relying on horizontal scrolling", () => {
     renderSidebar();
 
