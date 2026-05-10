@@ -74,11 +74,15 @@ Current proof taxonomy:
     idempotency, and named upstream failures
 - Business Operations closed-loop readiness proof
   - `scripts/verify/business_ops_readiness.py --strict`
+  - `scripts/verify/business_ops_readiness.py --strict --lane <specific-lane>`
   - `python3 scripts/validate.py quick --include-business-ops-readiness`
   - loads configured readiness env metadata without printing values, verifies
     required proof artifacts, and fails if sanitized proof artifacts contain
     configured secret-like env values such as tokens, credentials, passwords, or
     API keys
+  - default strict mode enforces the current release proof set while still
+    reporting future ecosystem lanes as non-blocking blockers unless they are
+    explicitly requested with `--lane`
   - live-proof claims should not be published unless this gate is clean for the
     claimed proof lanes
 

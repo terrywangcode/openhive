@@ -19,7 +19,7 @@ Related docs:
 
 ## Status Date
 
-- Snapshot date: April 24, 2026
+- Snapshot date: May 10, 2026
 
 ## Completed Preview Sprint Work
 
@@ -178,8 +178,9 @@ release and trust-boundary hardening, not as missing baseline functionality.
 
 ### 1. Secret-isolation topology gap
 
-- public docs and repo-facing copy still imply that real provider secrets never
-  reach agents
+- public docs and repo-facing copy now need to keep distinguishing default
+  preview topology from explicitly relay-backed runtime paths so they do not
+  imply that real provider secrets never reach agents in every mode
 - Keeper and Scout model calls now go through gateway-managed relay paths rather
   than receiving reusable provider keys in constructor args or the isolated
   runtime env
@@ -219,8 +220,8 @@ release and trust-boundary hardening, not as missing baseline functionality.
 
 The next public hardening themes are:
 
-1. remove the remaining preview-topology overclaims so repo-facing docs stay
-   precise about which runtime lanes are truly relay-backed today
+1. keep preview-topology claims narrow so repo-facing docs stay precise about
+   which runtime lanes are truly relay-backed today
 2. expand end-to-end and deployment proof for the secret boundary beyond the
    current targeted release helper and acceptance slice
 3. remove any remaining direct agent-side secret reads and prove the runtime

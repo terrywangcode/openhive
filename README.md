@@ -4,10 +4,10 @@
 
 **An open-source control plane for governed agent systems.**
 
-OpenHive helps teams create, run, and govern agent systems in production. A
-**Keeper** agent manages each project, **Scout** assistants operate inside
-group chats, and **Pipeline** jobs run scheduled workflows in the
-background.
+OpenHive helps teams create, run, and govern agent systems with a clear path
+from local preview to production-facing operations. A **Keeper** agent manages
+each project, **Scout** assistants operate inside group chats, and **Pipeline**
+jobs run scheduled workflows in the background.
 
 The runtime is business-agnostic: behavior comes from templates, skills,
 plugins, bundles, and policies instead of hard-coded vertical logic. OpenHive

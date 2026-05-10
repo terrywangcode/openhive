@@ -28,6 +28,7 @@ class ProofLane:
     live_goal: str
     required_env: tuple[str, ...]
     blocker_label: str
+    strict_by_default: bool = True
 
 
 @dataclass(frozen=True)
@@ -204,6 +205,7 @@ PROOF_LANES: tuple[ProofLane, ...] = (
             "BUSINESS_OPS_DINGTALK_TEST_GROUP_ID",
         ),
         blocker_label="no DingTalk source connector live proof environment",
+        strict_by_default=False,
     ),
     ProofLane(
         lane_id="gmail_source_ingestion",
@@ -215,6 +217,7 @@ PROOF_LANES: tuple[ProofLane, ...] = (
             "BUSINESS_OPS_GMAIL_TEST_THREAD_ID",
         ),
         blocker_label="no Gmail source connector live proof environment",
+        strict_by_default=False,
     ),
     ProofLane(
         lane_id="crm_writeback",
@@ -226,6 +229,7 @@ PROOF_LANES: tuple[ProofLane, ...] = (
             "BUSINESS_OPS_CRM_TEST_PROJECT_ID",
         ),
         blocker_label="no CRM target connector live proof environment",
+        strict_by_default=False,
     ),
     ProofLane(
         lane_id="social_source_feed",
@@ -237,8 +241,10 @@ PROOF_LANES: tuple[ProofLane, ...] = (
             "BUSINESS_OPS_SOCIAL_TEST_PROJECT_ID",
         ),
         blocker_label="no authorized social/review source feed proof environment",
+        strict_by_default=False,
     ),
 )
+DEFAULT_STRICT_LANE_IDS = frozenset(lane.lane_id for lane in PROOF_LANES if lane.strict_by_default)
 
 _PROOF_ARTIFACT_FILES: Mapping[str, tuple[str, ...]] = {
     "source_only_live": ("feishu-source-ingestion-live-proven.json",),
@@ -399,6 +405,23 @@ def readiness_to_text(readiness: Sequence[ProofLaneReadiness]) -> str:
     return "\n".join(lines)
 
 
+def strict_blocking_lanes(
+    readiness: Sequence[ProofLaneReadiness],
+    *,
+    requested_lane_ids: Sequence[str] | None = None,
+) -> tuple[ProofLaneReadiness, ...]:
+    """Return lanes that should make `--strict` fail.
+
+    Without explicit `--lane` filters, strict mode enforces the default release
+    proof set and reports expansion ecosystem lanes as non-blocking blockers.
+    Passing one or more `--lane` values makes those requested lanes blocking.
+    """
+
+    requested = set(requested_lane_ids or ())
+    blocking_ids = requested if requested else DEFAULT_STRICT_LANE_IDS
+    return tuple(item for item in readiness if item.lane_id in blocking_ids and item.status != "ready")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -422,7 +445,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--strict",
         action="store_true",
-        help="Exit non-zero when any requested proof lane is blocked.",
+        help=(
+            "Exit non-zero when any explicitly requested proof lane is blocked. "
+            "Without --lane, enforce the default release proof set while still "
+            "reporting non-blocking expansion lanes."
+        ),
     )
     args = parser.parse_args(argv)
 
@@ -439,7 +466,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if any(item.artifact_secret_key_matches for item in readiness):
         return 1
-    if args.strict and any(item.status != "ready" for item in readiness):
+    if args.strict and strict_blocking_lanes(readiness, requested_lane_ids=args.lane):
         return 1
     return 0
 

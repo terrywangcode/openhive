@@ -193,6 +193,7 @@ Business Operations closed-loop readiness:
 ```bash
 python3 scripts/verify/business_ops_readiness.py --strict
 python3 scripts/validate.py quick --include-business-ops-readiness
+python3 scripts/verify/business_ops_readiness.py --strict --lane dingtalk_source_ingestion
 ```
 
 Use this gate before publishing Business Operations live-proof claims. The
@@ -201,9 +202,13 @@ readiness helper loads the repo `.env` and generated
 metadata by default, reports required environment key names only, and never
 prints configured values. It also scans proof artifacts for configured
 secret-like environment values such as tokens, credentials, passwords, and API
-keys; any match fails the command without rendering the secret value. `--strict`
-additionally fails when a requested proof lane is still blocked by missing
-environment, credentials, or proof artifacts.
+keys; any match fails the command without rendering the secret value.
+
+`--strict` without `--lane` enforces the default release proof set and still
+reports future ecosystem lanes such as DingTalk, Gmail, CRM, and social/review
+feeds as non-blocking environment blockers. Passing one or more `--lane` values
+makes those explicitly requested lanes blocking, so expansion-lane live-proof
+claims still fail closed until their environment and artifacts exist.
 
 ## Direct Commands
 

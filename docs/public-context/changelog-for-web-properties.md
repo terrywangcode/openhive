@@ -30,6 +30,32 @@ Status:
 
 ## Entries
 
+### 2026-05-10 - Preview and production-grade claims tightened
+
+Affected surfaces:
+- site
+- marketplace
+- docs
+
+What changed:
+- README and positioning copy now describe the current public line as a
+  self-hosted preview with a path toward production-facing operations instead
+  of implying GA-level production readiness
+- Business Operations readiness wording now distinguishes default release proof
+  lanes from explicitly requested expansion ecosystem lanes
+
+Public-content impact:
+- downstream public pages should avoid saying OpenHive is fully production-grade
+  or GA-ready until the documented release, trust-boundary, and live proof gates
+  are clean for the claimed runtime path and integrations
+
+Required follow-up:
+- review website hero, feature, security, and marketplace trust copy before
+  publishing product-grade claims
+
+Status:
+- pending
+
 ### 2026-04-16 - Sandbox coding path wording aligned with product truth
 
 Affected surfaces:

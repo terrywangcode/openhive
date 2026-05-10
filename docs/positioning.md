@@ -22,7 +22,8 @@ OpenHive is an open-source control plane for governed agent systems.
 
 ## Short Description
 
-OpenHive helps teams create, run, and govern agent systems in production.
+OpenHive helps teams create, run, and govern agent systems with a clear path
+from local preview to production-facing operations.
 
 It combines:
 
@@ -55,8 +56,8 @@ The intended model is:
 - rollout
 - rollback
 
-In other words, OpenHive aims for governed evolution in production rather than
-unbounded autonomy.
+In other words, OpenHive aims for governed evolution in production-facing
+operations rather than unbounded autonomy.
 
 ## What OpenHive Is
 
@@ -64,7 +65,7 @@ OpenHive is:
 
 - an open-source platform
 - business-agnostic at the runtime layer
-- designed for production use, not only demos
+- designed to move beyond demos toward production-facing operations
 - centered on governance, trust, and repeatable operations
 - meant to support multiple agent workloads through templates and extensions
 
@@ -224,8 +225,9 @@ Public materials should reinforce these proof points:
 ### README-style
 
 OpenHive is an open-source control plane for governed agent systems. It helps
-teams create, run, and govern agents in production through a business-agnostic
-runtime, trusted extensions, approval boundaries, and fleet-style operations.
+teams create, run, and govern agents through a business-agnostic runtime,
+trusted extensions, approval boundaries, and fleet-style operations, with the
+current public release line framed as a self-hosted preview rather than GA.
 
 ### Long-term vision style
 

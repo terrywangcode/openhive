@@ -18,6 +18,8 @@ This file defines how public-facing content may describe OpenHive.
 - internal experiments presented as supported product capability
 - broad compatibility claims without evidence
 - scale, security, or reliability claims without a published basis
+- GA or fully production-grade claims for the current preview line without the
+  matching release-gate evidence
 - autonomy claims such as "fully autonomous" without hard constraints and explanation
 - wording that turns configured agent roles into separate runtime architectures
 - wording that conflates an optional preview workflow with the baseline preview
@@ -51,6 +53,8 @@ If a phrase feels stronger than the evidence supporting it:
 - "OpenHive keeps business-specific behavior out of the core runtime."
 - "OpenHive includes an optional governed dev-task workflow for project review."
 - "OpenHive's stronger gateway-only secret-boundary claims apply to explicitly relay-backed runtime paths."
+- "OpenHive's current public line is a self-hosted preview with production-facing
+  design goals and explicit release gates."
 
 ## Avoid
 
@@ -59,3 +63,4 @@ If a phrase feels stronger than the evidence supporting it:
 - "All marketplace items are verified and compatible."
 - "OpenHive is fully autonomous."
 - "Every OpenHive runtime path keeps vendor secrets only in the gateway."
+- "OpenHive is GA-ready for production."

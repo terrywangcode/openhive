@@ -472,6 +472,43 @@ def test_non_feishu_expansion_lanes_are_blocked_until_live_env_exists(tmp_path: 
     assert all(item.proof_level == "blocked_by_environment" for item in readiness)
 
 
+def test_strict_defaults_report_but_do_not_block_expansion_lanes(tmp_path: Path) -> None:
+    readiness = business_ops_readiness.evaluate_readiness(
+        env={},
+        lane_ids=["dingtalk_source_ingestion", "gmail_source_ingestion", "crm_writeback", "social_source_feed"],
+        artifacts_root=tmp_path,
+    )
+
+    assert business_ops_readiness.strict_blocking_lanes(readiness) == ()
+
+
+def test_strict_blocks_explicitly_requested_expansion_lanes(tmp_path: Path) -> None:
+    readiness = business_ops_readiness.evaluate_readiness(
+        env={},
+        lane_ids=["dingtalk_source_ingestion"],
+        artifacts_root=tmp_path,
+    )
+
+    blocking = business_ops_readiness.strict_blocking_lanes(
+        readiness,
+        requested_lane_ids=["dingtalk_source_ingestion"],
+    )
+
+    assert [item.lane_id for item in blocking] == ["dingtalk_source_ingestion"]
+
+
+def test_strict_defaults_still_block_core_release_lanes(tmp_path: Path) -> None:
+    readiness = business_ops_readiness.evaluate_readiness(
+        env={},
+        lane_ids=["customer_signal_triage"],
+        artifacts_root=tmp_path,
+    )
+
+    blocking = business_ops_readiness.strict_blocking_lanes(readiness)
+
+    assert [item.lane_id for item in blocking] == ["customer_signal_triage"]
+
+
 def test_unknown_lane_fails_loudly() -> None:
     try:
         business_ops_readiness.evaluate_readiness(env={}, lane_ids=["missing_lane"])

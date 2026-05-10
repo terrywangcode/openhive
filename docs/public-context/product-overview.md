@@ -10,6 +10,8 @@ OpenHive is a general-purpose business agent platform built around a scenario-ag
 - a system centered on a unified `HiveAgent` runtime model
 - a product that separates core runtime behavior from business-specific behavior
 - an extensible platform with public web, marketplace, and documentation surfaces
+- a self-hosted preview line with a path toward production-facing operations,
+  not a GA production guarantee
 - a platform that can expose optional reviewed dev-task workflows without
   making them part of the required baseline setup
 
@@ -28,6 +30,8 @@ Use these ideas repeatedly across websites and docs:
 - configurable business agent platform
 - extensible without hard-coding every business flow into the core runtime
 - designed with explicit runtime and integration boundaries
+- framed honestly as preview where release gates or runtime topology still
+  limit stronger production claims
 - supports public discovery and adoption through docs and marketplace surfaces
 
 ## What OpenHive Is Not
@@ -42,5 +46,7 @@ Use these ideas repeatedly across websites and docs:
 - keep claims narrower than aspirations
 - prefer precise capability statements over vague AI language
 - do not imply that every scenario or integration is available by default
+- do not describe preview-ready loops as GA or fully production-grade unless the
+  matching release gates and runtime-boundary proof are documented
 - when describing sandbox or trust-boundary behavior, distinguish the default
   local path from any explicitly relay-backed proof path
