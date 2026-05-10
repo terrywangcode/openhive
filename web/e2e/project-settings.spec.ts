@@ -27,7 +27,6 @@ test.describe("Project settings page", () => {
     await expect(configurationStatusSection.getByRole("heading", { name: "Configuration status" })).toBeVisible({ timeout: 10000 });
     await expect(projectAiSection.getByRole("heading", { name: "Project AI Settings" })).toBeVisible({ timeout: 10000 });
     await expect(page.getByRole("heading", { name: "Project defaults" })).toBeVisible({ timeout: 10000 });
-    await expect(page.getByRole("heading", { name: "Allowed profiles" })).toBeVisible({ timeout: 10000 });
     await expect(projectAiSection.getByRole("heading", { name: "Effective runtime settings" })).toBeVisible({ timeout: 10000 });
     await expect(projectAiSection.getByText("Project role override: premium")).toBeVisible({ timeout: 10000 });
     await expect(projectAiSection.getByText("Project role override: economy")).toBeVisible({ timeout: 10000 });

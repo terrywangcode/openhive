@@ -139,7 +139,7 @@ test.describe("Project extension operations", () => {
     const extensionSection = page.locator("#project-extension-operations");
     await expect(extensionSection.getByRole("heading", { name: "Project extensions" })).toBeVisible({ timeout: 10000 });
 
-    await page.getByLabel("Target agent").selectOption({ label: "Customer Group A (oc_grp1)" });
+    await extensionSection.getByLabel("Target agent").selectOption({ label: "Customer Group A (oc_grp1)" });
     await page.getByRole("button", { name: "Assign to target" }).click();
 
     await expect(extensionSection.getByText("Extension assigned to the selected target.")).toBeVisible({ timeout: 10000 });
@@ -255,7 +255,7 @@ test.describe("Project extension operations", () => {
     await page.goto("/projects/proj-001/settings");
 
     const extensionSection = page.locator("#project-extension-operations");
-    await page.getByLabel("Target agent").selectOption({ label: "Customer Group A (oc_grp1)" });
+    await extensionSection.getByLabel("Target agent").selectOption({ label: "Customer Group A (oc_grp1)" });
     await expect(extensionSection.getByText("Assigned 0.9.0")).toBeVisible({ timeout: 10000 });
     await expect(extensionSection.getByText("Installed 1.2.0")).toBeVisible({ timeout: 10000 });
 

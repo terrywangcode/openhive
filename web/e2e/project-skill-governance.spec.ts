@@ -6,10 +6,10 @@ test.describe("Project skill governance", () => {
     await loginAs(page);
     await page.goto("/projects/proj-001/settings");
 
-    const skillGovernanceSection = page.locator("#project-skill-governance");
-    await expect(skillGovernanceSection.getByRole("heading", { name: "Skill governance" })).toBeVisible({ timeout: 10000 });
+    const skillGovernanceSection = page.locator("#project-skill-assignments");
+    await expect(skillGovernanceSection.getByRole("heading", { name: "Skill assignments" })).toBeVisible({ timeout: 10000 });
 
-    await page.getByLabel("Target agent").selectOption({ label: "Customer Group A · Scout" });
+    await skillGovernanceSection.getByLabel("Target agent").selectOption({ label: "Customer Group A · Scout" });
 
     await page.getByRole("button", { name: /Install to Customer Group A/i }).nth(1).click();
 
