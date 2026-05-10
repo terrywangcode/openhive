@@ -15,6 +15,12 @@ CVE-2026-33845
 CVE-2026-33846
 CVE-2026-3833
 
+# The sandbox image installs git for reviewable patch artifacts. Debian 13.4
+# currently has no fixed packages for these git dependency findings.
+CVE-2026-42010
+CVE-2026-42011
+CVE-2026-7598
+
 # The dashboard runtime inherits npm from the upstream Node base image.
 # The app dependency tree is already on picomatch 4.0.4, so ignore the
 # remaining bundled npm finding until the upstream base image refreshes.
