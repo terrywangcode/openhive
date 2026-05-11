@@ -181,7 +181,7 @@ See **[`docs/env-ownership.md`](docs/env-ownership.md)** for the planned managed
 ### 1. Clone and configure
 
 ```bash
-git clone https://github.com/your-org/openhive.git
+git clone https://github.com/TerryWongCode/openhive.git
 cd openhive
 cd server
 uv sync --all-extras
@@ -519,6 +519,9 @@ make build-web    # Production build of the Dashboard
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+For private vulnerability reporting and supported security scope, see
+[SECURITY.md](SECURITY.md).
 
 For shipped-version maintenance and hotfixes, also see
 [docs/release-workflow.md](docs/release-workflow.md).

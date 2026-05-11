@@ -184,7 +184,7 @@ Hive（平台网关）
 ### 1. 克隆并初始化
 
 ```bash
-git clone https://github.com/your-org/openhive.git
+git clone https://github.com/TerryWongCode/openhive.git
 cd openhive
 cd server
 uv sync --all-extras
@@ -513,6 +513,9 @@ make build-web    # Dashboard 生产构建
 ## 贡献
 
 参见 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+关于私下报告安全漏洞和当前安全支持范围，请参见
+[SECURITY.md](SECURITY.md)。
 
 对于已发布版本的维护和热修复，还请参见
 [docs/release-workflow.md](docs/release-workflow.md)。

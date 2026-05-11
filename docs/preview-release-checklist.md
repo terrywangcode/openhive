@@ -47,6 +47,8 @@ Before cutting `0.9.0-preview`, verify all of the following:
 - `python3 scripts/validate.py full --profile release --scope frontend`
 - `python3 scripts/validate.py full --profile release --include-live-backend`
 - `README.md`, `docs/getting-started.md`, and `.env.example` all describe the same login/bootstrap flow
+- `docs/pre-public-checklist.md` has been run before changing repository
+  visibility or announcing a public preview
 - the source-based local path uses `HIVE_WORKSPACE=.runtime`
 - sandbox-facing docs describe one consistent local operator story:
   - sandbox is optional and experimental in `preview_local`

@@ -26,6 +26,8 @@ This file defines how public-facing content may describe OpenHive.
   onboarding path
 - gateway-only secret-residency claims applied to runtime paths that are not
   explicitly relay-backed
+- public-launch or open-source-readiness claims before `docs/pre-public-checklist.md`
+  has been completed for the target GitHub commit
 
 ## Required Writer Behavior
 
@@ -37,6 +39,8 @@ This file defines how public-facing content may describe OpenHive.
 - keep gateway wording consistent with documented boundary rules
 - qualify sandbox and trust-boundary claims by runtime path when that
   distinction matters
+- route vulnerability reports to private security channels instead of public
+  issues or discussions
 
 ## Claim Escalation Rule
 
@@ -55,6 +59,8 @@ If a phrase feels stronger than the evidence supporting it:
 - "OpenHive's stronger gateway-only secret-boundary claims apply to explicitly relay-backed runtime paths."
 - "OpenHive's current public line is a self-hosted preview with production-facing
   design goals and explicit release gates."
+- "Before changing repository visibility, OpenHive maintainers run the
+  pre-public checklist for the target commit."
 
 ## Avoid
 
@@ -64,3 +70,6 @@ If a phrase feels stronger than the evidence supporting it:
 - "OpenHive is fully autonomous."
 - "Every OpenHive runtime path keeps vendor secrets only in the gateway."
 - "OpenHive is GA-ready for production."
+- "Security issues can be reported in public issues."
+- "The repository is ready for public launch" without naming the completed
+  validation, secret-scan, artifact-audit, and GitHub-settings evidence.

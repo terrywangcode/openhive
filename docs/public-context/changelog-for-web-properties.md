@@ -30,6 +30,36 @@ Status:
 
 ## Entries
 
+### 2026-05-11 - Pre-public repository hardening checklist added
+
+Affected surfaces:
+- site
+- marketplace
+- docs
+
+What changed:
+- public repo onboarding now points at the real GitHub repository URL
+- `SECURITY.md`, `CODE_OF_CONDUCT.md`, and `docs/pre-public-checklist.md`
+  define the public-preview security, conduct, and visibility-flip gates
+- preview release gates now require the pre-public checklist before changing
+  repository visibility or announcing a public preview
+
+Public-content impact:
+- downstream public pages should link security reports to the private
+  vulnerability path instead of public issues
+- launch copy should avoid implying the repository is ready to flip public
+  until full-history secret scanning, Actions artifact review, and GitHub
+  settings checks are complete
+
+Required follow-up:
+- review website and marketplace footer/community links for `SECURITY.md`,
+  `CODE_OF_CONDUCT.md`, and the public preview checklist
+- after the repository is public, confirm branch protection, required checks,
+  secret scanning alerts, and private vulnerability reporting in GitHub settings
+
+Status:
+- pending
+
 ### 2026-05-10 - Preview and production-grade claims tightened
 
 Affected surfaces:

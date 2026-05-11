@@ -14,6 +14,8 @@ OpenHive is a general-purpose business agent platform built around a scenario-ag
   not a GA production guarantee
 - a platform that can expose optional reviewed dev-task workflows without
   making them part of the required baseline setup
+- an open-source project that treats security reports, contributor conduct, and
+  public-launch checks as part of the preview contract
 
 ## Core Platform Principles
 
@@ -23,6 +25,8 @@ OpenHive is a general-purpose business agent platform built around a scenario-ag
 - public-facing product claims should remain aligned with documented behavior
 - optional operator workflows should be described as optional, not as required
   baseline setup
+- public visibility changes should happen only after the pre-public checklist
+  validates the target commit, repository settings, history scan, and artifacts
 
 ## Public Value Themes
 
@@ -33,6 +37,8 @@ Use these ideas repeatedly across websites and docs:
 - framed honestly as preview where release gates or runtime topology still
   limit stronger production claims
 - supports public discovery and adoption through docs and marketplace surfaces
+- provides private security-reporting guidance before encouraging public issue
+  traffic
 
 ## What OpenHive Is Not
 
@@ -50,3 +56,5 @@ Use these ideas repeatedly across websites and docs:
   matching release gates and runtime-boundary proof are documented
 - when describing sandbox or trust-boundary behavior, distinguish the default
   local path from any explicitly relay-backed proof path
+- when describing open-source participation, link `CONTRIBUTING.md`,
+  `SECURITY.md`, and `CODE_OF_CONDUCT.md` together

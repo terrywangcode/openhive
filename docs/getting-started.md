@@ -50,7 +50,7 @@ baseline and not as a general installer reference.
 ## 1. Recommended preview-local installer path
 
 ```bash
-git clone https://github.com/your-org/openhive.git
+git clone https://github.com/TerryWongCode/openhive.git
 cd openhive
 cd server
 uv sync --all-extras
@@ -121,7 +121,7 @@ uv run openhive purge --confirm "PURGE OPENHIVE"
 If you need the older source-first workflow for debugging or contributor work:
 
 ```bash
-git clone https://github.com/your-org/openhive.git
+git clone https://github.com/TerryWongCode/openhive.git
 cd openhive
 cp .env.example .env
 ```

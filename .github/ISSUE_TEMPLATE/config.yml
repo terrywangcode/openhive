@@ -1,6 +1,9 @@
 blank_issues_enabled: true
 
 contact_links:
+  - name: Security vulnerability report
+    url: https://github.com/TerryWongCode/openhive/security/advisories/new
+    about: Please report suspected vulnerabilities privately instead of opening a public issue.
   - name: Contributor workflow
     url: https://github.com/TerryWongCode/openhive/blob/main/docs/contribution-workflow.md
     about: Branch, PR title, and commit conventions for everyday work.

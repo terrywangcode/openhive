@@ -65,5 +65,11 @@ Useful docs:
 - layout: [`docs/project-layout.md`](docs/project-layout.md)
 - contributor workflow: [`docs/contribution-workflow.md`](docs/contribution-workflow.md)
 - hotfix SOP: [`docs/hotfix-sop.md`](docs/hotfix-sop.md)
-- `v0.1` release scope: [`docs/v0.1-release-checklist.md`](docs/v0.1-release-checklist.md)
+- preview release scope: [`docs/preview-release-checklist.md`](docs/preview-release-checklist.md)
 - release branches and hotfixes: [`docs/release-workflow.md`](docs/release-workflow.md)
+
+## Security Reports
+
+Do not open a public issue for a suspected vulnerability. Follow
+[`SECURITY.md`](SECURITY.md) so maintainers can triage credential, sandbox,
+scope-isolation, or auth issues privately before details are published.
