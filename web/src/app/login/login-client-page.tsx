@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { ApiError, authApi } from "@/lib/api";
 import { setE2eAuthenticated, useE2eMocks } from "@/lib/e2e-mocks";
@@ -12,6 +13,7 @@ export default function LoginClientPage({
   initialError?: string;
   initialInfo?: string;
 }) {
+  const router = useRouter();
   const e2eMocks = useE2eMocks();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -28,13 +30,13 @@ export default function LoginClientPage({
       if (e2eMocks) {
         if (username === "admin" && password === "password") {
           setE2eAuthenticated(true);
-          window.location.href = "/projects";
+          router.push("/projects");
           return;
         }
         throw new ApiError(401, "Invalid username or password");
       }
       await authApi.login({ username, password });
-      window.location.href = "/projects";
+      router.push("/projects");
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         setError("Invalid username or password");
