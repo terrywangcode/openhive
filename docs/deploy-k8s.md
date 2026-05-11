@@ -43,10 +43,10 @@ For the role-by-role runtime contract behind these manifests, see
 
 Published images live in GitHub Container Registry:
 
-- `ghcr.io/terrywongcode/openhive-gateway`
-- `ghcr.io/terrywongcode/openhive-agent`
-- `ghcr.io/terrywongcode/openhive-sandbox`
-- `ghcr.io/terrywongcode/openhive-dashboard`
+- `ghcr.io/terrywangcode/openhive-gateway`
+- `ghcr.io/terrywangcode/openhive-agent`
+- `ghcr.io/terrywangcode/openhive-sandbox`
+- `ghcr.io/terrywangcode/openhive-dashboard`
 
 Tag strategy for the supported preview path:
 
@@ -155,7 +155,7 @@ deployment to:
   runtimes through the Kubernetes backend instead of the in-process local pool
 - point those isolated runtimes back at Gateway through
   `HIVE_AGENT_RUNTIME_GATEWAY_URL=http://hive-gateway.openhive.svc.cluster.local:8080`
-- declare `HIVE_AGENT_RUNTIME_IMAGE=ghcr.io/terrywongcode/openhive-agent:latest` and
+- declare `HIVE_AGENT_RUNTIME_IMAGE=ghcr.io/terrywangcode/openhive-agent:latest` and
   `HIVE_K8S_AGENT_NAMESPACE=hive-agents` for the first supported lifecycle path
 - declare `HIVE_SANDBOX_URL=http://hive-sandbox.hive-sandbox.svc.cluster.local:8091` so the full runtime path reaches the in-cluster sandbox service explicitly
 - enable `HIVE_STRICT_STARTUP=true` so missing secrets or DB startup failures
@@ -213,10 +213,10 @@ Minimum env/secret surface for the full runtime overlay:
 - `HIVE_POOL_BACKEND=container`
 - `HIVE_CONTAINER_RUNTIME_BACKEND=kubernetes`
 - `HIVE_AGENT_RUNTIME_GATEWAY_URL=http://hive-gateway.openhive.svc.cluster.local:8080`
-- `HIVE_AGENT_RUNTIME_IMAGE=ghcr.io/terrywongcode/openhive-agent:latest`
+- `HIVE_AGENT_RUNTIME_IMAGE=ghcr.io/terrywangcode/openhive-agent:latest`
 - `HIVE_K8S_AGENT_NAMESPACE=hive-agents`
 - `HIVE_DEPLOYMENT_BACKEND=kubernetes`
-- `HIVE_PIPELINE_IMAGE=ghcr.io/terrywongcode/openhive-sandbox:latest`
+- `HIVE_PIPELINE_IMAGE=ghcr.io/terrywangcode/openhive-sandbox:latest`
 - `HIVE_K8S_PIPELINE_NAMESPACE=hive-sandbox`
 - `HIVE_SANDBOX_URL=http://hive-sandbox.hive-sandbox.svc.cluster.local:8091`
 - sandbox `codex_cli` auth:
@@ -291,7 +291,7 @@ kubectl logs -n openhive job/openhive-db-migrate
 
 The migration Job:
 
-- reuses the `ghcr.io/terrywongcode/openhive-gateway:latest` image
+- reuses the `ghcr.io/terrywangcode/openhive-gateway:latest` image
 - runs `alembic upgrade head`
 - reads only `DATABASE_URL` from the same `openhive-platform-secrets` secret
 - is safe to rerun after deleting the previous Job object
@@ -425,7 +425,7 @@ workload at:
 The first supported runtime target is the sandbox image:
 
 - namespace: `hive-sandbox`
-- image: `ghcr.io/terrywongcode/openhive-sandbox:latest`
+- image: `ghcr.io/terrywangcode/openhive-sandbox:latest`
 - command: `python -m hive.pipelines.job_entrypoint`
 
 Status reporting is also Kubernetes-native:

@@ -38,11 +38,13 @@ Affected surfaces:
 - docs
 
 What changed:
-- public repo onboarding now points at the real GitHub repository URL
+- public repo onboarding now points at the real GitHub repository URL and owner
 - `SECURITY.md`, `CODE_OF_CONDUCT.md`, and `docs/pre-public-checklist.md`
   define the public-preview security, conduct, and visibility-flip gates
 - preview release gates now require the pre-public checklist before changing
   repository visibility or announcing a public preview
+- Kubernetes preview docs and manifests now point at the GHCR owner that the
+  image publishing workflow derives from the GitHub repository owner
 
 Public-content impact:
 - downstream public pages should link security reports to the private

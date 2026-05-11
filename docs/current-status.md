@@ -23,7 +23,7 @@ Related docs:
 
 ## Completed Preview Sprint Work
 
-The compressed preview-sprint issue set in `TerryWongCode/openhive` is closed:
+The compressed preview-sprint issue set in `terrywangcode/openhive` is closed:
 
 - Sprint 1 issue set `#177` through `#191` closed on April 10, 2026
 - Sprint 2 issue set `#181` through `#197` closed on April 10-11, 2026

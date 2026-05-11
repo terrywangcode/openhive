@@ -20,7 +20,7 @@ spec:
     spec:
       containers:
         - name: sandbox
-          image: ghcr.io/terrywongcode/openhive-sandbox:latest
+          image: ghcr.io/terrywangcode/openhive-sandbox:latest
           imagePullPolicy: IfNotPresent
           env:
             - name: HOME

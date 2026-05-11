@@ -20,7 +20,7 @@ spec:
     spec:
       containers:
         - name: gateway
-          image: ghcr.io/terrywongcode/openhive-gateway:latest
+          image: ghcr.io/terrywangcode/openhive-gateway:latest
           imagePullPolicy: IfNotPresent
           command:
             - python

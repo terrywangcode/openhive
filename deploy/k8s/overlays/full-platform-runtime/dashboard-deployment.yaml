@@ -20,7 +20,7 @@ spec:
     spec:
       containers:
         - name: dashboard
-          image: ghcr.io/terrywongcode/openhive-dashboard:latest
+          image: ghcr.io/terrywangcode/openhive-dashboard:latest
           imagePullPolicy: IfNotPresent
           env:
             - name: HIVE_GATEWAY_INTERNAL_URL

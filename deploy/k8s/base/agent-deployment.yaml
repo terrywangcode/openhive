@@ -20,7 +20,7 @@ spec:
     spec:
       initContainers:
         - name: config-bootstrap
-          image: ghcr.io/terrywongcode/openhive-agent:latest
+          image: ghcr.io/terrywangcode/openhive-agent:latest
           imagePullPolicy: IfNotPresent
           command: ["/bin/sh", "/app/scripts/k8s/bootstrap-config.sh"]
           env:
@@ -35,7 +35,7 @@ spec:
               mountPath: /data/config
       containers:
         - name: agent
-          image: ghcr.io/terrywongcode/openhive-agent:latest
+          image: ghcr.io/terrywangcode/openhive-agent:latest
           imagePullPolicy: IfNotPresent
           command: ["python", "-c"]
           args:

@@ -85,7 +85,7 @@ class TestDeployments:
         gw = gw[0]
         assert gw["metadata"]["namespace"] == "openhive"
         container = gw["spec"]["template"]["spec"]["containers"][0]
-        assert container["image"] == "ghcr.io/terrywongcode/openhive-gateway:latest"
+        assert container["image"] == "ghcr.io/terrywangcode/openhive-gateway:latest"
         assert container["ports"][0]["containerPort"] == 8080
         assert "healthz" in str(gw["spec"]["template"]["spec"])
 
@@ -98,11 +98,11 @@ class TestDeployments:
         init_containers = agent["spec"]["template"]["spec"].get("initContainers", [])
         assert len(init_containers) >= 1
         assert "bootstrap" in init_containers[0]["name"]
-        assert init_containers[0]["image"] == "ghcr.io/terrywongcode/openhive-agent:latest"
+        assert init_containers[0]["image"] == "ghcr.io/terrywangcode/openhive-agent:latest"
         # Init container must reference the bootstrap script
         assert "bootstrap-config.sh" in str(init_containers[0]["command"])
         container = agent["spec"]["template"]["spec"]["containers"][0]
-        assert container["image"] == "ghcr.io/terrywongcode/openhive-agent:latest"
+        assert container["image"] == "ghcr.io/terrywangcode/openhive-agent:latest"
 
     def test_agent_deployment_mounts_pvc(self):
         deployments = _manifests_by_kind("Deployment")
@@ -137,7 +137,7 @@ class TestDeployments:
         sandbox = sandbox[0]
         assert sandbox["metadata"]["namespace"] == "hive-sandbox"
         container = sandbox["spec"]["template"]["spec"]["containers"][0]
-        assert container["image"] == "ghcr.io/terrywongcode/openhive-sandbox:latest"
+        assert container["image"] == "ghcr.io/terrywangcode/openhive-sandbox:latest"
         volume_mounts = {item["name"]: item["mountPath"] for item in container.get("volumeMounts", [])}
         env = {item["name"]: item for item in container.get("env", [])}
         assert env["HOME"]["value"] == "/home/codex"
@@ -327,9 +327,9 @@ class TestFullGatewayRuntimeOverlay:
         assert env["HIVE_CONTAINER_RUNTIME_BACKEND"]["value"] == "kubernetes"
         assert env["HIVE_DEPLOYMENT_BACKEND"]["value"] == "kubernetes"
         assert env["HIVE_AGENT_RUNTIME_GATEWAY_URL"]["value"] == "http://hive-gateway.openhive.svc.cluster.local:8080"
-        assert env["HIVE_AGENT_RUNTIME_IMAGE"]["value"] == "ghcr.io/terrywongcode/openhive-agent:latest"
+        assert env["HIVE_AGENT_RUNTIME_IMAGE"]["value"] == "ghcr.io/terrywangcode/openhive-agent:latest"
         assert env["HIVE_K8S_AGENT_NAMESPACE"]["value"] == "hive-agents"
-        assert env["HIVE_PIPELINE_IMAGE"]["value"] == "ghcr.io/terrywongcode/openhive-sandbox:latest"
+        assert env["HIVE_PIPELINE_IMAGE"]["value"] == "ghcr.io/terrywangcode/openhive-sandbox:latest"
         assert env["HIVE_K8S_PIPELINE_NAMESPACE"]["value"] == "hive-sandbox"
         assert env["HIVE_SANDBOX_URL"]["value"] == "http://hive-sandbox.hive-sandbox.svc.cluster.local:8091"
         assert env["HIVE_STARTUP_MIGRATION_MODE"]["value"] == "check"
@@ -383,7 +383,7 @@ class TestExternalPostgresMigrationJob:
             (K8S_JOB_EXTERNAL_POSTGRES_MIGRATION_DIR / "migration-job.yaml").read_text(encoding="utf-8")
         )
         container = manifest["spec"]["template"]["spec"]["containers"][0]
-        assert container["image"] == "ghcr.io/terrywongcode/openhive-gateway:latest"
+        assert container["image"] == "ghcr.io/terrywangcode/openhive-gateway:latest"
         assert container["command"] == ["alembic", "upgrade", "head"]
         env = {item["name"]: item for item in container["env"]}
         assert env["DATABASE_URL"]["valueFrom"]["secretKeyRef"]["name"] == "openhive-platform-secrets"
@@ -411,7 +411,7 @@ class TestFullPlatformRuntimeOverlay:
         )
         assert deployment["metadata"]["namespace"] == "openhive"
         container = deployment["spec"]["template"]["spec"]["containers"][0]
-        assert container["image"] == "ghcr.io/terrywongcode/openhive-dashboard:latest"
+        assert container["image"] == "ghcr.io/terrywangcode/openhive-dashboard:latest"
         assert container["ports"][0]["containerPort"] == 3000
         env = {item["name"]: item for item in container["env"]}
         assert env["HIVE_GATEWAY_INTERNAL_URL"]["value"] == ("http://hive-gateway.openhive.svc.cluster.local:8080")

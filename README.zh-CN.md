@@ -1,6 +1,6 @@
 # OpenHive
 
-[![CI](https://github.com/TerryWongCode/openhive/actions/workflows/ci.yml/badge.svg)](https://github.com/TerryWongCode/openhive/actions/workflows/ci.yml)
+[![CI](https://github.com/terrywangcode/openhive/actions/workflows/ci.yml/badge.svg)](https://github.com/terrywangcode/openhive/actions/workflows/ci.yml)
 
 [English](README.md) | 简体中文
 
@@ -184,7 +184,7 @@ Hive（平台网关）
 ### 1. 克隆并初始化
 
 ```bash
-git clone https://github.com/TerryWongCode/openhive.git
+git clone https://github.com/terrywangcode/openhive.git
 cd openhive
 cd server
 uv sync --all-extras

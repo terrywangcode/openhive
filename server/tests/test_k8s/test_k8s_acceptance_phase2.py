@@ -90,7 +90,7 @@ class TestGate1PlatformRuntime:
             for entry in ingress["spec"]["rules"][0]["http"]["paths"]
         }
 
-        assert container["image"] == "ghcr.io/terrywongcode/openhive-dashboard:latest"
+        assert container["image"] == "ghcr.io/terrywangcode/openhive-dashboard:latest"
         assert env["HIVE_GATEWAY_INTERNAL_URL"]["value"] == (
             "http://hive-gateway.openhive.svc.cluster.local:8080"
         )

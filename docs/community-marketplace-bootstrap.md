@@ -12,7 +12,7 @@ repo.
 
 Recommended bootstrap target:
 
-- repository: `TerryWongCode/openhive-marketplace`
+- repository: `terrywangcode/openhive-marketplace`
 - role: public community catalog and install-reference publication
 - release model: independent from `openhive`, but aligned on catalog-contract
   compatibility

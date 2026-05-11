@@ -126,7 +126,7 @@ the only source of extensions.
 For the current preview track, the separate community marketplace should be
 bootstrapped as its own repository:
 
-- `TerryWongCode/openhive-marketplace`
+- `terrywangcode/openhive-marketplace`
 
 That repository is the planned home for:
 

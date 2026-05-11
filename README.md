@@ -1,6 +1,6 @@
 # OpenHive
 
-[![CI](https://github.com/TerryWongCode/openhive/actions/workflows/ci.yml/badge.svg)](https://github.com/TerryWongCode/openhive/actions/workflows/ci.yml)
+[![CI](https://github.com/terrywangcode/openhive/actions/workflows/ci.yml/badge.svg)](https://github.com/terrywangcode/openhive/actions/workflows/ci.yml)
 
 **An open-source control plane for governed agent systems.**
 
@@ -181,7 +181,7 @@ See **[`docs/env-ownership.md`](docs/env-ownership.md)** for the planned managed
 ### 1. Clone and configure
 
 ```bash
-git clone https://github.com/TerryWongCode/openhive.git
+git clone https://github.com/terrywangcode/openhive.git
 cd openhive
 cd server
 uv sync --all-extras

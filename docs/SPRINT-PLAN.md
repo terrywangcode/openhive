@@ -58,7 +58,7 @@ Primary goal:
 - freeze the first contract layer and ship the first governed workspace task
   lane
 
-Primary issues in `TerryWongCode/openhive`:
+Primary issues in `terrywangcode/openhive`:
 
 - `#177` - Workspace task core models
 - `#178` - Execution profile models and policy adapter wiring
@@ -104,7 +104,7 @@ Primary goal:
 - turn contracts into a usable local extension plane and provider-neutral
   runtime layer
 
-Primary issues in `TerryWongCode/openhive`:
+Primary issues in `terrywangcode/openhive`:
 
 - `#181` - Local catalog models and source merge service
 - `#186` - Capability-aware policy decision model
@@ -145,7 +145,7 @@ Primary goal:
 
 - integrate community catalog sync, lineage, governance, and preview bundles
 
-Primary issues in `TerryWongCode/openhive`:
+Primary issues in `terrywangcode/openhive`:
 
 - `#183` - Bootstrap separate `openhive-marketplace` integration path
 - `#198` - Artifact lineage for preview flows
@@ -161,7 +161,7 @@ Primary issues in `TerryWongCode/openhive`:
 - `#211` - Draft/eval/promote flow for project-local skill evolution
 - `#212` - Provider compatibility in extensions and dashboard
 
-Primary issues in `TerryWongCode/openhive-marketplace`:
+Primary issues in `terrywangcode/openhive-marketplace`:
 
 - `#1` - Community catalog schema
 - `#2` - Minimal catalog API
@@ -189,10 +189,10 @@ Sprint exit criteria:
 These issues are important, but they are not required to claim the compressed
 preview target:
 
-- `TerryWongCode/openhive#208` - Harden extension lifecycle flows
-- `TerryWongCode/openhive#209` - Harden multi-provider routing
-- `TerryWongCode/openhive#210` - Harden marketplace sync/import flows
-- `TerryWongCode/openhive-marketplace#4` - Publisher registration and
+- `terrywangcode/openhive#208` - Harden extension lifecycle flows
+- `terrywangcode/openhive#209` - Harden multi-provider routing
+- `terrywangcode/openhive#210` - Harden marketplace sync/import flows
+- `terrywangcode/openhive-marketplace#4` - Publisher registration and
   submission workflow
 
 They should run in the post-preview stabilization window before `1.0.0`.
