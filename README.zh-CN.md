@@ -6,9 +6,17 @@
 
 **一个面向受治理 Agent 系统的开源控制平面。**
 
-OpenHive 帮助团队在生产环境中创建、运行并治理 Agent 系统。每个项目由一个
-**Keeper** Agent 管理，**Scout** 助手运行在群聊中，**Pipeline** 任务则在后台执
-行定时工作流。
+<p align="center">
+  <video src="docs/assets/openhive-product-intro.mp4" controls playsinline width="100%" title="OpenHive 产品介绍"></video>
+</p>
+
+<p align="center">
+  <a href="docs/assets/openhive-product-intro.mp4">观看 OpenHive 产品介绍视频</a>
+</p>
+
+OpenHive 帮助团队创建、运行并治理 Agent 系统，并提供一条从本地预览走向面向生产
+运营的清晰路径。每个项目由一个 **Keeper** Agent 管理，**Scout** 助手运行在群聊
+中，**Pipeline** 任务则在后台执行定时工作流。
 
 平台运行时本身与业务场景无关：系统行为来自模板、技能、插件、能力包与策略，
 而不是写死在核心代码中的垂直业务逻辑。OpenHive 的设计重点是安全执行、审批边

@@ -4,6 +4,14 @@
 
 **An open-source control plane for governed agent systems.**
 
+<p align="center">
+  <video src="docs/assets/openhive-product-intro.mp4" controls playsinline width="100%" title="OpenHive product introduction"></video>
+</p>
+
+<p align="center">
+  <a href="docs/assets/openhive-product-intro.mp4">Watch the OpenHive product intro video</a>
+</p>
+
 OpenHive helps teams create, run, and govern agent systems with a clear path
 from local preview to production-facing operations. A **Keeper** agent manages
 each project, **Scout** assistants operate inside group chats, and **Pipeline**
