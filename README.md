@@ -5,11 +5,13 @@
 **An open-source control plane for governed agent systems.**
 
 <p align="center">
-  <video src="docs/assets/openhive-product-intro.mp4" controls playsinline width="100%" title="OpenHive product introduction"></video>
+  <a href="docs/assets/openhive-product-intro.mp4">
+    <img src="docs/assets/openhive-product-intro.gif" alt="OpenHive product introduction video preview" width="100%" />
+  </a>
 </p>
 
 <p align="center">
-  <a href="docs/assets/openhive-product-intro.mp4">Watch the OpenHive product intro video</a>
+  <a href="docs/assets/openhive-product-intro.mp4">Watch the OpenHive product intro video with audio</a>
 </p>
 
 OpenHive helps teams create, run, and govern agent systems with a clear path
