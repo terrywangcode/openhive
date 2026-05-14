@@ -1,0 +1,567 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OpenHive 简报 - 面向技术团队与生产团队</title>
+    <style>
+      :root {
+        --ink: #101814;
+        --ink-2: #1d2a24;
+        --paper: #f6f0e3;
+        --paper-2: #fffaf0;
+        --line: rgba(16, 24, 20, 0.16);
+        --line-light: rgba(255, 250, 240, 0.18);
+        --green: #66886e;
+        --mint: #d9f2ad;
+        --gold: #d8ad54;
+        --clay: #a96d48;
+        --red: #bc5d45;
+        --blue: #6c879d;
+        --shadow: 0 24px 80px rgba(16, 24, 20, 0.22);
+        --font-sans: Avenir Next, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, Segoe UI, sans-serif;
+        --font-mono: SFMono-Regular, IBM Plex Mono, Consolas, monospace;
+      }
+
+      * { box-sizing: border-box; }
+
+      html, body {
+        margin: 0;
+        min-height: 100%;
+        background: var(--ink);
+        color: var(--ink);
+        font-family: var(--font-sans);
+      }
+
+      body { overflow: hidden; }
+
+      .deck {
+        height: 100vh;
+        overflow-y: auto;
+        scroll-snap-type: y mandatory;
+        scroll-behavior: smooth;
+      }
+
+
+
+      .deck {
+        -ms-overflow-style: none;
+        scrollbar-width: none;
+      }
+
+      .deck::-webkit-scrollbar {
+        display: none;
+      }
+
+      .slide {
+        position: relative;
+        display: flex;
+        height: 100vh;
+        min-height: 620px;
+        scroll-snap-align: start;
+        overflow: hidden;
+        padding: clamp(18px, 3vw, 42px);
+        isolation: isolate;
+      }
+
+      .slide::before, .slide::after {
+        content: "";
+        position: absolute;
+        z-index: -3;
+        border-radius: 999px;
+        filter: blur(24px);
+      }
+
+      .slide::before {
+        width: 44vw;
+        height: 44vw;
+        right: -16vw;
+        top: -18vw;
+        background: rgba(102, 136, 110, 0.28);
+      }
+
+      .slide::after {
+        width: 38vw;
+        height: 38vw;
+        left: -14vw;
+        bottom: -16vw;
+        background: rgba(216, 173, 84, 0.23);
+      }
+
+      .slide.light {
+        background:
+          linear-gradient(115deg, transparent 0 48%, rgba(255, 255, 255, 0.26) 48% 50%, transparent 50% 100%),
+          radial-gradient(circle at 76% 12%, rgba(217, 242, 173, 0.34), transparent 32%),
+          var(--paper);
+      }
+
+      .slide.dark {
+        background:
+          linear-gradient(115deg, transparent 0 48%, rgba(255, 255, 255, 0.055) 48% 50%, transparent 50% 100%),
+          radial-gradient(circle at 84% 8%, rgba(217, 242, 173, 0.14), transparent 34%),
+          var(--ink);
+        color: var(--paper-2);
+      }
+
+      .slide.split::before { background: rgba(108, 135, 157, 0.26); }
+      .slide.warn::after { background: rgba(188, 93, 69, 0.22); }
+
+      .chrome {
+        position: absolute;
+        inset: clamp(14px, 2.2vw, 30px) clamp(14px, 2.2vw, 30px) auto;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 24px;
+        padding-bottom: 12px;
+        border-bottom: 1px solid currentColor;
+        opacity: 0.86;
+      }
+
+      .brand { display: flex; align-items: center; gap: 12px; }
+
+      .mark {
+        display: grid;
+        width: 34px;
+        height: 34px;
+        place-items: center;
+        border: 1px solid currentColor;
+        border-radius: 999px;
+        font-weight: 950;
+        letter-spacing: -0.08em;
+      }
+
+      .brand strong, .progress {
+        font-size: 12px;
+        font-weight: 900;
+        letter-spacing: 0.22em;
+        text-transform: uppercase;
+      }
+
+      .brand span {
+        display: block;
+        margin-top: 2px;
+        font-size: 12px;
+        opacity: 0.64;
+      }
+
+      .content {
+        display: grid;
+        width: min(1260px, 100%);
+        margin: auto;
+        padding-top: 50px;
+      }
+
+      .eyebrow {
+        margin: 0 0 12px;
+        color: var(--green);
+        font-size: 13px;
+        font-weight: 950;
+        letter-spacing: 0.28em;
+        text-transform: uppercase;
+      }
+
+      .dark .eyebrow { color: var(--mint); }
+
+      h1, h2, h3, p { margin: 0; }
+
+      h1, h2 {
+        max-width: 1120px;
+        font-size: clamp(38px, 6.3vw, 82px);
+        font-weight: 950;
+        letter-spacing: -0.07em;
+        line-height: 0.96;
+      }
+
+      h3 {
+        font-size: clamp(20px, 2.15vw, 30px);
+        font-weight: 930;
+        letter-spacing: -0.052em;
+        line-height: 1.02;
+      }
+
+      .lead {
+        max-width: 900px;
+        margin-top: 20px;
+        font-size: clamp(18px, 1.85vw, 25px);
+        line-height: 1.22;
+        opacity: 0.83;
+      }
+
+      .muted { opacity: 0.7; }
+
+      .grid-2, .grid-3, .grid-4, .grid-5 {
+        display: grid;
+        gap: 12px;
+        margin-top: 24px;
+      }
+
+      .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .grid-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+
+      .card, .dark-card {
+        min-height: 132px;
+        padding: clamp(16px, 1.55vw, 24px);
+        border-radius: 22px;
+        box-shadow: var(--shadow);
+      }
+
+      .card { border: 1px solid var(--line); background: rgba(255, 250, 240, 0.72); }
+      .dark-card { border: 1px solid var(--line-light); background: rgba(255, 250, 240, 0.07); }
+
+      .card p, .dark-card p, .list li, .step p, .lane li {
+        margin-top: 10px;
+        color: inherit;
+        font-size: clamp(14px, 1.05vw, 17px);
+        line-height: 1.34;
+        opacity: 0.77;
+      }
+
+      .metric {
+        font-size: clamp(34px, 4.1vw, 56px);
+        font-weight: 950;
+        letter-spacing: -0.09em;
+        line-height: 0.88;
+        color: var(--gold);
+      }
+
+      .dark .metric { color: var(--mint); }
+
+      .tag {
+        display: inline-flex;
+        align-items: center;
+        min-height: 28px;
+        margin-bottom: 12px;
+        padding: 0 12px;
+        border: 1px solid currentColor;
+        border-radius: 999px;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        letter-spacing: 0.07em;
+        text-transform: uppercase;
+        opacity: 0.72;
+      }
+
+      .list {
+        display: grid;
+        gap: 8px;
+        margin: 14px 0 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .list li, .lane li {
+        padding: 8px 0 8px 14px;
+        border-left: 3px solid var(--green);
+      }
+
+      .dark .list li, .dark .lane li { border-left-color: var(--mint); }
+
+      .diagram {
+        display: grid;
+        grid-template-columns: 0.95fr 1.1fr 0.95fr;
+        gap: 12px;
+        margin-top: 24px;
+        align-items: stretch;
+      }
+
+      .lane {
+        min-height: 270px;
+        padding: 18px;
+        border: 1px solid var(--line-light);
+        border-radius: 34px;
+        background: rgba(255, 250, 240, 0.07);
+      }
+
+      .lane ul { margin: 22px 0 0; padding: 0; list-style: none; }
+
+      .flow {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 10px;
+        margin-top: 24px;
+      }
+
+      .flow .card, .flow .dark-card { min-height: 150px; }
+
+      .timeline {
+        display: grid;
+        gap: 10px;
+        margin-top: 24px;
+      }
+
+      .step {
+        display: grid;
+        grid-template-columns: 52px 1fr;
+        gap: 12px;
+        align-items: start;
+        padding: 14px 18px;
+        border: 1px solid var(--line);
+        border-radius: 26px;
+        background: rgba(255, 250, 240, 0.72);
+      }
+
+      .step .metric { font-size: 36px; }
+
+      .quote {
+        max-width: 920px;
+        margin-top: 24px;
+        padding: 22px;
+        border: 1px solid currentColor;
+        border-radius: 34px;
+        background: rgba(255, 250, 240, 0.08);
+        font-size: clamp(24px, 3.6vw, 48px);
+        font-weight: 950;
+        letter-spacing: -0.07em;
+        line-height: 1.03;
+      }
+
+      .footer-note {
+        position: absolute;
+        right: clamp(14px, 2.2vw, 30px);
+        bottom: clamp(14px, 2.2vw, 30px);
+        max-width: 460px;
+        font-family: var(--font-mono);
+        font-size: 12px;
+        line-height: 1.5;
+        opacity: 0.6;
+      }
+
+      .controls {
+        position: fixed;
+        z-index: 20;
+        left: 50%;
+        bottom: 12px;
+        display: flex;
+        max-width: min(96vw, 1120px);
+        overflow-x: auto;
+        gap: 5px;
+        padding: 6px;
+        border: 1px solid rgba(255, 250, 240, 0.16);
+        border-radius: 999px;
+        background: rgba(16, 24, 20, 0.78);
+        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.28);
+        transform: translateX(-50%);
+        backdrop-filter: blur(16px);
+      }
+
+      .controls a, .controls button {
+        flex: 0 0 auto;
+        border: 0;
+        border-radius: 999px;
+        background: transparent;
+        color: var(--paper-2);
+        cursor: pointer;
+        font-family: var(--font-mono);
+        font-size: 12px;
+        font-weight: 800;
+        line-height: 1;
+        padding: 8px 10px;
+        text-decoration: none;
+        opacity: 0.72;
+      }
+
+      .controls a:hover, .controls button:hover { background: rgba(255, 250, 240, 0.12); opacity: 1; }
+
+
+      @media (min-width: 981px) and (max-height: 820px) {
+        .slide { padding: 16px 28px; }
+        .chrome { inset: 14px 28px auto; padding-bottom: 10px; }
+        .content { padding-top: 42px; }
+        h1, h2 { font-size: clamp(34px, 5.4vw, 68px); line-height: 0.98; }
+        h3 { font-size: clamp(18px, 1.9vw, 26px); line-height: 1.04; }
+        .lead { margin-top: 16px; font-size: clamp(16px, 1.55vw, 22px); line-height: 1.2; }
+        .grid-2, .grid-3, .grid-4, .grid-5, .diagram, .flow, .timeline { margin-top: 18px; gap: 10px; }
+        .card, .dark-card { min-height: 112px; padding: 14px 18px; border-radius: 18px; }
+        .card p, .dark-card p, .list li, .step p, .lane li { margin-top: 8px; font-size: 13px; line-height: 1.3; }
+        .metric { font-size: clamp(28px, 3.5vw, 46px); }
+        .lane { min-height: 230px; padding: 16px; border-radius: 22px; }
+        .lane ul, .list { margin-top: 10px; gap: 6px; }
+        .list li, .lane li { padding: 6px 0 6px 12px; }
+        .flow .card, .flow .dark-card { min-height: 126px; }
+        .step { grid-template-columns: 46px 1fr; padding: 12px 16px; border-radius: 18px; }
+        .step .metric { font-size: 32px; }
+        .quote { margin-top: 18px; padding: 18px; font-size: clamp(22px, 3.1vw, 40px); }
+        .footer-note { display: none; }
+      }
+
+      @media (max-width: 980px) {
+        body { overflow: auto; }
+        .deck { height: auto; scroll-snap-type: none; }
+        .slide { height: auto; min-height: auto; padding: 26px; }
+        .content { padding-top: 96px; }
+        .grid-2, .grid-3, .grid-4, .grid-5, .diagram, .flow { grid-template-columns: 1fr; }
+        .lane { min-height: auto; }
+        .controls { display: none; }
+      }
+
+      @media print {
+        body { overflow: visible; background: white; }
+        .deck { height: auto; overflow: visible; }
+        .slide { height: 100vh; min-height: 100vh; page-break-after: always; }
+        .controls { display: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="deck" id="deck">
+      <section class="slide dark" id="slide-1">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>面向技术团队与生产团队</span></div></div><div class="progress">01 / 20</div></header>
+        <div class="content"><p class="eyebrow">开场</p><h1>把 Agent 从 Demo 带到可治理的生产运行。</h1><p class="lead">OpenHive 是一个开源控制平面，用来创建、运行和治理 Agent 系统：平台级监控、项目级协作、渠道助手、审批、审计、隔离执行和可控演进统一在一个操作模型里。</p></div>
+        <p class="footer-note">受众：技术团队、生产团队、后台/平台运营同学。可用方向键或底部控件翻页，按 F 进入/退出全屏，浏览器可直接打印为 PDF。</p>
+      </section>
+
+      <section class="slide light warn" id="slide-2">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>为什么需要控制平面</span></div></div><div class="progress">02 / 20</div></header>
+        <div class="content"><p class="eyebrow">生产断层</p><h2>生产系统的问题不是“能不能回答”，而是“能不能安全地持续工作”。</h2><div class="grid-4"><article class="card"><div class="metric">1</div><h3>权限边界</h3><p>Agent 什么时候可以执行工具？什么时候必须停下来等人审批？</p></article><article class="card"><div class="metric">2</div><h3>证据链路</h3><p>每次决策、Prompt、工具调用、变更和回滚都要可追踪。</p></article><article class="card"><div class="metric">3</div><h3>运行隔离</h3><p>代码、命令、供应商密钥和业务凭据不能混在一个不受控进程里。</p></article><article class="card"><div class="metric">4</div><h3>持续演进</h3><p>自我改进必须经过评估、审批、发布和回滚，而不是无约束自改。</p></article></div></div>
+      </section>
+
+      <section class="slide dark" id="slide-3">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>一句话定位</span></div></div><div class="progress">03 / 20</div></header>
+        <div class="content"><p class="eyebrow">OpenHive 是什么</p><h2>OpenHive 是受治理 Agent 系统的开源控制平面。</h2><p class="lead">它不是单一垂直应用，也不是聊天助手框架；它提供统一运行时、可信扩展、审批边界、审计回放、隔离执行和多 Agent 编排。</p><div class="grid-3"><article class="dark-card"><h3>控制</h3><p>谁能运行、能运行什么、用什么模型、触达什么资源。</p></article><article class="dark-card"><h3>治理</h3><p>评估、审批、审计、发布和回滚成为一等产品能力。</p></article><article class="dark-card"><h3>扩展</h3><p>业务行为来自模板、插件、技能包和策略，而不是写死在核心运行时。</p></article></div></div>
+      </section>
+
+      <section class="slide light" id="slide-4">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>系统总览</span></div></div><div class="progress">04 / 20</div></header>
+        <div class="content"><p class="eyebrow">平台形态</p><h2>从平台网关到 Agent 运行时，再到 Dashboard 与扩展层。</h2><div class="diagram"><article class="lane dark-card"><span class="tag">Gateway</span><h3>无 LLM 控制层</h3><ul><li>认证、准入、路由</li><li>凭据代理和密钥边界</li><li>调度器和交互卡片</li><li>平台 API 与审计入口</li></ul></article><article class="lane dark-card"><span class="tag">HiveAgent</span><h3>唯一 Agent 运行时</h3><ul><li>Queen / Keeper / Scout 都是配置实例</li><li>工具注册表与能力策略</li><li>运行状态、审批恢复、上下文治理</li><li>模型供应商抽象</li></ul></article><article class="lane dark-card"><span class="tag">Extensions</span><h3>业务行为注入</h3><ul><li>项目模板和蓝图</li><li>插件与技能包</li><li>技能以子进程执行</li><li>本地/市场扩展治理</li></ul></article></div></div>
+      </section>
+
+      <section class="slide dark split" id="slide-5">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>角色地图</span></div></div><div class="progress">05 / 20</div></header>
+        <div class="content"><p class="eyebrow">Agent 角色</p><h2>一个运行时，多种职责。</h2><div class="grid-5"><article class="dark-card"><span class="tag">Platform</span><h3>Queen</h3><p>平台监控 Agent，负责平台健康、异常窗口、Keeper 静默检测和平台级审计线索。</p></article><article class="dark-card"><span class="tag">Project</span><h3>Keeper</h3><p>项目经理 Agent，协调项目、分析信号、提出变更、管理 Scout 和工作流。</p></article><article class="dark-card"><span class="tag">Channel</span><h3>Scout</h3><p>群组或渠道助手，响应用户、执行已安装技能、收集反馈和上下文。</p></article><article class="dark-card"><span class="tag">Task</span><h3>Worker</h3><p>面向受控任务或沙箱执行的工作角色，承接更强隔离或更专门的执行路径。</p></article><article class="dark-card"><span class="tag">Schedule</span><h3>Pipeline</h3><p>周期性分析、分类、告警、报告和 Prompt Shadow 的后台执行路径。</p></article></div></div>
+      </section>
+
+      <section class="slide light" id="slide-6">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>Queen Agent</span></div></div><div class="progress">06 / 20</div></header>
+        <div class="content"><p class="eyebrow">平台操作员</p><h2>Queen 不是业务助手，而是平台层面的运行监控者。</h2><div class="grid-3"><article class="card"><h3>心跳与健康</h3><p>管理员可以查看 Queen 心跳、最近运行、连续健康、失败窗口、下次计划运行。</p></article><article class="card"><h3>异常与静默</h3><p>Queen 关注平台异常、静默 Keeper、漏跑任务和需要运维关注的状态。</p></article><article class="card"><h3>审计联动</h3><p>Queen 事件进入平台审计，运行详情可以与具体修复、Diff 和审批记录关联。</p></article></div><p class="lead">对生产团队来说，Queen 是“平台值班视角”；对技术团队来说，Queen 是平台健康、调度和运行时治理的可观测入口。</p></div>
+      </section>
+
+      <section class="slide dark" id="slide-7">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>Keeper Agent</span></div></div><div class="progress">07 / 20</div></header>
+        <div class="content"><p class="eyebrow">项目经理 Agent</p><h2>Keeper 把项目运行从“聊天响应”提升为“项目治理”。</h2><div class="grid-4"><article class="dark-card"><h3>协调</h3><p>创建和管理 Scout，组织项目工作流和协作上下文。</p></article><article class="dark-card"><h3>分析</h3><p>处理反馈队列、运行评估、识别变更候选。</p></article><article class="dark-card"><h3>提案</h3><p>生成可评审的变更、技能演进或工作任务，而不是直接改生产行为。</p></article><article class="dark-card"><h3>执行</h3><p>在审批和能力边界内驱动工具、技能和沙箱工作。</p></article></div></div>
+      </section>
+
+      <section class="slide light" id="slide-8">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>Scout 与渠道</span></div></div><div class="progress">08 / 20</div></header>
+        <div class="content"><p class="eyebrow">一线协作入口</p><h2>Scout 让 Agent 进入团队协作现场，但能力必须被安装和授权。</h2><div class="grid-3"><article class="card"><h3>渠道内工作</h3><p>Feishu / Lark 是当前基线集成，未来可扩展到更多消息提供方。</p></article><article class="card"><h3>技能约束</h3><p>Scout 只能执行已安装、已分配、符合凭据声明的技能。</p></article><article class="card"><h3>反馈闭环</h3><p>Scout 收集现场信号，Keeper 分析，生产负责人通过审批和审计确认。</p></article></div></div>
+      </section>
+
+      <section class="slide dark split" id="slide-9">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>运行时原则</span></div></div><div class="progress">09 / 20</div></header>
+        <div class="content"><p class="eyebrow">单运行时原则</p><h2>HiveAgent 是唯一运行时；角色差异来自配置，不来自多套 Agent 类。</h2><div class="quote">One runtime, N configs.</div><div class="grid-3"><article class="dark-card"><h3>降低复杂度</h3><p>Queen、Keeper、Scout、Worker 共享运行时循环、工具治理、上下文治理和观测模型。</p></article><article class="dark-card"><h3>避免场景污染</h3><p>核心运行时保持业务无关；业务价值由插件、技能、模板、策略注入。</p></article><article class="dark-card"><h3>便于验证</h3><p>安全边界、审批恢复、工具计划和审计链路可以在同一运行时模型上验证。</p></article></div></div>
+      </section>
+
+      <section class="slide light warn" id="slide-10">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>执行隔离</span></div></div><div class="progress">10 / 20</div></header>
+        <div class="content"><p class="eyebrow">Docker / K8s / 本地隔离</p><h2>隔离是从预览走向生产的关键分水岭。</h2><div class="grid-4"><article class="card"><span class="tag">preview_local</span><h3>本地预览</h3><p>默认可快速启动，但 in-process LocalAgentPool 不是硬进程边界。</p></article><article class="card"><span class="tag">local subprocess</span><h3>本地隔离进程</h3><p>隔离 Agent 运行时，清理继承环境变量，并通过网关中继访问模型。</p></article><article class="card"><span class="tag">Docker</span><h3>容器执行</h3><p>将 Agent / Sandbox / Pipeline 任务放入更清晰的运行容器边界。</p></article><article class="card"><span class="tag">Kubernetes</span><h3>集群基线</h3><p>通过 Pod、NetworkPolicy、健康检查和烟测逐步证明生产拓扑。</p></article></div><p class="lead">表达要精确：当前预览路径是产品评估入口；更强的密钥驻留与网络边界需要显式隔离路径和部署验证。</p></div>
+      </section>
+
+      <section class="slide dark" id="slide-11">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>密钥边界</span></div></div><div class="progress">11 / 20</div></header>
+        <div class="content"><p class="eyebrow">Credential Proxy / Provider 管理</p><h2>生产团队关心的不只是“能调用模型”，而是密钥在哪里。</h2><div class="grid-3"><article class="dark-card"><h3>网关持有</h3><p>供应商密钥和集成凭据应尽量停留在 Gateway 或明确可信的密钥持有角色中。</p></article><article class="dark-card"><h3>加密与遮罩</h3><p>Provider Secret 可由管理员管理，加密存储，读取时只返回遮罩状态，不返回原始值。</p></article><article class="dark-card"><h3>中继访问</h3><p>隔离运行时通过 Gateway Relay 获得受预算、受模型 allowlist 和受作用域限制的访问。</p></article></div></div>
+      </section>
+
+      <section class="slide light" id="slide-12">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>审批边界</span></div></div><div class="progress">12 / 20</div></header>
+        <div class="content"><p class="eyebrow">RunState / ToolExecutionPlan</p><h2>高影响工具调用先形成计划，再决定是否执行。</h2><div class="flow"><article class="card"><div class="metric">1</div><h3>模型请求工具</h3><p>运行时接收工具名、参数和上下文。</p></article><article class="card"><div class="metric">2</div><h3>生成执行计划</h3><p>记录能力、参数摘要、幂等键和策略决策。</p></article><article class="card"><div class="metric">3</div><h3>需要审批则中断</h3><p>RunState 进入 awaiting_approval，副作用尚未发生。</p></article><article class="card"><div class="metric">4</div><h3>人工决策</h3><p>批准、拒绝、过期或要求更多上下文都进入审计。</p></article><article class="card"><div class="metric">5</div><h3>恢复或终止</h3><p>批准后只执行一次；拒绝后模型收到安全的工具结果。</p></article></div></div>
+      </section>
+
+      <section class="slide dark split" id="slide-13">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>Prompt Shadow</span></div></div><div class="progress">13 / 20</div></header>
+        <div class="content"><p class="eyebrow">影子 Prompt 测试</p><h2>新 Prompt 先并行验证，不直接替换生产 Prompt。</h2><div class="grid-3"><article class="dark-card"><h3>生产路径</h3><p>Pipeline 正常运行当前生产 Prompt，结果继续服务真实通知和工作流。</p></article><article class="dark-card"><h3>影子路径</h3><p>同一 Pipeline 步骤使用 shadow_prompt 再跑一次，产出候选输出。</p></article><article class="dark-card"><h3>评审路径</h3><p>系统保存生产/影子差异，Dashboard 中待 PM 或生产负责人审批后才推广。</p></article></div><p class="lead">Prompt Shadow 让“调 Prompt”从手工猜测变成可比较、可审计、可回滚的上线流程。</p></div>
+      </section>
+
+      <section class="slide light" id="slide-14">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>受治理自我演进</span></div></div><div class="progress">14 / 20</div></header>
+        <div class="content"><p class="eyebrow">Self-evolution, but governed</p><h2>OpenHive 不主张无约束自我进化，而是受治理的持续改进。</h2><div class="grid-5"><article class="card"><h3>信号</h3><p>反馈、失败、误判、重复需求和运行后复盘候选。</p></article><article class="card"><h3>草案</h3><p>Keeper 或演进插件生成技能、Prompt、内存或策略修改建议。</p></article><article class="card"><h3>评估</h3><p>运行测试、Prompt Shadow、Diff、证据和安全扫描。</p></article><article class="card"><h3>审批</h3><p>人类负责人决定是否推广到本地安装副本或项目配置。</p></article><article class="card"><h3>回滚</h3><p>历史和审计让生产团队可以追责与恢复。</p></article></div></div>
+      </section>
+
+      <section class="slide dark" id="slide-15">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>技能与扩展</span></div></div><div class="progress">15 / 20</div></header>
+        <div class="content"><p class="eyebrow">Plugin / Skill / Marketplace</p><h2>把业务能力放在可安装、可审计、可升级的扩展边界里。</h2><div class="grid-4"><article class="dark-card"><h3>Skills</h3><p>无状态能力单元，以 JSON stdin/stdout 子进程运行，不直接共享核心状态。</p></article><article class="dark-card"><h3>Plugins</h3><p>接入渠道、策略、卡片动作、演进逻辑等平台能力。</p></article><article class="dark-card"><h3>Bundles</h3><p>把模板、技能包、策略和蓝图组合为可复用工作负载起点。</p></article><article class="dark-card"><h3>Governance</h3><p>安装、升级、编辑、推广和执行都进入权限、审计和本地副本管理。</p></article></div></div>
+      </section>
+
+      <section class="slide light" id="slide-16">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>Dashboard</span></div></div><div class="progress">16 / 20</div></header>
+        <div class="content"><p class="eyebrow">生产可见性</p><h2>Dashboard 是生产团队与平台团队共享的操作台。</h2><div class="grid-4"><article class="card"><h3>Projects</h3><p>项目概览、Agent 状态、运行、会话、工作任务、配置和技能治理。</p></article><article class="card"><h3>Usage</h3><p>跨项目用量、趋势、成本线索和运行规模视图。</p></article><article class="card"><h3>Audit</h3><p>平台事件、项目变更、Diff、审批和 Queen 事件的审计入口。</p></article><article class="card"><h3>Admin</h3><p>Queen 监控、用户准入、Provider 管理、平台 AI 治理和运行时维护。</p></article></div></div>
+      </section>
+
+      <section class="slide dark split" id="slide-17">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>工作负载选择</span></div></div><div class="progress">17 / 20</div></header>
+        <div class="content"><p class="eyebrow">首批试点</p><h2>选择有重复性、有负责人、有证据链的工作。</h2><div class="grid-3"><article class="dark-card"><span class="tag">Pilot A</span><h3>安全内部 Agent</h3><p>编码支持、技术研究、文档流程、内部运营助手；适合技术团队先吃自己的狗粮。</p></article><article class="dark-card"><span class="tag">Pilot B</span><h3>研究与监控工作流</h3><p>周期性分析、生态跟踪、告警、报告生成；适合生产团队验证持续运行价值。</p></article><article class="dark-card"><span class="tag">Pilot C</span><h3>客户与运营 Agent 队列</h3><p>支持、产品、区域或流程专属 Agent，在共享策略和发布控制下扩展。</p></article></div></div>
+      </section>
+
+      <section class="slide light warn" id="slide-18">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>部署演进</span></div></div><div class="progress">18 / 20</div></header>
+        <div class="content"><p class="eyebrow">从 Preview 到 Production-facing</p><h2>不要把预览拓扑说成生产隔离；要按阶段证明。</h2><div class="timeline"><div class="step"><div class="metric">1</div><div><h3>preview_local</h3><p>本地 Docker PostgreSQL、FastAPI、Next.js，验证产品路径与团队协作。</p></div></div><div class="step"><div class="metric">2</div><div><h3>isolated runtime</h3><p>引入分离进程、环境清理、Relay 模型访问和密钥驻留验证。</p></div></div><div class="step"><div class="metric">3</div><div><h3>Docker sandbox</h3><p>把受控命令、工作区任务、Patch 审批和日志采集放到容器边界。</p></div></div><div class="step"><div class="metric">4</div><div><h3>Kubernetes baseline</h3><p>用 Pod、NetworkPolicy、健康检查、烟测和发布验证支撑更强部署模型。</p></div></div></div></div>
+      </section>
+
+      <section class="slide dark" id="slide-19">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>团队对齐</span></div></div><div class="progress">19 / 20</div></header>
+        <div class="content"><p class="eyebrow">试点前必须回答</p><h2>技术团队和生产团队需要共同定义边界。</h2><div class="grid-2"><article class="dark-card"><h3>技术团队问题</h3><ul class="list"><li>哪些运行时必须进程/容器/Pod 隔离？</li><li>哪些密钥绝不能进入 Agent 环境？</li><li>哪些工具调用必须先形成 ToolExecutionPlan？</li><li>哪些日志、Trace、RunState 和审计必须保留？</li></ul></article><article class="dark-card"><h3>生产团队问题</h3><ul class="list"><li>谁拥有审批责任？SLA 是什么？</li><li>什么差异可以自动通过，什么必须人工复核？</li><li>Prompt Shadow 的成功标准是什么？</li><li>什么触发回滚、暂停或升级处理？</li></ul></article></div></div>
+      </section>
+
+      <section class="slide light" id="slide-20">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>下一步</span></div></div><div class="progress">20 / 20</div></header>
+        <div class="content"><p class="eyebrow">本次建议</p><h2>选一个受治理工作流，端到端跑通“运行、证据、审批、演进”。</h2><p class="lead">最好的第一步不是铺开很多 Agent，而是选择一个重复发生、价值可衡量、审批责任清晰、失败可回滚的生产场景。</p><div class="grid-3"><article class="card"><h3>1. 定试点</h3><p>一个业务/平台工作流，一个 Owner，一个衡量指标。</p></article><article class="card"><h3>2. 定边界</h3><p>隔离模式、密钥驻留、工具审批、Prompt Shadow 和回滚规则。</p></article><article class="card"><h3>3. 跑闭环</h3><p>Queen 监控平台，Keeper 管项目，Scout 进渠道，Pipeline 做影子评估。</p></article></div></div>
+      </section>
+    </main>
+
+    <script>
+      const deck = document.querySelector("#deck");
+      const slides = Array.from(document.querySelectorAll(".slide"));
+
+      function currentSlideIndex() {
+        const scrollTop = deck.scrollTop;
+        let bestIndex = 0;
+        let bestDistance = Infinity;
+        slides.forEach((slide, index) => {
+          const distance = Math.abs(slide.offsetTop - scrollTop);
+          if (distance < bestDistance) {
+            bestDistance = distance;
+            bestIndex = index;
+          }
+        });
+        return bestIndex;
+      }
+
+      function goToSlide(index) {
+        const boundedIndex = Math.max(0, Math.min(slides.length - 1, index));
+        slides[boundedIndex].scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+
+      async function toggleFullscreen() {
+        if (document.fullscreenElement) {
+          await document.exitFullscreen();
+          return;
+        }
+        await document.documentElement.requestFullscreen();
+      }
+
+      document.addEventListener("click", (event) => {
+        const action = event.target instanceof HTMLElement ? event.target.dataset.action : undefined;
+      });
+
+      document.addEventListener("keydown", (event) => {
+        if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName ?? "")) return;
+        if (event.key.toLowerCase() === "f") {
+          event.preventDefault();
+          void toggleFullscreen();
+          return;
+        }
+        if (["ArrowDown", "ArrowRight", "PageDown", " "].includes(event.key)) {
+          event.preventDefault();
+          goToSlide(currentSlideIndex() + 1);
+        }
+        if (["ArrowUp", "ArrowLeft", "PageUp"].includes(event.key)) {
+          event.preventDefault();
+          goToSlide(currentSlideIndex() - 1);
+        }
+        if (event.key === "Home") goToSlide(0);
+        if (event.key === "End") goToSlide(slides.length - 1);
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,567 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>OpenHive Deck - For Technical and Production Teams</title>
+    <style>
+      :root {
+        --ink: #101814;
+        --ink-2: #1d2a24;
+        --paper: #f6f0e3;
+        --paper-2: #fffaf0;
+        --line: rgba(16, 24, 20, 0.16);
+        --line-light: rgba(255, 250, 240, 0.18);
+        --green: #66886e;
+        --mint: #d9f2ad;
+        --gold: #d8ad54;
+        --clay: #a96d48;
+        --red: #bc5d45;
+        --blue: #6c879d;
+        --shadow: 0 24px 80px rgba(16, 24, 20, 0.22);
+        --font-sans: Avenir Next, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, Segoe UI, sans-serif;
+        --font-mono: SFMono-Regular, IBM Plex Mono, Consolas, monospace;
+      }
+
+      * { box-sizing: border-box; }
+
+      html, body {
+        margin: 0;
+        min-height: 100%;
+        background: var(--ink);
+        color: var(--ink);
+        font-family: var(--font-sans);
+      }
+
+      body { overflow: hidden; }
+
+      .deck {
+        height: 100vh;
+        overflow-y: auto;
+        scroll-snap-type: y mandatory;
+        scroll-behavior: smooth;
+      }
+
+
+
+      .deck {
+        -ms-overflow-style: none;
+        scrollbar-width: none;
+      }
+
+      .deck::-webkit-scrollbar {
+        display: none;
+      }
+
+      .slide {
+        position: relative;
+        display: flex;
+        height: 100vh;
+        min-height: 620px;
+        scroll-snap-align: start;
+        overflow: hidden;
+        padding: clamp(18px, 3vw, 42px);
+        isolation: isolate;
+      }
+
+      .slide::before, .slide::after {
+        content: "";
+        position: absolute;
+        z-index: -3;
+        border-radius: 999px;
+        filter: blur(24px);
+      }
+
+      .slide::before {
+        width: 44vw;
+        height: 44vw;
+        right: -16vw;
+        top: -18vw;
+        background: rgba(102, 136, 110, 0.28);
+      }
+
+      .slide::after {
+        width: 38vw;
+        height: 38vw;
+        left: -14vw;
+        bottom: -16vw;
+        background: rgba(216, 173, 84, 0.23);
+      }
+
+      .slide.light {
+        background:
+          linear-gradient(115deg, transparent 0 48%, rgba(255, 255, 255, 0.26) 48% 50%, transparent 50% 100%),
+          radial-gradient(circle at 76% 12%, rgba(217, 242, 173, 0.34), transparent 32%),
+          var(--paper);
+      }
+
+      .slide.dark {
+        background:
+          linear-gradient(115deg, transparent 0 48%, rgba(255, 255, 255, 0.055) 48% 50%, transparent 50% 100%),
+          radial-gradient(circle at 84% 8%, rgba(217, 242, 173, 0.14), transparent 34%),
+          var(--ink);
+        color: var(--paper-2);
+      }
+
+      .slide.split::before { background: rgba(108, 135, 157, 0.26); }
+      .slide.warn::after { background: rgba(188, 93, 69, 0.22); }
+
+      .chrome {
+        position: absolute;
+        inset: clamp(14px, 2.2vw, 30px) clamp(14px, 2.2vw, 30px) auto;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 24px;
+        padding-bottom: 12px;
+        border-bottom: 1px solid currentColor;
+        opacity: 0.86;
+      }
+
+      .brand { display: flex; align-items: center; gap: 12px; }
+
+      .mark {
+        display: grid;
+        width: 34px;
+        height: 34px;
+        place-items: center;
+        border: 1px solid currentColor;
+        border-radius: 999px;
+        font-weight: 950;
+        letter-spacing: -0.08em;
+      }
+
+      .brand strong, .progress {
+        font-size: 12px;
+        font-weight: 900;
+        letter-spacing: 0.22em;
+        text-transform: uppercase;
+      }
+
+      .brand span {
+        display: block;
+        margin-top: 2px;
+        font-size: 12px;
+        opacity: 0.64;
+      }
+
+      .content {
+        display: grid;
+        width: min(1260px, 100%);
+        margin: auto;
+        padding-top: 50px;
+      }
+
+      .eyebrow {
+        margin: 0 0 12px;
+        color: var(--green);
+        font-size: 13px;
+        font-weight: 950;
+        letter-spacing: 0.28em;
+        text-transform: uppercase;
+      }
+
+      .dark .eyebrow { color: var(--mint); }
+
+      h1, h2, h3, p { margin: 0; }
+
+      h1, h2 {
+        max-width: 1120px;
+        font-size: clamp(38px, 6.3vw, 82px);
+        font-weight: 950;
+        letter-spacing: -0.07em;
+        line-height: 0.96;
+      }
+
+      h3 {
+        font-size: clamp(20px, 2.15vw, 30px);
+        font-weight: 930;
+        letter-spacing: -0.052em;
+        line-height: 1.02;
+      }
+
+      .lead {
+        max-width: 900px;
+        margin-top: 20px;
+        font-size: clamp(18px, 1.85vw, 25px);
+        line-height: 1.22;
+        opacity: 0.83;
+      }
+
+      .muted { opacity: 0.7; }
+
+      .grid-2, .grid-3, .grid-4, .grid-5 {
+        display: grid;
+        gap: 12px;
+        margin-top: 24px;
+      }
+
+      .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .grid-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .grid-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+
+      .card, .dark-card {
+        min-height: 132px;
+        padding: clamp(16px, 1.55vw, 24px);
+        border-radius: 22px;
+        box-shadow: var(--shadow);
+      }
+
+      .card { border: 1px solid var(--line); background: rgba(255, 250, 240, 0.72); }
+      .dark-card { border: 1px solid var(--line-light); background: rgba(255, 250, 240, 0.07); }
+
+      .card p, .dark-card p, .list li, .step p, .lane li {
+        margin-top: 10px;
+        color: inherit;
+        font-size: clamp(14px, 1.05vw, 17px);
+        line-height: 1.34;
+        opacity: 0.77;
+      }
+
+      .metric {
+        font-size: clamp(34px, 4.1vw, 56px);
+        font-weight: 950;
+        letter-spacing: -0.09em;
+        line-height: 0.88;
+        color: var(--gold);
+      }
+
+      .dark .metric { color: var(--mint); }
+
+      .tag {
+        display: inline-flex;
+        align-items: center;
+        min-height: 28px;
+        margin-bottom: 12px;
+        padding: 0 12px;
+        border: 1px solid currentColor;
+        border-radius: 999px;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        letter-spacing: 0.07em;
+        text-transform: uppercase;
+        opacity: 0.72;
+      }
+
+      .list {
+        display: grid;
+        gap: 8px;
+        margin: 14px 0 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .list li, .lane li {
+        padding: 8px 0 8px 14px;
+        border-left: 3px solid var(--green);
+      }
+
+      .dark .list li, .dark .lane li { border-left-color: var(--mint); }
+
+      .diagram {
+        display: grid;
+        grid-template-columns: 0.95fr 1.1fr 0.95fr;
+        gap: 12px;
+        margin-top: 24px;
+        align-items: stretch;
+      }
+
+      .lane {
+        min-height: 270px;
+        padding: 18px;
+        border: 1px solid var(--line-light);
+        border-radius: 34px;
+        background: rgba(255, 250, 240, 0.07);
+      }
+
+      .lane ul { margin: 22px 0 0; padding: 0; list-style: none; }
+
+      .flow {
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 10px;
+        margin-top: 24px;
+      }
+
+      .flow .card, .flow .dark-card { min-height: 150px; }
+
+      .timeline {
+        display: grid;
+        gap: 10px;
+        margin-top: 24px;
+      }
+
+      .step {
+        display: grid;
+        grid-template-columns: 52px 1fr;
+        gap: 12px;
+        align-items: start;
+        padding: 14px 18px;
+        border: 1px solid var(--line);
+        border-radius: 26px;
+        background: rgba(255, 250, 240, 0.72);
+      }
+
+      .step .metric { font-size: 36px; }
+
+      .quote {
+        max-width: 920px;
+        margin-top: 24px;
+        padding: 22px;
+        border: 1px solid currentColor;
+        border-radius: 34px;
+        background: rgba(255, 250, 240, 0.08);
+        font-size: clamp(24px, 3.6vw, 48px);
+        font-weight: 950;
+        letter-spacing: -0.07em;
+        line-height: 1.03;
+      }
+
+      .footer-note {
+        position: absolute;
+        right: clamp(14px, 2.2vw, 30px);
+        bottom: clamp(14px, 2.2vw, 30px);
+        max-width: 460px;
+        font-family: var(--font-mono);
+        font-size: 12px;
+        line-height: 1.5;
+        opacity: 0.6;
+      }
+
+      .controls {
+        position: fixed;
+        z-index: 20;
+        left: 50%;
+        bottom: 12px;
+        display: flex;
+        max-width: min(96vw, 1120px);
+        overflow-x: auto;
+        gap: 5px;
+        padding: 6px;
+        border: 1px solid rgba(255, 250, 240, 0.16);
+        border-radius: 999px;
+        background: rgba(16, 24, 20, 0.78);
+        box-shadow: 0 20px 60px rgba(0, 0, 0, 0.28);
+        transform: translateX(-50%);
+        backdrop-filter: blur(16px);
+      }
+
+      .controls a, .controls button {
+        flex: 0 0 auto;
+        border: 0;
+        border-radius: 999px;
+        background: transparent;
+        color: var(--paper-2);
+        cursor: pointer;
+        font-family: var(--font-mono);
+        font-size: 12px;
+        font-weight: 800;
+        line-height: 1;
+        padding: 8px 10px;
+        text-decoration: none;
+        opacity: 0.72;
+      }
+
+      .controls a:hover, .controls button:hover { background: rgba(255, 250, 240, 0.12); opacity: 1; }
+
+
+      @media (min-width: 981px) and (max-height: 820px) {
+        .slide { padding: 16px 28px; }
+        .chrome { inset: 14px 28px auto; padding-bottom: 10px; }
+        .content { padding-top: 42px; }
+        h1, h2 { font-size: clamp(34px, 5.4vw, 68px); line-height: 0.98; }
+        h3 { font-size: clamp(18px, 1.9vw, 26px); line-height: 1.04; }
+        .lead { margin-top: 16px; font-size: clamp(16px, 1.55vw, 22px); line-height: 1.2; }
+        .grid-2, .grid-3, .grid-4, .grid-5, .diagram, .flow, .timeline { margin-top: 18px; gap: 10px; }
+        .card, .dark-card { min-height: 112px; padding: 14px 18px; border-radius: 18px; }
+        .card p, .dark-card p, .list li, .step p, .lane li { margin-top: 8px; font-size: 13px; line-height: 1.3; }
+        .metric { font-size: clamp(28px, 3.5vw, 46px); }
+        .lane { min-height: 230px; padding: 16px; border-radius: 22px; }
+        .lane ul, .list { margin-top: 10px; gap: 6px; }
+        .list li, .lane li { padding: 6px 0 6px 12px; }
+        .flow .card, .flow .dark-card { min-height: 126px; }
+        .step { grid-template-columns: 46px 1fr; padding: 12px 16px; border-radius: 18px; }
+        .step .metric { font-size: 32px; }
+        .quote { margin-top: 18px; padding: 18px; font-size: clamp(22px, 3.1vw, 40px); }
+        .footer-note { display: none; }
+      }
+
+      @media (max-width: 980px) {
+        body { overflow: auto; }
+        .deck { height: auto; scroll-snap-type: none; }
+        .slide { height: auto; min-height: auto; padding: 26px; }
+        .content { padding-top: 96px; }
+        .grid-2, .grid-3, .grid-4, .grid-5, .diagram, .flow { grid-template-columns: 1fr; }
+        .lane { min-height: auto; }
+        .controls { display: none; }
+      }
+
+      @media print {
+        body { overflow: visible; background: white; }
+        .deck { height: auto; overflow: visible; }
+        .slide { height: 100vh; min-height: 100vh; page-break-after: always; }
+        .controls { display: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="deck" id="deck">
+      <section class="slide dark" id="slide-1">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>For Technical and Production Teams</span></div></div><div class="progress">01 / 20</div></header>
+        <div class="content"><p class="eyebrow">Opening</p><h1>Move agents from demos into governed production-facing operation.</h1><p class="lead">OpenHive is an open-source control plane for creating, running, and governing agent systems: platform monitoring, project coordination, channel assistants, approvals, audits, isolated execution, and controlled evolution in one operating model.</p></div>
+        <p class="footer-note">Audience: technical teams, production teams, and background/platform operations teams. Use arrow keys or the bottom controls to navigate. Press F for fullscreen. Print to PDF from the browser when needed.</p>
+      </section>
+
+      <section class="slide light warn" id="slide-2">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>Why A Control Plane</span></div></div><div class="progress">02 / 20</div></header>
+        <div class="content"><p class="eyebrow">Production Gap</p><h2>The production question is not “can it answer?” It is “can it keep working safely?”</h2><div class="grid-4"><article class="card"><div class="metric">1</div><h3>Permission Boundary</h3><p>When can an agent execute a tool? When must it stop for human approval?</p></article><article class="card"><div class="metric">2</div><h3>Evidence Trail</h3><p>Every decision, prompt, tool call, change, and rollback must be traceable.</p></article><article class="card"><div class="metric">3</div><h3>Runtime Isolation</h3><p>Code, commands, vendor secrets, and business credentials cannot live in one uncontrolled process.</p></article><article class="card"><div class="metric">4</div><h3>Continuous Evolution</h3><p>Self-improvement must pass through evaluation, approval, rollout, and rollback instead of unrestricted self-modification.</p></article></div></div>
+      </section>
+
+      <section class="slide dark" id="slide-3">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>One-Line Positioning</span></div></div><div class="progress">03 / 20</div></header>
+        <div class="content"><p class="eyebrow">What OpenHive Is</p><h2>OpenHive is an open-source control plane for governed agent systems.</h2><p class="lead">It is not a single vertical app or a chat-assistant framework. It provides a unified runtime, trusted extensions, approval boundaries, audit replay, isolated execution, and multi-agent orchestration.</p><div class="grid-3"><article class="dark-card"><h3>Control</h3><p>Who can run, what can run, which model is used, and which resources can be reached.</p></article><article class="dark-card"><h3>Governance</h3><p>Evaluation, approval, audit, rollout, and rollback become first-class product surfaces.</p></article><article class="dark-card"><h3>Extension</h3><p>Business behavior comes from templates, plugins, skill packs, and policies instead of being hard-coded into the core runtime.</p></article></div></div>
+      </section>
+
+      <section class="slide light" id="slide-4">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>System Overview</span></div></div><div class="progress">04 / 20</div></header>
+        <div class="content"><p class="eyebrow">Platform Shape</p><h2>From platform gateway to agent runtime, dashboard, and extension layer.</h2><div class="diagram"><article class="lane dark-card"><span class="tag">Gateway</span><h3>LLM-Free Control Layer</h3><ul><li>Authentication, admission, routing</li><li>Credential proxy and secret boundaries</li><li>Scheduler and interactive cards</li><li>Platform APIs and audit entry points</li></ul></article><article class="lane dark-card"><span class="tag">HiveAgent</span><h3>Single Agent Runtime</h3><ul><li>Queen / Keeper / Scout are configured instances</li><li>Tool registry and capability policy</li><li>Run state, approval resume, context governance</li><li>Model provider abstraction</li></ul></article><article class="lane dark-card"><span class="tag">Extensions</span><h3>Business Behavior Injection</h3><ul><li>Project templates and blueprints</li><li>Plugins and skill packs</li><li>Skills execute as subprocesses</li><li>Local and marketplace extension governance</li></ul></article></div></div>
+      </section>
+
+      <section class="slide dark split" id="slide-5">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>Role Map</span></div></div><div class="progress">05 / 20</div></header>
+        <div class="content"><p class="eyebrow">Agent Roles</p><h2>One runtime, multiple responsibilities.</h2><div class="grid-5"><article class="dark-card"><span class="tag">Platform</span><h3>Queen</h3><p>Platform monitor agent responsible for platform health, anomaly windows, silent Keeper detection, and platform-level audit signals.</p></article><article class="dark-card"><span class="tag">Project</span><h3>Keeper</h3><p>Project manager agent that coordinates projects, analyzes signals, proposes changes, and manages Scouts and workflows.</p></article><article class="dark-card"><span class="tag">Channel</span><h3>Scout</h3><p>Group or channel assistant that responds to users, executes installed skills, and collects feedback and context.</p></article><article class="dark-card"><span class="tag">Task</span><h3>Worker</h3><p>Work role for governed tasks or sandbox execution, used for stronger isolation or more specialized execution paths.</p></article><article class="dark-card"><span class="tag">Schedule</span><h3>Pipeline</h3><p>Background execution path for recurring analysis, classification, alerts, reports, and Prompt Shadow runs.</p></article></div></div>
+      </section>
+
+      <section class="slide light" id="slide-6">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>Queen Agent</span></div></div><div class="progress">06 / 20</div></header>
+        <div class="content"><p class="eyebrow">Platform Operator</p><h2>Queen is not a business assistant. It is the platform-level operational monitor.</h2><div class="grid-3"><article class="card"><h3>Heartbeat And Health</h3><p>Admins can inspect Queen heartbeat health, recent runs, consecutive healthy runs, failure windows, and next scheduled run.</p></article><article class="card"><h3>Anomalies And Silence</h3><p>Queen watches platform anomalies, silent Keepers, missed runs, and states that need operational attention.</p></article><article class="card"><h3>Audit Linkage</h3><p>Queen events flow into platform audit; run details can link to remediation, diffs, and approval records.</p></article></div><p class="lead">For production teams, Queen is the platform on-call view. For technical teams, Queen is the observable entry point for platform health, scheduling, and runtime governance.</p></div>
+      </section>
+
+      <section class="slide dark" id="slide-7">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>Keeper Agent</span></div></div><div class="progress">07 / 20</div></header>
+        <div class="content"><p class="eyebrow">Project Manager Agent</p><h2>Keeper turns project operation from “chat response” into project governance.</h2><div class="grid-4"><article class="dark-card"><h3>Coordinate</h3><p>Create and manage Scouts, project workflows, and collaboration context.</p></article><article class="dark-card"><h3>Analyze</h3><p>Process feedback queues, run evaluations, and identify change candidates.</p></article><article class="dark-card"><h3>Propose</h3><p>Create reviewable changes, skill evolution proposals, or work tasks instead of directly modifying production behavior.</p></article><article class="dark-card"><h3>Execute</h3><p>Drive tools, skills, and sandbox work inside approval and capability boundaries.</p></article></div></div>
+      </section>
+
+      <section class="slide light" id="slide-8">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>Scout And Channels</span></div></div><div class="progress">08 / 20</div></header>
+        <div class="content"><p class="eyebrow">Front-Line Collaboration Entry</p><h2>Scout brings agents into team collaboration contexts, but capabilities must be installed and authorized.</h2><div class="grid-3"><article class="card"><h3>In-Channel Work</h3><p>Feishu / Lark is the current baseline integration, with a path to more messaging providers later.</p></article><article class="card"><h3>Skill Constraints</h3><p>Scout can only execute skills that are installed, assigned, and aligned with credential declarations.</p></article><article class="card"><h3>Feedback Loop</h3><p>Scout collects field signals, Keeper analyzes them, and production owners confirm through approval and audit.</p></article></div></div>
+      </section>
+
+      <section class="slide dark split" id="slide-9">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>Runtime Principle</span></div></div><div class="progress">09 / 20</div></header>
+        <div class="content"><p class="eyebrow">Single-Runtime Principle</p><h2>HiveAgent is the only runtime; role differences come from configuration, not separate agent classes.</h2><div class="quote">One runtime, N configs.</div><div class="grid-3"><article class="dark-card"><h3>Reduce Complexity</h3><p>Queen, Keeper, Scout, and Worker share the runtime loop, tool governance, context governance, and observability model.</p></article><article class="dark-card"><h3>Avoid Scenario Leakage</h3><p>The core runtime stays business-agnostic; business value is injected by plugins, skills, templates, and policies.</p></article><article class="dark-card"><h3>Easier To Verify</h3><p>Security boundaries, approval resume, tool planning, and audit trails can be verified against one runtime model.</p></article></div></div>
+      </section>
+
+      <section class="slide light warn" id="slide-10">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>Execution Isolation</span></div></div><div class="progress">10 / 20</div></header>
+        <div class="content"><p class="eyebrow">Docker / K8s / Local Isolation</p><h2>Isolation is the key dividing line between preview and production-facing operation.</h2><div class="grid-4"><article class="card"><span class="tag">preview_local</span><h3>Local Preview</h3><p>Fast to start by default, but the in-process LocalAgentPool is not a hard process boundary.</p></article><article class="card"><span class="tag">local subprocess</span><h3>Local Isolated Process</h3><p>Separate the agent runtime, scrub inherited environment variables, and access models through the gateway relay.</p></article><article class="card"><span class="tag">Docker</span><h3>Container Execution</h3><p>Put Agent / Sandbox / Pipeline tasks behind clearer container runtime boundaries.</p></article><article class="card"><span class="tag">Kubernetes</span><h3>Cluster Baseline</h3><p>Use Pods, NetworkPolicy, health checks, and smoke tests to prove the production topology incrementally.</p></article></div><p class="lead">Be precise: the current preview path is a product evaluation entry point; stronger secret residency and network boundaries require explicit isolated paths and deployment proof.</p></div>
+      </section>
+
+      <section class="slide dark" id="slide-11">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>Secret Boundary</span></div></div><div class="progress">11 / 20</div></header>
+        <div class="content"><p class="eyebrow">Credential Proxy / Provider Management</p><h2>Production teams care not only that the model can be called, but where the secrets live.</h2><div class="grid-3"><article class="dark-card"><h3>Gateway Residency</h3><p>Vendor keys and integration credentials should stay in the Gateway or another explicitly trusted secret-holder role whenever possible.</p></article><article class="dark-card"><h3>Encryption And Masking</h3><p>Provider secrets can be admin-managed, encrypted at rest, and returned only as masked status, never raw values.</p></article><article class="dark-card"><h3>Relay Access</h3><p>Isolated runtimes use Gateway Relay for budgeted, model-allowlisted, scope-limited access.</p></article></div></div>
+      </section>
+
+      <section class="slide light" id="slide-12">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>Approval Boundary</span></div></div><div class="progress">12 / 20</div></header>
+        <div class="content"><p class="eyebrow">RunState / ToolExecutionPlan</p><h2>High-impact tool calls become plans before the system decides whether to execute them.</h2><div class="flow"><article class="card"><div class="metric">1</div><h3>Model Requests Tool</h3><p>The runtime receives tool name, arguments, and context.</p></article><article class="card"><div class="metric">2</div><h3>Create Execution Plan</h3><p>Record capabilities, argument previews, idempotency keys, and policy decisions.</p></article><article class="card"><div class="metric">3</div><h3>Interrupt For Approval</h3><p>RunState enters awaiting_approval before side effects happen.</p></article><article class="card"><div class="metric">4</div><h3>Human Decision</h3><p>Approved, rejected, expired, or requires-more-context outcomes all enter audit.</p></article><article class="card"><div class="metric">5</div><h3>Resume Or Stop</h3><p>Approved calls execute once; rejected calls return safe tool results to the model.</p></article></div></div>
+      </section>
+
+      <section class="slide dark split" id="slide-13">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>Prompt Shadow</span></div></div><div class="progress">13 / 20</div></header>
+        <div class="content"><p class="eyebrow">Shadow Prompt Testing</p><h2>New prompts are validated in parallel before replacing production prompts.</h2><div class="grid-3"><article class="dark-card"><h3>Production Path</h3><p>Pipeline runs the current production prompt normally, and its result continues to power real notifications and workflows.</p></article><article class="dark-card"><h3>Shadow Path</h3><p>The same Pipeline step runs again with shadow_prompt to produce candidate output.</p></article><article class="dark-card"><h3>Review Path</h3><p>The system stores production/shadow differences, and promotion waits for PM or production-owner approval in the Dashboard.</p></article></div><p class="lead">Prompt Shadow turns prompt tuning from guesswork into a comparable, auditable, rollback-ready rollout flow.</p></div>
+      </section>
+
+      <section class="slide light" id="slide-14">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>Governed Self-Evolution</span></div></div><div class="progress">14 / 20</div></header>
+        <div class="content"><p class="eyebrow">Self-evolution, but governed</p><h2>OpenHive does not advocate unrestricted self-evolution. It supports governed continuous improvement.</h2><div class="grid-5"><article class="card"><h3>Signals</h3><p>Feedback, failures, misclassifications, repeated requests, and post-run review candidates.</p></article><article class="card"><h3>Draft</h3><p>Keeper or an evolution plugin creates proposed skill, prompt, memory, or policy changes.</p></article><article class="card"><h3>Evaluate</h3><p>Run tests, Prompt Shadow, diffs, evidence checks, and security scans.</p></article><article class="card"><h3>Approve</h3><p>Human owners decide whether to promote to local installed copies or project configuration.</p></article><article class="card"><h3>Rollback</h3><p>History and audit let production teams attribute and recover.</p></article></div></div>
+      </section>
+
+      <section class="slide dark" id="slide-15">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>Skills And Extensions</span></div></div><div class="progress">15 / 20</div></header>
+        <div class="content"><p class="eyebrow">Plugin / Skill / Marketplace</p><h2>Put business capability inside installable, auditable, upgradeable extension boundaries.</h2><div class="grid-4"><article class="dark-card"><h3>Skills</h3><p>Stateless capability units that run as JSON stdin/stdout subprocesses and do not directly share core state.</p></article><article class="dark-card"><h3>Plugins</h3><p>Platform capabilities such as channels, policy, card actions, and evolution logic.</p></article><article class="dark-card"><h3>Bundles</h3><p>Compose templates, skill packs, policies, and blueprints into reusable workload starting points.</p></article><article class="dark-card"><h3>Governance</h3><p>Install, upgrade, edit, promote, and execute flows all go through permissions, audit, and local-copy management.</p></article></div></div>
+      </section>
+
+      <section class="slide light" id="slide-16">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>Dashboard</span></div></div><div class="progress">16 / 20</div></header>
+        <div class="content"><p class="eyebrow">Production Visibility</p><h2>The Dashboard is the shared operations console for production and platform teams.</h2><div class="grid-4"><article class="card"><h3>Projects</h3><p>Project overview, agent status, runs, sessions, work tasks, configuration, and skill governance.</p></article><article class="card"><h3>Usage</h3><p>Cross-project usage, trends, cost signals, and scale-of-operation views.</p></article><article class="card"><h3>Audit</h3><p>Audit entry point for platform events, project changes, diffs, approvals, and Queen events.</p></article><article class="card"><h3>Admin</h3><p>Queen monitoring, user admission, provider management, platform AI governance, and runtime maintenance.</p></article></div></div>
+      </section>
+
+      <section class="slide dark split" id="slide-17">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>Workload Selection</span></div></div><div class="progress">17 / 20</div></header>
+        <div class="content"><p class="eyebrow">First Pilots</p><h2>Choose work that is repetitive, owned, and evidence-backed.</h2><div class="grid-3"><article class="dark-card"><span class="tag">Pilot A</span><h3>Secure Internal Agents</h3><p>Coding support, technical research, documentation workflows, and internal operations assistants; a strong dogfooding path for technical teams.</p></article><article class="dark-card"><span class="tag">Pilot B</span><h3>Research And Monitoring Workflows</h3><p>Recurring analysis, ecosystem tracking, alerts, and report generation; a good path for production teams to validate continuous-operation value.</p></article><article class="dark-card"><span class="tag">Pilot C</span><h3>Customer And Operations Agent Fleets</h3><p>Support, product, region, or process-specific agents that scale under shared policy and rollout control.</p></article></div></div>
+      </section>
+
+      <section class="slide light warn" id="slide-18">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>Deployment Evolution</span></div></div><div class="progress">18 / 20</div></header>
+        <div class="content"><p class="eyebrow">From Preview To Production-Facing</p><h2>Do not describe the preview topology as production isolation; prove it in stages.</h2><div class="timeline"><div class="step"><div class="metric">1</div><div><h3>preview_local</h3><p>Local Docker PostgreSQL, FastAPI, and Next.js to validate the product path and team workflow.</p></div></div><div class="step"><div class="metric">2</div><div><h3>isolated runtime</h3><p>Introduce separated processes, environment scrubbing, Relay model access, and secret-residency validation.</p></div></div><div class="step"><div class="metric">3</div><div><h3>Docker Sandbox</h3><p>Put governed commands, workspace tasks, patch approvals, and log collection behind a container boundary.</p></div></div><div class="step"><div class="metric">4</div><div><h3>Kubernetes Baseline</h3><p>Use Pods, NetworkPolicy, health checks, smoke tests, and release validation to support stronger deployment models.</p></div></div></div></div>
+      </section>
+
+      <section class="slide dark" id="slide-19">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>Team Alignment</span></div></div><div class="progress">19 / 20</div></header>
+        <div class="content"><p class="eyebrow">Questions Before The Pilot</p><h2>Technical and production teams must define the boundaries together.</h2><div class="grid-2"><article class="dark-card"><h3>Technical Team Questions</h3><ul class="list"><li>Which runtimes require process/container/Pod isolation?</li><li>Which secrets must never enter an agent environment?</li><li>Which tool calls must become ToolExecutionPlans before execution?</li><li>Which logs, traces, RunState records, and audits must be retained?</li></ul></article><article class="dark-card"><h3>Production Team Questions</h3><ul class="list"><li>Who owns approvals? What is the SLA?</li><li>Which differences can pass automatically, and which require human review?</li><li>What is the success standard for Prompt Shadow?</li><li>What triggers rollback, pause, or escalation?</li></ul></article></div></div>
+      </section>
+
+      <section class="slide light" id="slide-20">
+        <header class="chrome"><div class="brand"><div class="mark">OH</div><div><strong>OpenHive</strong><span>Next Step</span></div></div><div class="progress">20 / 20</div></header>
+        <div class="content"><p class="eyebrow">Recommendation</p><h2>Choose one governed workflow and run the full loop: operation, evidence, approval, evolution.</h2><p class="lead">The best first step is not launching many agents. It is choosing one repetitive, measurable, clearly owned, rollback-ready production scenario.</p><div class="grid-3"><article class="card"><h3>1. Pick The Pilot</h3><p>One business/platform workflow, one owner, one metric.</p></article><article class="card"><h3>2. Define Boundaries</h3><p>Isolation mode, secret residency, tool approval, Prompt Shadow, and rollback rules.</p></article><article class="card"><h3>3. Run The Loop</h3><p>Queen monitors the platform, Keeper manages the project, Scout enters channels, and Pipeline runs shadow evaluation.</p></article></div></div>
+      </section>
+    </main>
+
+    <script>
+      const deck = document.querySelector("#deck");
+      const slides = Array.from(document.querySelectorAll(".slide"));
+
+      function currentSlideIndex() {
+        const scrollTop = deck.scrollTop;
+        let bestIndex = 0;
+        let bestDistance = Infinity;
+        slides.forEach((slide, index) => {
+          const distance = Math.abs(slide.offsetTop - scrollTop);
+          if (distance < bestDistance) {
+            bestDistance = distance;
+            bestIndex = index;
+          }
+        });
+        return bestIndex;
+      }
+
+      function goToSlide(index) {
+        const boundedIndex = Math.max(0, Math.min(slides.length - 1, index));
+        slides[boundedIndex].scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+
+      async function toggleFullscreen() {
+        if (document.fullscreenElement) {
+          await document.exitFullscreen();
+          return;
+        }
+        await document.documentElement.requestFullscreen();
+      }
+
+      document.addEventListener("click", (event) => {
+        const action = event.target instanceof HTMLElement ? event.target.dataset.action : undefined;
+      });
+
+      document.addEventListener("keydown", (event) => {
+        if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName ?? "")) return;
+        if (event.key.toLowerCase() === "f") {
+          event.preventDefault();
+          void toggleFullscreen();
+          return;
+        }
+        if (["ArrowDown", "ArrowRight", "PageDown", " "].includes(event.key)) {
+          event.preventDefault();
+          goToSlide(currentSlideIndex() + 1);
+        }
+        if (["ArrowUp", "ArrowLeft", "PageUp"].includes(event.key)) {
+          event.preventDefault();
+          goToSlide(currentSlideIndex() - 1);
+        }
+        if (event.key === "Home") goToSlide(0);
+        if (event.key === "End") goToSlide(slides.length - 1);
+      });
+    </script>
+  </body>
+</html>
